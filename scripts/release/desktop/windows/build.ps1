@@ -214,7 +214,7 @@ Get-ChildItem -LiteralPath $mihonLicenseDir -Force | Copy-Item -Destination $mih
 Get-ChildItem -LiteralPath $windowsLicenseDir -Force | Copy-Item -Destination $licensesStage -Recurse -Force
 
 Write-Output '==> 写入 VERSION 与 build-info.json'
-Write-Utf8NoBom -Path (Join-Path $StagingDir 'VERSION') -Content ($Version + "`n")
+Write-Utf8NoBom -Path (Join-Path $StagingDir 'VERSION') -Content $Version
 
 $releaseCommit = (& git -C $ReleaseRoot rev-parse HEAD)
 if ($LASTEXITCODE -ne 0) {

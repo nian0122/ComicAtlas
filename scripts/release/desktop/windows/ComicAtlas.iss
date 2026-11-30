@@ -126,24 +126,21 @@ begin
     TrayPath := ExpandConstant('{app}\comicatlas-tray.exe');
     ConfigPath := ExpandConstant('{localappdata}\ComicAtlas\config.json');
 
-    // 升级前先停止已安装的旧托盘，避免覆盖正在运行的程序文件。
+    // 仅升级时处理旧托盘。全新安装或保留数据后重装时没有旧托盘，
+    // 此时不停止、不快照、不中止，由新程序接管现有配置与数据。
     if FileExists(TrayPath) then
     begin
+      // 升级前先停止已安装的旧托盘，避免覆盖正在运行的程序文件。
       Exec(TrayPath, '--stop', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    end;
 
-    // 已有配置时，用旧托盘的 --backup-sqlite 生成一致快照；失败则中止安装。
-    if FileExists(ConfigPath) then
-    begin
-      if not FileExists(TrayPath) then
+      // 旧托盘与配置都存在时，用旧托盘的 --backup-sqlite 生成一致快照；失败则中止安装。
+      if FileExists(ConfigPath) then
       begin
-        MsgBox('检测到现有 ComicAtlas 数据，但找不到旧的托盘程序，无法创建数据库快照。为避免损坏数据，安装已中止。', mbError, MB_OK);
-        Abort;
-      end;
-      if (not Exec(TrayPath, '--backup-sqlite', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode)) or (ResultCode <> 0) then
-      begin
-        MsgBox('升级前的 SQLite 快照失败，安装已中止。数据没有被修改，请检查日志后重试。', mbError, MB_OK);
-        Abort;
+        if (not Exec(TrayPath, '--backup-sqlite', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode)) or (ResultCode <> 0) then
+        begin
+          MsgBox('升级前的 SQLite 快照失败，安装已中止。数据没有被修改，请检查日志后重试。', mbError, MB_OK);
+          Abort;
+        end;
       end;
     end;
   end;
