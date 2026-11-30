@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -40,12 +41,17 @@ import (
 	schedulersqlite "comicatlas.local/backend/internal/modules/scheduler/infrastructure/sqlite"
 	settingsapp "comicatlas.local/backend/internal/modules/settings/application"
 	settingssqlite "comicatlas.local/backend/internal/modules/settings/infrastructure/sqlite"
+	sourcesapp "comicatlas.local/backend/internal/modules/sources/application"
+	sourcesbootstrap "comicatlas.local/backend/internal/modules/sources/bootstrap"
+	sourcesfiles "comicatlas.local/backend/internal/modules/sources/infrastructure/filesystem"
+	sourcesqlite "comicatlas.local/backend/internal/modules/sources/infrastructure/sqlite"
 	storageapp "comicatlas.local/backend/internal/modules/storage/application"
 	storagefiles "comicatlas.local/backend/internal/modules/storage/infrastructure/filesystem"
 	storagesqlite "comicatlas.local/backend/internal/modules/storage/infrastructure/sqlite"
 	"comicatlas.local/backend/internal/platform/config"
 	"comicatlas.local/backend/internal/platform/persistence"
 	"comicatlas.local/backend/internal/platform/process"
+	"comicatlas.local/backend/internal/platform/webserve"
 	"comicatlas.local/backend/internal/transport/httpapi"
 )
 
@@ -67,6 +73,32 @@ func runServer(configuration config.Config) error {
 	}
 	books := libraryapp.New(librarysqlite.New(database))
 	queue := jobsapp.NewStore(jobssqlite.New(database))
+	mihonSettings, hostClient, err := mihonOptions(configuration, database, queue)
+	if err != nil {
+		return err
+	}
+	if hostClient != nil {
+		defer hostClient.Close()
+	}
+	sourceService, sourceRules, extensions, err := sourcesbootstrap.New(sourcesqlite.NewRules(database), sourcesbootstrap.Options{
+		MihonOptions:  mihonSettings,
+		ImageMaxBytes: configuration.DownloadImageMaxBytes,
+		ImageTimeout:  configuration.DownloadImageTimeout,
+	})
+	if err != nil {
+		return err
+	}
+	favoriteTracking := sourcesqlite.NewTracking(database)
+	onlineFavorites := sourcesapp.NewFavorites(sourcesqlite.NewFavorites(database), favoriteTracking, sourceService)
+	onlineChapterStates := sourcesapp.NewChapterStates(sourcesqlite.NewChapterStates(database), sourceService)
+	if extensions != nil {
+		// 宿主不可用不阻止服务启动：状态随后在管理页展示，安装与恢复可重试。
+		restoreContext, stopRestore := context.WithTimeout(ctx, 10*time.Second)
+		if err = extensions.Restore(restoreContext); err != nil {
+			logger.Warn("扩展来源恢复未完成", "error", err)
+		}
+		stopRestore()
+	}
 	runner, err := process.New(configuration.ImageConcurrency+1, 64<<10)
 	if err != nil {
 		return err
@@ -95,6 +127,11 @@ func runServer(configuration config.Config) error {
 		scratchContext, stopScratch := context.WithTimeout(ctx, 3*time.Second)
 		err = mediaimaging.CleanScratch(scratchContext, configuration.ImageScratchDirectory)
 		stopScratch()
+	}
+	if err == nil {
+		onlineContext, stopOnline := context.WithTimeout(ctx, 3*time.Second)
+		err = mediafiles.CleanOnlineStaging(onlineContext, configuration.MediaDirectory, configuration.DownloadStagingTTL)
+		stopOnline()
 	}
 	if err != nil {
 		return fmt.Errorf("媒体临时工作区启动清理失败: %w", err)
@@ -135,6 +172,19 @@ func runServer(configuration config.Config) error {
 	sidecars := storageapp.NewSidecars(storagesqlite.New(database), metadataFiles, books, queue, coverService)
 	maintenance := maintenanceapp.New(maintenancesqlite.New(database), books, queue, maintenanceapp.NewDispatcher(maintenanceapp.CommandServices{LQ: lq, Metadata: metadata, Transcode: transcode, HQ: hq, Trash: lifecycle, Restore: lifecycle, Purge: lifecycle}))
 	scans := ingestionapp.NewScans(ingestionsqlite.NewScans(database), directories, queue)
+	onlineRepository := ingestionsqlite.NewOnline(database)
+	onlineImports := ingestionapp.NewOnlineImports(onlineRepository)
+	onlineDownloads := ingestionapp.NewOnlineDownloads(onlineImports, queue, onlineRepository.OnlineAdmission)
+	onlineUpdates := sourcesapp.NewUpdates(favoriteTracking, sourceService, newOnlineDownloadQueue(onlineDownloads))
+	onlineDownloader, err := ingestionapp.NewOnlineDownloader(configuration.MediaDirectory, onlineImports, onlineRepository, sourceService, books, coverService, queue, ingestionapp.OnlineDownloadOptions{
+		PageConcurrency: configuration.DownloadPageConcurrency,
+		StagingTTL:      configuration.DownloadStagingTTL,
+		MaxPageBytes:    configuration.DownloadImageMaxBytes,
+	})
+	if err != nil {
+		return err
+	}
+	defer onlineDownloader.Close()
 	exportStorage, err := exportfiles.New(configuration.MediaDirectory, configuration.ExportDirectory)
 	if err != nil {
 		return err
@@ -150,7 +200,7 @@ func runServer(configuration config.Config) error {
 	defer recoveryFiles.Close()
 	recovery := recoveryapp.New(recoverysqlite.New(database), recoveryfiles.NewVideo(recoveryFiles, mediaapp.NewOpenedInspector(videoProbe)), queue)
 	repair := recoveryapp.NewRepair(recoverysqlite.New(database), recoveryfiles.NewVideo(recoveryFiles, mediaapp.NewOpenedInspector(videoProbe)), queue)
-	handler := routeTasks(map[string]jobsapp.Handler{
+	handlers := map[string]jobsapp.Handler{
 		"directory_import": directories.Run,
 		"archive_import":   directories.Run,
 		"recovery_repair":  repair.Run,
@@ -168,14 +218,27 @@ func runServer(configuration config.Config) error {
 		"hq_release":       hq.Run,
 		"storage_refresh":  storage.Run,
 		"image_lq":         lq.Run,
-	})
-	engine, err := jobsapp.Start(ctx, queue, handler, func(err error) {
+		"online_download":  onlineDownloader.Run,
+		"mihon_install":    mihonInstallHandler(extensions),
+	}
+	if err = validateTaskDispatch(handlers); err != nil {
+		return err
+	}
+	downloadHandlers := map[string]jobsapp.Handler{"online_download": handlers["online_download"]}
+	delete(handlers, "online_download")
+	onJobError := func(err error) {
 		logger.Warn("后台任务执行或状态提交失败", "diagnostic", err, "completionStage", jobsdomain.CompletionStage(err), "storageClass", persistence.FailureClass(err))
-	})
+	}
+	engine, err := jobsapp.Start(ctx, queue, routeTasks(handlers), onJobError)
 	if err != nil {
 		return err
 	}
 	defer engine.Close()
+	downloadEngine, err := jobsapp.StartDownload(ctx, queue, routeTasks(downloadHandlers), onJobError, configuration.DownloadConcurrency)
+	if err != nil {
+		return err
+	}
+	defer downloadEngine.Close()
 	importBatches := ingestionapp.NewImportBatchCoordinator(scans, engine.Cancel, engine.Wake)
 	commandContext, stopCommands := context.WithCancel(ctx)
 	commandsDone := make(chan struct{})
@@ -211,6 +274,17 @@ func runServer(configuration config.Config) error {
 			RunAtStartup:    true,
 			Run:             storage.RefreshAllMetrics,
 			ShouldRun:       storagesqlite.New(database).MetricsDirty,
+		},
+		{
+			ID:              "online-favorites-update",
+			Title:           "收藏更新检查",
+			Description:     "检查收藏作品的新章节；对开启自动下载的作品，把新章节按顺序加入下载队列。",
+			Unit:            "部收藏",
+			DefaultInterval: 24 * time.Hour,
+			DefaultEnabled:  false,
+			Timeout:         30 * time.Minute,
+			RunAtStartup:    false,
+			Run:             onlineUpdates.Check,
 		},
 		{
 			ID:              "storage-scan",
@@ -280,7 +354,21 @@ func runServer(configuration config.Config) error {
 	}
 	defer scheduler.Close()
 	engine.ObserveCompletion(func() { maintenance.WakeCommands(); importBatches.Wake(); scheduler.Notify("storage-metrics") })
-	application := &httpapi.Application{UploadPublishing: uploadPublishing, Uploads: uploads, Transcode: transcode, Exports: exports, Scans: scans, HQ: hq, Storage: storage, Scheduler: scheduler, Library: books, Jobs: engine, Directory: directories, LQ: lq, ToolCapabilities: mediaapp.NewCapabilities(mediatools.NewCapabilityReader(runner, configuration.FFmpegPath, configuration.FFprobePath, configuration.CwebpPath, configuration.DjpegPath)), Reading: readingapp.New(readingsqlite.New(database)), Settings: settingsapp.New(settingssqlite.New(database))}
+	var onlinePages *sourcesapp.PageImages
+	if configuration.OnlineImageCacheBytes > 0 {
+		pageCache, cacheErr := sourcesfiles.NewPageCache(filepath.Join(configuration.MediaDirectory, "online-cache"), sourcesfiles.PageCacheOptions{
+			MaxBytes:      configuration.OnlineImageCacheBytes,
+			MaxEntryBytes: configuration.DownloadImageMaxBytes,
+			TTL:           configuration.OnlineImageCacheTTL,
+		})
+		if cacheErr != nil {
+			logger.Warn("在线阅读页图缓存初始化失败，将直接回源", "error", cacheErr)
+		} else {
+			defer pageCache.Close()
+			onlinePages = sourcesapp.NewPageImages(sourceService, pageCache)
+		}
+	}
+	application := &httpapi.Application{UploadPublishing: uploadPublishing, Uploads: uploads, Transcode: transcode, Exports: exports, Scans: scans, HQ: hq, Storage: storage, Scheduler: scheduler, Library: books, Jobs: engine, DownloadJobs: downloadEngine, Directory: directories, LQ: lq, ToolCapabilities: mediaapp.NewCapabilities(mediatools.NewCapabilityReader(runner, configuration.FFmpegPath, configuration.FFprobePath, configuration.CwebpPath, configuration.DjpegPath)), Reading: readingapp.New(readingsqlite.New(database)), Settings: settingsapp.New(settingssqlite.New(database)), Sources: sourceService, OnlinePages: onlinePages, OnlineFavorites: onlineFavorites, OnlineChapterStates: onlineChapterStates, OnlineImports: onlineImports, OnlineDownloads: onlineDownloads, SourceRules: sourceRules, Extensions: extensions}
 	application.Covers = coverService
 	application.Analysis = analysis.service
 	application.AnalysisJobs = analysis.engine
@@ -293,7 +381,9 @@ func runServer(configuration config.Config) error {
 	application.Lifecycle = lifecycle
 	application.TrashCovers = trashCovers
 	application.DirectoryMoves = directoryMoves
-	endpoints, err := listenServers(configuration.HTTPAddress, configuration.ReadingHTTPAddress, httpapi.New(database, logger, application), httpapi.NewReading(database, logger, application))
+	managementHandler := webserve.Wrap(webserve.Management, httpapi.New(database, logger, application))
+	readingHandler := webserve.Wrap(webserve.Reading, httpapi.NewReading(database, logger, application))
+	endpoints, err := listenServers(configuration.HTTPAddress, configuration.ReadingHTTPAddress, managementHandler, readingHandler)
 	if err != nil {
 		return err
 	}

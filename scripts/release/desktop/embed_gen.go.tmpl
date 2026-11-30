@@ -1,0 +1,19 @@
+//go:build desktop
+
+package webserve
+
+import (
+	"embed"
+	"io/fs"
+)
+
+//go:embed all:dist
+var embeddedAssets embed.FS
+
+func init() {
+	sub, err := fs.Sub(embeddedAssets, "dist")
+	if err != nil {
+		panic(err)
+	}
+	assets = sub
+}

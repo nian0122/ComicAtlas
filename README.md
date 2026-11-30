@@ -6,6 +6,10 @@ ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地�
 
 本仓库只包含发布所需的运行源码、构建配置、发布工具和公开文档；应用开发与测试在独立仓库维护。
 
+## 桌面安装（Windows/Linux）
+
+除 Docker Compose 外，Windows 和 Linux 桌面安装包通过 GitHub Releases 分发（tag `desktop-v<version>`）：从 [Releases](https://github.com/nian0122/ComicAtlas/releases) 获取后按向导或一条命令安装，本机回环运行，无需 Docker、Node 或 Java。安装、目录、端口、备份、升级与卸载步骤见 [桌面安装指南](docs/install-desktop.md)。桌面安装只是 Docker 之外的替代方式，下面的 Docker 使用方式不变。
+
 ## 功能
 
 - 导入：ZIP、CBZ（含 `.z01` 起的分卷）和本地目录。

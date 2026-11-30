@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	mediadomain "comicatlas.local/backend/internal/modules/media/domain"
 	"comicatlas.local/backend/internal/platform/prune"
@@ -154,6 +155,58 @@ func cleanStartupWorkspaces(ctx context.Context, root *os.Root, path string, val
 		}
 	}
 	return nil
+}
+
+// CleanOnlineStaging 删除超过 maxAge 的在线下载暂存工作区；较新的未完成下载保留。
+func CleanOnlineStaging(ctx context.Context, path string, maxAge time.Duration) error {
+	if maxAge <= 0 {
+		return nil
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return mediadomain.ErrImageIO
+	}
+	defer root.Close()
+	stage, err := root.OpenRoot("staging/online")
+	if errors.Is(err, os.ErrNotExist) {
+		return ctx.Err()
+	}
+	if err != nil {
+		return fmt.Errorf("%w: 在线下载暂存根目录无效", mediadomain.ErrImageIO)
+	}
+	defer stage.Close()
+	directory, err := stage.Open(".")
+	if err != nil {
+		return fmt.Errorf("%w: 读取在线下载暂存目录失败", mediadomain.ErrImageIO)
+	}
+	defer directory.Close()
+	for {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		batch, readErr := directory.ReadDir(128)
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return fmt.Errorf("%w: 读取在线下载暂存目录失败", mediadomain.ErrImageIO)
+		}
+		for _, entry := range batch {
+			if !validTaskDirectory(entry.Name()) {
+				continue
+			}
+			info, statErr := stage.Lstat(entry.Name())
+			if statErr != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
+			if time.Since(info.ModTime()) < maxAge {
+				continue
+			}
+			if err = stage.RemoveAll(entry.Name()); err != nil {
+				return fmt.Errorf("%w: 删除在线下载暂存失败", mediadomain.ErrImageIO)
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			return nil
+		}
+	}
 }
 
 func validTaskDirectory(name string) bool {

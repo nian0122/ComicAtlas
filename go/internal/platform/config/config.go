@@ -14,31 +14,43 @@ import (
 )
 
 type Config struct {
-	HTTPAddress           string
-	ReadingHTTPAddress    string
-	DataDirectory         string
-	ImportDirectory       string
-	ImportHostRoot        string
-	MediaDirectory        string
-	ExportDirectory       string
-	SQLiteBackupDirectory string
-	LogLevel              slog.Level
-	BusyTimeout           time.Duration
-	ShutdownTimeout       time.Duration
-	FFprobePath           string
-	FFmpegPath            string
-	TranscodeEncoder      string
-	TranscodeNVENCQuality int
-	CwebpPath             string
-	DjpegPath             string
-	ImagePixels           int64
-	ImageConcurrency      int
-	ImageScratchDirectory string
-	UploadMinFreeBytes    int64
-	UploadMinFreePercent  int
-	TrashRetentionDays    int
-	AIEndpoint            string
-	AIRequestTimeout      time.Duration
+	HTTPAddress             string
+	ReadingHTTPAddress      string
+	DataDirectory           string
+	ImportDirectory         string
+	ImportHostRoot          string
+	MediaDirectory          string
+	ExportDirectory         string
+	SQLiteBackupDirectory   string
+	LogLevel                slog.Level
+	BusyTimeout             time.Duration
+	ShutdownTimeout         time.Duration
+	FFprobePath             string
+	FFmpegPath              string
+	TranscodeEncoder        string
+	TranscodeNVENCQuality   int
+	CwebpPath               string
+	DjpegPath               string
+	ImagePixels             int64
+	ImageConcurrency        int
+	ImageScratchDirectory   string
+	DownloadConcurrency     int
+	DownloadPageConcurrency int
+	DownloadImageMaxBytes   int64
+	DownloadImageTimeout    time.Duration
+	DownloadStagingTTL      time.Duration
+	OnlineImageCacheBytes   int64
+	OnlineImageCacheTTL     time.Duration
+	UploadMinFreeBytes      int64
+	UploadMinFreePercent    int
+	TrashRetentionDays      int
+	AIEndpoint              string
+	AIRequestTimeout        time.Duration
+	SourceProxy             *url.URL
+	MihonHostJar            string
+	MihonJava               string
+	MihonDataDirectory      string
+	MihonRepository         string
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -62,6 +74,19 @@ func Load(getenv func(string) string) (Config, error) {
 				return Config{}, fmt.Errorf("AI_ENDPOINT 端口必须为 1..65535")
 			}
 		}
+	}
+	if raw := value("SOURCE_PROXY", ""); raw != "" {
+		proxy, err := url.Parse(raw)
+		if err != nil || len(raw) > 2048 || proxy.Scheme != "http" && proxy.Scheme != "https" || proxy.Hostname() == "" || proxy.User != nil || proxy.Opaque != "" || proxy.RawPath != "" || proxy.RawQuery != "" || proxy.ForceQuery || proxy.Fragment != "" || proxy.Path != "" && proxy.Path != "/" {
+			return Config{}, fmt.Errorf("SOURCE_PROXY 必须为不含凭据、路径或查询的 HTTP(S) 代理地址")
+		}
+		if proxy.Port() != "" {
+			port, err := strconv.Atoi(proxy.Port())
+			if err != nil || port < 1 || port > 65535 {
+				return Config{}, fmt.Errorf("SOURCE_PROXY 端口必须为 1..65535")
+			}
+		}
+		configuration.SourceProxy = proxy
 	}
 	retention, retentionErr := strconv.Atoi(value("TRASH_RETENTION_DAYS", "0"))
 	if retentionErr != nil || retention < 0 || retention > 3650 {
@@ -124,6 +149,26 @@ func Load(getenv func(string) string) (Config, error) {
 	if errConcurrency != nil || configuration.ImageConcurrency < 1 || configuration.ImageConcurrency > 8 {
 		return Config{}, fmt.Errorf("IMAGE_CONCURRENCY 必须为 1..8 的整数")
 	}
+	downloadConcurrency, errDownloadConcurrency := strconv.Atoi(value("DOWNLOAD_CONCURRENCY", "2"))
+	configuration.DownloadConcurrency = downloadConcurrency
+	if errDownloadConcurrency != nil || configuration.DownloadConcurrency < 1 || configuration.DownloadConcurrency > 8 {
+		return Config{}, fmt.Errorf("DOWNLOAD_CONCURRENCY 必须为 1..8 的整数")
+	}
+	downloadPageConcurrency, errDownloadPageConcurrency := strconv.Atoi(value("DOWNLOAD_PAGE_CONCURRENCY", "2"))
+	configuration.DownloadPageConcurrency = downloadPageConcurrency
+	if errDownloadPageConcurrency != nil || configuration.DownloadPageConcurrency < 1 || configuration.DownloadPageConcurrency > 4 {
+		return Config{}, fmt.Errorf("DOWNLOAD_PAGE_CONCURRENCY 必须为 1..4 的整数")
+	}
+	downloadImageMax, errDownloadImageMax := strconv.ParseInt(value("DOWNLOAD_IMAGE_MAX_BYTES", "67108864"), 10, 64)
+	configuration.DownloadImageMaxBytes = downloadImageMax
+	if errDownloadImageMax != nil || configuration.DownloadImageMaxBytes < 8<<20 || configuration.DownloadImageMaxBytes > 256<<20 {
+		return Config{}, fmt.Errorf("DOWNLOAD_IMAGE_MAX_BYTES 必须为 8MiB..256MiB")
+	}
+	onlineImageCacheBytes, errOnlineImageCacheBytes := strconv.ParseInt(value("ONLINE_IMAGE_CACHE_BYTES", "2147483648"), 10, 64)
+	configuration.OnlineImageCacheBytes = onlineImageCacheBytes
+	if errOnlineImageCacheBytes != nil || configuration.OnlineImageCacheBytes < 0 || configuration.OnlineImageCacheBytes > 64<<30 {
+		return Config{}, fmt.Errorf("ONLINE_IMAGE_CACHE_BYTES 必须为 0..64GiB 的字节数")
+	}
 	if configuration.FFprobePath != "" && !filepath.IsAbs(configuration.FFprobePath) {
 		return Config{}, fmt.Errorf("FFPROBE_PATH 必须为绝对路径")
 	}
@@ -151,6 +196,16 @@ func Load(getenv func(string) string) (Config, error) {
 	if configuration.SQLiteBackupDirectory != "" && !filepath.IsAbs(configuration.SQLiteBackupDirectory) {
 		return Config{}, fmt.Errorf("SQLITE_BACKUP_DIR 必须为绝对路径")
 	}
+	configuration.MihonHostJar = value("MIHON_HOST_JAR", "")
+	if configuration.MihonHostJar != "" && !filepath.IsAbs(configuration.MihonHostJar) {
+		return Config{}, fmt.Errorf("MIHON_HOST_JAR 必须为绝对路径")
+	}
+	configuration.MihonJava = value("MIHON_JAVA", "")
+	configuration.MihonRepository = value("MIHON_REPOSITORY", "https://raw.githubusercontent.com/keiyoushi/extensions/repo/repo.json")
+	configuration.MihonDataDirectory = value("MIHON_DATA_DIR", filepath.Join(configuration.DataDirectory, "mihon"))
+	if !filepath.IsAbs(configuration.MihonDataDirectory) {
+		return Config{}, fmt.Errorf("MIHON_DATA_DIR 必须为绝对路径")
+	}
 	if err = configuration.LogLevel.UnmarshalText([]byte(value("LOG_LEVEL", "INFO"))); err != nil {
 		return Config{}, fmt.Errorf("LOG_LEVEL 无效: %w", err)
 	}
@@ -163,12 +218,24 @@ func Load(getenv func(string) string) (Config, error) {
 		{"DB_BUSY_TIMEOUT", "3s", 30 * time.Second, &configuration.BusyTimeout},
 		{"SHUTDOWN_TIMEOUT", "15s", 2 * time.Minute, &configuration.ShutdownTimeout},
 		{"AI_REQUEST_TIMEOUT", "5m", 30 * time.Minute, &configuration.AIRequestTimeout},
+		{"DOWNLOAD_IMAGE_TIMEOUT", "2m", 10 * time.Minute, &configuration.DownloadImageTimeout},
+		{"DOWNLOAD_STAGING_TTL", "168h", 720 * time.Hour, &configuration.DownloadStagingTTL},
+		{"ONLINE_IMAGE_CACHE_TTL", "168h", 720 * time.Hour, &configuration.OnlineImageCacheTTL},
 	} {
 		duration, parseErr := time.ParseDuration(value(item.name, item.fallback))
 		if parseErr != nil || duration < time.Millisecond || duration > item.maximum {
 			return Config{}, fmt.Errorf("%s 必须为 1ms..%s 的时长", item.name, item.maximum)
 		}
 		*item.target = duration
+	}
+	if configuration.DownloadImageTimeout < 30*time.Second {
+		return Config{}, fmt.Errorf("DOWNLOAD_IMAGE_TIMEOUT 不能小于 30s")
+	}
+	if configuration.DownloadStagingTTL < 24*time.Hour {
+		return Config{}, fmt.Errorf("DOWNLOAD_STAGING_TTL 不能小于 24h")
+	}
+	if configuration.OnlineImageCacheTTL < time.Hour {
+		return Config{}, fmt.Errorf("ONLINE_IMAGE_CACHE_TTL 不能小于 1h")
 	}
 	return configuration, nil
 }

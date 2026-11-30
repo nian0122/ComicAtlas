@@ -129,7 +129,7 @@ func (application *Application) serveReading(response http.ResponseWriter, reque
 			return fail(response, 400, "VALIDATION_ERROR", "分页参数无效"), true
 		}
 		if resource[0] == "history" {
-			result, err := application.Reading.History(ctx, page, size)
+			result, err := application.Reading.History(ctx, request.URL.Query().Get("kind"), page, size)
 			return sendResult(response, result, err), true
 		}
 		parameters := request.URL.Query()

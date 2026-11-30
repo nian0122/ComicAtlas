@@ -88,6 +88,11 @@ func (service *Service) PlanWriter(plan librarydomain.Plan) persistence.WriteAct
 	return service.repository.PlanWriter(plan)
 }
 
+// AppendPlanWriter 把章节追加到已有作品；作品不存在时按新建处理。
+func (service *Service) AppendPlanWriter(plan librarydomain.Plan) persistence.WriteAction {
+	return service.repository.AppendPlanWriter(plan)
+}
+
 func (service *Service) List(ctx context.Context, page, size int, keyword string) (librarydomain.Page, error) {
 	return service.Search(ctx, librarydomain.ListQuery{Page: page, PageSize: size, Keyword: keyword})
 }

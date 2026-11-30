@@ -70,10 +70,14 @@ func (store *sqliteRepository) createInTx(ctx context.Context, tx *sql.Tx, reque
 	if err = blockLifecycleTask(ctx, tx, kind, request.ComicID, ""); err != nil {
 		return "", err
 	}
-	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE status IN ('queued','running','cancelling')").Scan(&active); err != nil {
+	countQuery := "SELECT COUNT(*) FROM tasks WHERE type<>'online_download' AND status IN ('queued','running','cancelling')"
+	if kind == "online_download" {
+		countQuery = "SELECT COUNT(*) FROM tasks WHERE type='online_download' AND status IN ('queued','running','cancelling')"
+	}
+	if err = tx.QueryRowContext(ctx, countQuery).Scan(&active); err != nil {
 		return "", err
 	}
-	if jobsdomain.QueueFull(active) {
+	if jobsdomain.QueueFullFor(kind, active) {
 		return "", jobsdomain.ErrFull
 	}
 	if kind == "ai_analysis" {
@@ -138,7 +142,11 @@ func (store *sqliteRepository) createInTx(ctx context.Context, tx *sql.Tx, reque
 	return id, nil
 }
 
-func (store *sqliteRepository) Claim(ctx context.Context) (jobsdomain.Task, error) {
+func (store *sqliteRepository) ActiveResourceTask(ctx context.Context, kind, targetType, targetID string) (jobsdomain.Task, error) {
+	return scan(store.database.Reader.QueryRowContext(ctx, "SELECT "+columns+" FROM tasks WHERE type=? AND target_type=? AND target_id=? AND status IN ('queued','running','cancelling') ORDER BY created_at DESC LIMIT 1", kind, targetType, targetID))
+}
+
+func (store *sqliteRepository) Claim(ctx context.Context, lane string) (jobsdomain.Task, error) {
 	tx, err := store.database.Writer.BeginTx(ctx, nil)
 	if err != nil {
 		return jobsdomain.Task{}, err
@@ -146,7 +154,14 @@ func (store *sqliteRepository) Claim(ctx context.Context) (jobsdomain.Task, erro
 	defer tx.Rollback()
 	var id, kind, previousStage string
 	var manifest bool
-	if err = tx.QueryRowContext(ctx, "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type NOT IN('command_batch','import_batch') AND (type='ai_analysis')=? ORDER BY created_at,id LIMIT 1", store.analysis).Scan(&id, &kind, &manifest, &previousStage); errors.Is(err, sql.ErrNoRows) {
+	query := "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type NOT IN('command_batch','import_batch','online_download','ai_analysis') ORDER BY created_at,id LIMIT 1"
+	switch lane {
+	case jobsdomain.LaneDownload:
+		query = "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type='online_download' ORDER BY created_at,id LIMIT 1"
+	case jobsdomain.LaneAnalysis:
+		query = "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type='ai_analysis' ORDER BY created_at,id LIMIT 1"
+	}
+	if err = tx.QueryRowContext(ctx, query).Scan(&id, &kind, &manifest, &previousStage); errors.Is(err, sql.ErrNoRows) {
 		return jobsdomain.Task{}, jobsdomain.ErrNotFound
 	} else if err != nil {
 		return jobsdomain.Task{}, err
@@ -363,10 +378,14 @@ func (store *sqliteRepository) RetryGuarded(ctx context.Context, id string, guar
 		}
 	}
 	var count int
-	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE status IN ('queued','running','cancelling')").Scan(&count); err != nil {
+	countQuery := "SELECT COUNT(*) FROM tasks WHERE type<>'online_download' AND status IN ('queued','running','cancelling')"
+	if kind == "online_download" {
+		countQuery = "SELECT COUNT(*) FROM tasks WHERE type='online_download' AND status IN ('queued','running','cancelling')"
+	}
+	if err = tx.QueryRowContext(ctx, countQuery).Scan(&count); err != nil {
 		return err
 	}
-	if jobsdomain.QueueFull(count) {
+	if jobsdomain.QueueFullFor(kind, count) {
 		return jobsdomain.ErrFull
 	}
 	if kind == "ai_analysis" {

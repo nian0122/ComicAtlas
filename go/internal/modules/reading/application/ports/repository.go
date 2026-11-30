@@ -13,5 +13,7 @@ type Repository interface {
 	Reaction(ctx context.Context, kind, id string) (readingdomain.Reaction, error)
 	SetReactions(ctx context.Context, changes []readingdomain.ReactionChange) ([]readingdomain.Reaction, error)
 	Reactions(ctx context.Context, kind, value string, page, size int, oldest bool) (readingdomain.ReactionPage, error)
-	History(ctx context.Context, page, size int) (readingdomain.HistoryPage, error)
+	History(ctx context.Context, kind string, page, size int) (readingdomain.HistoryPage, error)
+	OnlineProgress(ctx context.Context, sourceID, workKey, chapterKey string) (readingdomain.OnlineProgress, error)
+	SaveOnlineProgress(ctx context.Context, sourceID, workKey, chapterKey string, page int, snapshot readingdomain.OnlineProgressSnapshot) (readingdomain.OnlineProgress, error)
 }

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ComicAtlas
+Comment=ComicAtlas 桌面客户端
+Exec="@INSTALL_DIR@/comicatlas-tray"@EXEC_ARGS@
+Icon=@INSTALL_DIR@/comicatlas.png
+Terminal=false
+Categories=Graphics;Viewer;
+StartupNotify=false

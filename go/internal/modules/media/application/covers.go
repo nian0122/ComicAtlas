@@ -74,6 +74,18 @@ func (service *Covers) Load(ctx context.Context, id string) (*os.File, string, e
 	return file, hash, nil
 }
 
+// EnsureCover 在导入提交后确保作品有封面；已有封面时不覆盖当前选择。
+func (service *Covers) EnsureCover(ctx context.Context, id string) error {
+	record, err := service.repository.ActiveCover(ctx, id)
+	if err != nil {
+		return err
+	}
+	if record != nil {
+		return nil
+	}
+	return service.GenerateCover(ctx, id)
+}
+
 // GenerateCover 在导入提交后为整本漫画生成独立封面。
 // 候选顺序固定为命名封面、图片兜底、视频抽帧；生成失败不会回退到读取时生成。
 func (service *Covers) GenerateCover(ctx context.Context, id string) error {

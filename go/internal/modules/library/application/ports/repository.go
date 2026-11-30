@@ -26,6 +26,7 @@ type Repository interface {
 	SaveProgress(ctx context.Context, comicID, chapterID string, page int) (librarydomain.Progress, error)
 	SaveMediaProgress(ctx context.Context, comicID, chapterID, mediaID string) (librarydomain.Progress, error)
 	PlanWriter(plan librarydomain.Plan) persistence.WriteAction
+	AppendPlanWriter(plan librarydomain.Plan) persistence.WriteAction
 	ReorderMedia(ctx context.Context, chapterID string, version int, ids []string) (librarydomain.MediaOrder, error)
 	Terms(ctx context.Context, kind string, page, size int, keyword string) (librarydomain.TermPage, error)
 	SaveTerm(ctx context.Context, kind, id, name string, version int) (librarydomain.Term, error)

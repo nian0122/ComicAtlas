@@ -1,0 +1,42 @@
+//go:build windows
+
+package backend
+
+import (
+	"fmt"
+	"os/exec"
+	"strconv"
+	"syscall"
+
+	"golang.org/x/sys/windows"
+)
+
+// sysProcAttr 让后端拥有独立的控制台进程组，便于单独发送控制事件。
+func sysProcAttr() *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
+}
+
+// newCommand 构造启动后端的命令。
+func newCommand(binaryPath string, args ...string) *exec.Cmd {
+	return exec.Command(binaryPath, args...)
+}
+
+// signalGraceful 尝试向后端进程组发送 CTRL_BREAK；不支持时忽略并依赖强制结束。
+func signalGraceful(pid int) error {
+	_ = windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(pid))
+	return nil
+}
+
+// forceKill 使用 taskkill 强制结束后端进程树。
+func forceKill(pid int) error {
+	cmd := exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/T", "/F")
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("taskkill 失败: %w", err)
+	}
+	return nil
+}
+
+// isProcessGone 在 Windows 上无法可靠判断进程是否消失，交由调用方兜底。
+func isProcessGone(error) bool {
+	return false
+}

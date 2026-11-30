@@ -1,0 +1,93 @@
+{
+  "id": "mkzhan",
+  "name": "漫客栈",
+  "version": "2026-11-24",
+  "hosts": [
+    "comic.mkzcdn.com",
+    "content.mkzcdn.com"
+  ],
+  "headers": {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Referer": "https://www.mkzhan.com/"
+  },
+  "imageHeaders": {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Referer": "https://www.mkzhan.com/"
+  },
+  "assetScheme": "https",
+  "search": {
+    "request": {
+      "method": "GET",
+      "url": "https://comic.mkzcdn.com/search/keyword/",
+      "query": {
+        "keyword": "{keyword}",
+        "page_num": "{page}",
+        "page_size": "{pageSize}"
+      }
+    },
+    "expect": {
+      "path": "code",
+      "equals": ["200", "199"],
+      "message": "message"
+    },
+    "items": "data.list",
+    "workKey": "comic_id",
+    "title": "title",
+    "author": "author_title",
+    "cover": "cover",
+    "count": "data.count"
+  },
+  "detail": {
+    "request": {
+      "method": "GET",
+      "url": "https://comic.mkzcdn.com/comic/info/",
+      "query": {
+        "comic_id": "{workKey}"
+      }
+    },
+    "expect": {
+      "path": "code",
+      "equals": ["200"],
+      "message": "message"
+    },
+    "title": "data.title",
+    "description": "data.content"
+  },
+  "chapters": {
+    "request": {
+      "method": "GET",
+      "url": "https://comic.mkzcdn.com/chapter/v1/",
+      "query": {
+        "comic_id": "{workKey}"
+      }
+    },
+    "expect": {
+      "path": "code",
+      "equals": ["200"],
+      "message": "message"
+    },
+    "items": "data",
+    "key": "chapter_id",
+    "title": "title"
+  },
+  "pages": {
+    "request": {
+      "method": "GET",
+      "url": "https://comic.mkzcdn.com/chapter/content/v1/",
+      "query": {
+        "comic_id": "{workKey}",
+        "chapter_id": "{chapterKey}",
+        "quality": "1",
+        "type": "1",
+        "format": "0"
+      }
+    },
+    "expect": {
+      "path": "code",
+      "equals": ["200"],
+      "message": "message"
+    },
+    "items": "data.page",
+    "image": "image"
+  }
+}

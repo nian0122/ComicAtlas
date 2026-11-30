@@ -21,6 +21,7 @@ import (
 	"time"
 
 	ingestionapp "comicatlas.local/backend/internal/modules/ingestion/application"
+	ingestiondomain "comicatlas.local/backend/internal/modules/ingestion/domain"
 	jobsapp "comicatlas.local/backend/internal/modules/jobs/application"
 	jobsdomain "comicatlas.local/backend/internal/modules/jobs/domain"
 	libraryapp "comicatlas.local/backend/internal/modules/library/application"
@@ -30,37 +31,49 @@ import (
 	readingapp "comicatlas.local/backend/internal/modules/reading/application"
 	settingsapp "comicatlas.local/backend/internal/modules/settings/application"
 	settingsdomain "comicatlas.local/backend/internal/modules/settings/domain"
+	sourcesapp "comicatlas.local/backend/internal/modules/sources/application"
+	sourcesports "comicatlas.local/backend/internal/modules/sources/application/ports"
+	sourcesdomain "comicatlas.local/backend/internal/modules/sources/domain"
 	httprequest "comicatlas.local/backend/internal/transport/httpapi/request"
 )
 
 type Application struct {
-	Analysis         *aiapp.Tasks
-	AnalysisJobs     *jobsapp.Engine
-	AnalysisStore    *jobsapp.Store
-	Recovery         *recoveryapp.Service
-	RecoveryRepair   *recoveryapp.Repair
-	Maintenance      *maintenanceapp.Service
-	Sidecars         *storageapp.Sidecars
-	TrashCovers      *lifecycleapp.Covers
-	Lifecycle        *lifecycleapp.Service
-	Metadata         *storageapp.MetadataService
-	Covers           *mediaapp.Covers
-	UploadPublishing *mediaapp.UploadPublisher
-	Uploads          *mediaapp.UploadService
-	Transcode        *mediaapp.TranscodeService
-	Exports          *exportapp.Service
-	DirectoryMoves   *exportapp.DirectoryMoves
-	Scans            *ingestionapp.ScanService
-	HQ               *mediaapp.HQService
-	Storage          *storageapp.Service
-	Scheduler        *schedulerapp.Manager
-	LQ               *mediaapp.LQService
-	ToolCapabilities *mediaapp.Capabilities
-	Library          *libraryapp.Service
-	Jobs             *jobsapp.Engine
-	Directory        *ingestionapp.Directory
-	Reading          *readingapp.Service
-	Settings         *settingsapp.Service
+	Analysis            *aiapp.Tasks
+	AnalysisJobs        *jobsapp.Engine
+	AnalysisStore       *jobsapp.Store
+	Recovery            *recoveryapp.Service
+	RecoveryRepair      *recoveryapp.Repair
+	Maintenance         *maintenanceapp.Service
+	Sidecars            *storageapp.Sidecars
+	TrashCovers         *lifecycleapp.Covers
+	Lifecycle           *lifecycleapp.Service
+	Metadata            *storageapp.MetadataService
+	Covers              *mediaapp.Covers
+	UploadPublishing    *mediaapp.UploadPublisher
+	Uploads             *mediaapp.UploadService
+	Transcode           *mediaapp.TranscodeService
+	Exports             *exportapp.Service
+	DirectoryMoves      *exportapp.DirectoryMoves
+	Scans               *ingestionapp.ScanService
+	HQ                  *mediaapp.HQService
+	Storage             *storageapp.Service
+	Scheduler           *schedulerapp.Manager
+	LQ                  *mediaapp.LQService
+	ToolCapabilities    *mediaapp.Capabilities
+	Library             *libraryapp.Service
+	Jobs                *jobsapp.Engine
+	DownloadJobs        *jobsapp.Engine
+	Directory           *ingestionapp.Directory
+	Reading             *readingapp.Service
+	Settings            *settingsapp.Service
+	Sources             *sourcesapp.Service
+	OnlinePages         *sourcesapp.PageImages
+	OnlineFavorites     *sourcesapp.Favorites
+	OnlineChapterStates *sourcesapp.ChapterStates
+	OnlineImports       *ingestionapp.OnlineImports
+	OnlineDownloads     *ingestionapp.OnlineDownloads
+	SourceRules         *sourcesapp.Rules
+	Extensions          *sourcesapp.Extensions
 }
 
 func (application *Application) Serve(response http.ResponseWriter, request *http.Request) int {
@@ -151,6 +164,9 @@ func (application *Application) Serve(response http.ResponseWriter, request *htt
 		return status
 	}
 	if status, handled := application.serveReading(response, request, resource); handled {
+		return status
+	}
+	if status, handled := application.serveOnlineSources(response, request, resource); handled {
 		return status
 	}
 	method := func(allowed ...string) bool {
@@ -268,9 +284,13 @@ func (application *Application) Serve(response http.ResponseWriter, request *htt
 		if inspected.Type == "ai_analysis" {
 			return application.analysisAction(response, request, inspected, resource[2])
 		}
+		taskEngine := application.Jobs
+		if inspected.Type == "online_download" && application.DownloadJobs != nil {
+			taskEngine = application.DownloadJobs
+		}
 		var err error
 		if resource[2] == "cancel" {
-			err = application.Jobs.Cancel(ctx, resource[1])
+			err = taskEngine.Cancel(ctx, resource[1])
 		} else {
 			task := inspected
 			if task.Type == "recovery_repair" {
@@ -300,7 +320,7 @@ func (application *Application) Serve(response http.ResponseWriter, request *htt
 				err = application.Jobs.Store.Retry(ctx, resource[1])
 			}
 			if err == nil {
-				application.Jobs.Wake()
+				taskEngine.Wake()
 			}
 		}
 		if err != nil {
@@ -347,7 +367,13 @@ func (application *Application) Serve(response http.ResponseWriter, request *htt
 			return applicationError(response, err)
 		}
 		response.Header().Set("Content-Type", contentType)
-		response.Header().Set("Cache-Control", "private, no-cache")
+		// HQ 只做 1 小时浏览器缓存；LQ/auto 可能随任务重建，缩到 5 分钟。
+		// 同 ID 文件被替换时，这段时间内仍可能读到旧内容；需要更长缓存应改用版本化 URL。
+		cacheControl := "private, max-age=3600"
+		if quality == "lq" || quality == "auto" {
+			cacheControl = "private, max-age=300"
+		}
+		response.Header().Set("Cache-Control", cacheControl)
 		// 以登记文件的大小和修改时间生成条件缓存标识；内容替换后自然失效。
 		response.Header().Set("ETag", `"`+strconv.FormatInt(info.Size(), 16)+"-"+strconv.FormatInt(info.ModTime().UnixNano(), 16)+`"`)
 		tracked := &statusWriter{ResponseWriter: response, status: 200, writeIdleTimeout: 30 * time.Second}
@@ -434,6 +460,57 @@ func applicationError(response http.ResponseWriter, err error) int {
 		return fail(response, 409, "CONFLICT", "状态、版本、引用或幂等键冲突")
 	case errors.Is(err, jobsdomain.ErrFull), errors.Is(err, jobsdomain.ErrStopped):
 		return fail(response, 503, "UNAVAILABLE", "后台暂不可受理新任务")
+	case errors.Is(err, sourcesapp.ErrUnknownSource):
+		return fail(response, 404, "NOT_FOUND", "书源不存在")
+	case errors.Is(err, sourcesports.ErrFavoriteNotFound):
+		return fail(response, 404, "NOT_FOUND", "收藏不存在")
+	case errors.Is(err, ingestiondomain.ErrBoundComicTrashed):
+		return fail(response, 409, "BOUND_COMIC_TRASHED", "绑定作品已回收，请先恢复后再下载")
+	case errors.Is(err, sourcesapp.ErrInvalidReference):
+		return fail(response, 400, "VALIDATION_ERROR", "书源引用无效")
+	case errors.Is(err, sourcesapp.ErrRuleInvalid):
+		return fail(response, 400, "VALIDATION_ERROR", err.Error())
+	case errors.Is(err, sourcesapp.ErrGroupInvalid):
+		return fail(response, 400, "VALIDATION_ERROR", "书源分组名或来源列表无效")
+	case errors.Is(err, sourcesapp.ErrSourceFixed):
+		return fail(response, 409, "SOURCE_FIXED", err.Error())
+	case errors.Is(err, sourcesapp.ErrUnsupported):
+		return fail(response, http.StatusNotImplemented, "SOURCE_UNSUPPORTED", "书源未提供浏览能力")
+	case errors.Is(err, sourcesapp.ErrFilterUnsupported):
+		return fail(response, http.StatusNotImplemented, "SOURCE_FILTER_UNSUPPORTED", "书源未提供筛选能力")
+	case errors.Is(err, sourcesapp.ErrPreferencesUnsupported):
+		return fail(response, http.StatusNotImplemented, "SOURCE_PREFERENCES_UNSUPPORTED", "书源未声明可配置偏好")
+	case errors.Is(err, sourcesapp.ErrPreferenceInvalid):
+		return fail(response, 400, "VALIDATION_ERROR", "来源偏好值无效")
+	case errors.Is(err, sourcesdomain.ErrFilterInvalid):
+		return fail(response, 400, "VALIDATION_ERROR", "来源筛选条件无效，请重置筛选后重试")
+	case errors.Is(err, sourcesapp.ErrDisabled):
+		return fail(response, 409, "SOURCE_DISABLED", "书源已停用")
+	case errors.Is(err, sourcesapp.ErrRateLimited):
+		return fail(response, 429, "SOURCE_RATE_LIMITED", "书源请求过于频繁，请稍后重试")
+	case errors.Is(err, sourcesapp.ErrTransient):
+		return fail(response, 503, "SOURCE_UNAVAILABLE", "书源暂时不可用，请稍后重试")
+	case errors.Is(err, sourcesdomain.ErrPageTooLarge):
+		return fail(response, 502, "SOURCE_PAGE_TOO_LARGE", "页面图片超过配置的单页上限")
+	case errors.Is(err, sourcesdomain.ErrPageInvalid):
+		return fail(response, 502, "SOURCE_PAGE_INVALID", "书源返回的页面不是图片")
+	case errors.Is(err, sourcesapp.ErrUpstream):
+		return fail(response, 502, "SOURCE_FAILED", "书源请求失败，请稍后重试")
+	case errors.Is(err, sourcesapp.ErrUnknownExtension):
+		return fail(response, 404, "NOT_FOUND", "扩展包不存在")
+	case errors.Is(err, ingestiondomain.ErrOnlineWorkConflict):
+		var conflict *ingestiondomain.OnlineWorkConflictError
+		message := "来源作品已绑定其他本地作品，不自动改绑"
+		if errors.As(err, &conflict) && conflict.ComicID != "" {
+			message = "来源作品已绑定本地作品 " + conflict.ComicID
+		}
+		return fail(response, 409, "CONFLICT", message)
+	case errors.Is(err, sourcesdomain.ErrSignatureMismatch):
+		return fail(response, 409, "SIGNATURE_MISMATCH", "扩展签名与仓库公布的指纹不一致，拒绝安装")
+	case errors.Is(err, sourcesapp.ErrRepositoryKeyChanged):
+		return fail(response, 409, "REPOSITORY_KEY_CHANGED", "扩展仓库签名指纹已变化，需要显式确认")
+	case errors.Is(err, sourcesdomain.ErrCatalogMismatch):
+		return fail(response, 409, "CATALOG_MISMATCH", "扩展包版本与目录不一致")
 	default:
 		return fail(response, 500, "INTERNAL_ERROR", "服务内部错误")
 	}

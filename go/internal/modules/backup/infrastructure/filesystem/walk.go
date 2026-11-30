@@ -12,6 +12,11 @@ import (
 
 // 每层仅保留一批目录项，清单排序由磁盘索引负责。
 func walk(ctx context.Context, root *os.Root, name string, depth int, consume func(string, os.FileInfo) error) error {
+	return walkFiltered(ctx, root, name, depth, nil, consume)
+}
+
+// walkFiltered 跳过派生的在线页图缓存，避免把可重建数据写入备份。
+func walkFiltered(ctx context.Context, root *os.Root, name string, depth int, skip func(string) bool, consume func(string, os.FileInfo) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -37,11 +42,14 @@ func walk(ctx context.Context, root *os.Root, name string, depth int, consume fu
 			if err != nil {
 				return err
 			}
+			if info.IsDir() && skip != nil && skip(next) {
+				continue
+			}
 			if err := consume(next, info); err != nil {
 				return err
 			}
 			if info.IsDir() {
-				if err := walk(ctx, root, next, depth+1, consume); err != nil {
+				if err := walkFiltered(ctx, root, next, depth+1, skip, consume); err != nil {
 					return err
 				}
 			}

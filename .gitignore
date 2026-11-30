@@ -7,3 +7,8 @@
 node_modules/
 dist/
 *.tsbuildinfo
+web/dist/
+go/internal/platform/webserve/dist/
+go/internal/platform/webserve/embed_gen.go
+go/comicatlas
+go/comicatlas.exe

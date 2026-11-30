@@ -32,7 +32,8 @@ type Repository interface {
 	Get(ctx context.Context, id string) (jobsdomain.Task, error)
 	CreateTask(ctx context.Context, kind, source, title, key, requestHash string, explicit bool) (jobsdomain.Task, error)
 	CreateResourceTask(context.Context, jobsdomain.ResourceTask, string, string, Admission) (jobsdomain.Task, error)
-	Claim(ctx context.Context) (jobsdomain.Task, error)
+	ActiveResourceTask(ctx context.Context, kind, targetType, targetID string) (jobsdomain.Task, error)
+	Claim(ctx context.Context, lane string) (jobsdomain.Task, error)
 	Recover(ctx context.Context) error
 	UpdateProgress(ctx context.Context, id, stage string, total, completed int) error
 	Publishing(ctx context.Context, id, manifest string) error

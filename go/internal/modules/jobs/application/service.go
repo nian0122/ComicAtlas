@@ -21,6 +21,10 @@ func (store *Store) CreateArchive(ctx context.Context, source, title, key string
 	return store.create(ctx, "archive_import", source, title, key)
 }
 
+func (store *Store) ActiveResourceTask(ctx context.Context, kind, targetType, targetID string) (jobsdomain.Task, error) {
+	return store.repository.ActiveResourceTask(ctx, kind, targetType, targetID)
+}
+
 func (store *Store) CreateResource(ctx context.Context, request jobsdomain.ResourceTask, key string, admission jobsports.Admission) (jobsdomain.Task, error) {
 	if err := jobsdomain.ValidateResourceTask(request, key); err != nil || admission == nil {
 		return jobsdomain.Task{}, jobsdomain.ErrValidation
@@ -37,8 +41,8 @@ func (store *Store) create(ctx context.Context, kind, source, title, key string)
 	return store.repository.CreateTask(ctx, kind, value.Resource.SourcePath, value.Resource.Title, key, value.RequestKey, value.Explicit)
 }
 
-func (store *Store) claim(ctx context.Context) (jobsdomain.Task, error) {
-	return store.repository.Claim(ctx)
+func (store *Store) claim(ctx context.Context, lane string) (jobsdomain.Task, error) {
+	return store.repository.Claim(ctx, lane)
 }
 
 func (store *Store) Recover(ctx context.Context) error { return store.repository.Recover(ctx) }

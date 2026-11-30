@@ -55,7 +55,7 @@ func startAnalysis(ctx context.Context, database *persistence.Database, configur
 				return nil, err
 			}
 			runtime.service = aiapp.NewTasks(repository, aiapp.NewSampler(preparer), runtime.client, runtime.store)
-			runtime.engine, err = jobsapp.Start(ctx, runtime.store, runtime.service.Run, func(error) { logger.Warn("AI 后台任务未完成，请查看任务的固定错误摘要") })
+			runtime.engine, err = jobsapp.StartAnalysis(ctx, runtime.store, runtime.service.Run, func(error) { logger.Warn("AI 后台任务未完成，请查看任务的固定错误摘要") })
 			if err != nil {
 				runtime.client.Close()
 				return nil, err
