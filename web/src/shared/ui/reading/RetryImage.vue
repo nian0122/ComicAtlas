@@ -11,15 +11,18 @@ const props = withDefaults(
     eager?: boolean
     priority?: 'high' | 'low'
     retries?: number
+    /** 上层已知该地址加载过：直接显示图片，不再回到占位块。 */
+    initialLoaded?: boolean
   }>(),
-  { src: '', eager: false, priority: undefined, retries: 2, width: null, height: null },
+  { src: '', eager: false, priority: undefined, retries: 2, width: null, height: null, initialLoaded: false },
 )
-const emit = defineEmits<{ loaded: []; failed: [] }>()
+const emit = defineEmits<{ loaded: [size: { width: number; height: number }]; failed: [] }>()
 const attempts = ref(0),
   failed = ref(false),
-  loaded = ref(false),
+  loaded = ref(Boolean(props.src) && props.initialLoaded),
   version = ref(0),
-  natural = ref('')
+  natural = ref(''),
+  element = ref<HTMLImageElement>()
 let timer: ReturnType<typeof setTimeout> | undefined
 const ratio = computed(() => (props.width && props.height ? `${props.width}/${props.height}` : natural.value || '2/3'))
 watch(
@@ -28,11 +31,19 @@ watch(
     clearTimeout(timer)
     attempts.value = 0
     failed.value = false
-    loaded.value = false
     version.value++
     natural.value = ''
+    loaded.value = Boolean(props.src) && props.initialLoaded
   },
 )
+/** 浏览器已有该地址的位图时直接采用，避免缓存命中也要先闪一帧占位。 */
+function adopt(image: HTMLImageElement | undefined) {
+  if (!image || loaded.value || !image.complete || !image.naturalWidth) return
+  natural.value = `${image.naturalWidth}/${image.naturalHeight}`
+  loaded.value = true
+  emit('loaded', { width: image.naturalWidth, height: image.naturalHeight })
+}
+watch(element, (image) => adopt(image), { flush: 'post' })
 function error() {
   if (attempts.value >= props.retries || !props.src) {
     failed.value = true
@@ -69,7 +80,7 @@ async function success(event: Event) {
   }
   natural.value = `${image.naturalWidth}/${image.naturalHeight}`
   loaded.value = true
-  emit('loaded')
+  emit('loaded', { width: image.naturalWidth, height: image.naturalHeight })
 }
 onBeforeUnmount(() => clearTimeout(timer))
 </script>
@@ -77,6 +88,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   <div class="ca-image" :class="{ 'is-loaded': loaded }" :style="{ aspectRatio: ratio }">
     <img
       v-if="src && !failed"
+      ref="element"
       :key="`${src}:${version}`"
       :src="src"
       :alt="alt"

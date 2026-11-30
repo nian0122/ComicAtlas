@@ -107,3 +107,35 @@ function activate(row: TreeRow) {
     </RecycleScroller>
   </div>
 </template>
+
+<style scoped>
+.mw-tree-list {
+  width: 100%;
+}
+.mw-tree-item {
+  width: 100%;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: var(--atlas-space-2);
+  padding: var(--atlas-space-2) var(--atlas-space-3);
+  border: 0;
+  background: transparent;
+  text-align: left;
+  border-radius: 4px;
+  color: var(--atlas-muted);
+  font-size: 13px;
+}
+.mw-tree-item.active {
+  background: var(--atlas-raised);
+  color: var(--atlas-text);
+}
+.mw-tree-item .mw-tree-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mw-tree-item svg {
+  flex: 0 0 auto;
+}
+</style>

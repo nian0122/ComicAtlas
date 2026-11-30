@@ -13,4 +13,6 @@ export const taskApi = {
     request<{ items: TaskItem[]; total: number }>(`/tasks/${encodeURIComponent(id)}/items`, {
       query: { page, pageSize: 100 },
     }),
+  cancel: (id: string) => request<Task>(`/tasks/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: {} }),
+  retry: (id: string) => request<Task>(`/tasks/${encodeURIComponent(id)}/retry`, { method: 'POST', body: {} }),
 }

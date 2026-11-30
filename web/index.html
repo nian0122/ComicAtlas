@@ -1,2 +1,26 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" /><meta name="theme-color" content="#080808" /><link rel="icon" type="image/svg+xml" sizes="any" href="/src/shared/assets/favicon.svg" /><title>ComicAtlas · 私人漫画馆</title></head><body><div id="app"></div><script type="module" src="/src/app/main.ts"></script></body></html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#080808" />
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/src/shared/assets/favicon.svg" />
+    <title>ComicAtlas · 私人漫画馆</title>
+  </head>
+  <body>
+    <!--
+      设计契约 · 媒体标记（/manage/reactions）
+      THESIS：标记是一种判断，所以“标记值”是一等筛选；只有当列表正好是“不喜欢 + 章节或媒体”时，
+        整批回收才出现在同一个工具栏里，拒绝一条与可见列表脱节的危险横栏。
+      OWN-WORLD：管理台近黑画布、1px 分隔线、Atlas 红单一强调、表中性控件；
+        不喜欢只用红色文字与危险按钮表态，不用大面积红底。
+      STORY：先选口径（标记值、对象、媒体、时间），再看图或成批扫读，整批回收或就地改单个判断。
+      FIRST VIEWPORT：顶栏标题与总数；一行筛选（三档标记值点选、对象、媒体、时间、包含回收内容、
+        清除筛选）与右侧整批回收、全选已加载、网格／列表；下方一个网格或紧凑列表。
+      FORM：用户否决双栏后收敛为单列表账本；seed key c40a9f11 只记录本轮结构抽取。
+      FINISH：unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md.
+    -->
+    <div id="app"></div>
+    <script type="module" src="/src/app/main.ts"></script>
+  </body>
+</html>

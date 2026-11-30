@@ -138,7 +138,9 @@ async function submit() {
           ><p>确认删除「{{ selected.name }}」？</p>
           <p class="mw-muted">仅删除未被使用的词条；不会删除漫画、章节或文件。</p></template
         >
-        <label v-else class="mw-field">词条名称<input v-model="name" required maxlength="200" /></label>
+        <label v-else class="mw-field"
+          >词条名称（必填）<input v-model="name" required maxlength="200" autofocus
+        /></label>
         <footer class="mw-dialog-footer">
           <button
             v-if="selected && !deleting"

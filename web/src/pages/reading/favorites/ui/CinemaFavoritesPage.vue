@@ -1,22 +1,72 @@
 <script setup lang="ts">
 import { AppSearch } from '@/shared/ui/search'
-import { ref, computed, onMounted } from 'vue'
-import type { FavoriteItem } from '@/entities/favorite'
-import { ReadingCover } from '@/entities/comic'
+import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
+import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { FAVORITES_PAGE_SIZE, useFavoritesStore, type FavoriteItem } from '@/entities/favorite'
+import { useOnlineFavorites, type OnlineFavorite } from '@/entities/online-favorite'
+import { reactionApi } from '@/entities/reaction'
+import { getApiErrorMessage } from '@/shared/api/http'
 import { AppButton } from '@/shared/ui/button'
 import { PagedList } from '@/shared/ui/pagination'
 import { ReadingState } from '@/shared/ui/reading'
 import { VirtualGrid } from '@/shared/ui/virtual-grid'
-import { FAVORITES_PAGE_SIZE, useFavoritesPage } from '../model/favorites-state'
-const store = useFavoritesPage()
+import { OnlineFavoritesView } from '@/widgets/online-workspace'
+import { FAVORITES_COVER_GRID } from '@/shared/ui/work-cover-card'
+import { favoritesQuery, readFavoritesScope, type FavoritesScope } from '../model/favorites-scope'
+import FavoriteCoverCard from './FavoriteCoverCard.vue'
+
+const store = useFavoritesStore()
+const online = useOnlineFavorites()
+const route = useRoute()
+const router = useRouter()
 const query = ref('')
+const orderOptions: AppSelectOption[] = [
+  { value: false, label: '最近喜欢' },
+  { value: true, label: '最早喜欢' },
+]
+const removing = ref<string[]>([])
+const actionError = ref('')
+const undoItem = ref<FavoriteItem | null>(null)
+let undoTimer: ReturnType<typeof setTimeout> | undefined
+const scope = computed<FavoritesScope>(() => readFavoritesScope(route.query))
+const localCount = computed(() => (store.loaded && !store.error ? store.total : null))
+const onlineCount = computed(() => (online.loaded && !online.error ? online.count : null))
+const searchActive = computed(() => !!query.value.trim())
 const visible = computed(() =>
-  store.items.filter((item) => item.comicTitle.toLowerCase().includes(query.value.toLowerCase())),
+  store.items.filter((item) => item.comicTitle.toLowerCase().includes(query.value.trim().toLowerCase())),
 )
 const pages = computed(() => Math.max(1, Math.ceil(store.total / FAVORITES_PAGE_SIZE)))
-function visibleIn(pageItems: FavoriteItem[]) {
-  return pageItems.filter((item) => item.comicTitle.toLowerCase().includes(query.value.toLowerCase()))
+let searchRun = 0
+/** 搜索必须覆盖全部收藏，而不是只筛当前已加载页；按页拉完后用同一张网格展示。 */
+async function searchAll() {
+  const run = ++searchRun
+  if (store.loading) {
+    await new Promise<void>((resolve) => {
+      const stop = watch(
+        () => store.loading,
+        (loading) => {
+          if (loading) return
+          stop()
+          resolve()
+        },
+      )
+      if (!store.loading) {
+        stop()
+        resolve()
+      }
+    })
+  }
+  while (run === searchRun && searchActive.value && store.hasMore && !store.loading && !store.error) {
+    const next = store.page + 1
+    if (next > pages.value) return
+    await store.fetchPage(next, true)
+  }
 }
+watch(searchActive, (active) => {
+  if (active) void searchAll()
+  else searchRun++
+})
 async function loadNext() {
   if (store.loading || store.error || store.loadMoreError || !store.hasMore) return
   const next = store.page + 1
@@ -32,74 +82,293 @@ async function goPage(target: number) {
   await store.fetchPage(target)
   window.scrollTo({ top: 0, behavior: 'auto' })
 }
-onMounted(() => store.ensureLoaded())
+function setScope(next: FavoritesScope) {
+  if (next === scope.value) return
+  void router.replace({ query: favoritesQuery(next) })
+}
+/** 收藏页签遵循 tablist 键盘约定：左右键切换范围并把焦点带到新页签。 */
+function onTabKey(event: KeyboardEvent, current: FavoritesScope) {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  const next: FavoritesScope = current === 'local' ? 'online' : 'local'
+  setScope(next)
+  void nextTick(() => document.getElementById(`favorites-tab-${next}`)?.focus())
+}
+function openOnlineFavorite(favorite: OnlineFavorite) {
+  void router.push({
+    name: 'online-catalog',
+    query: { source: favorite.sourceId, work: favorite.workKey },
+  })
+}
+function browseOnline() {
+  void router.push({ name: 'online-catalog', query: { tab: 'sources' } })
+}
+function browseLibrary() {
+  void router.push('/library')
+}
+function removeOnlineFavorite(favorite: OnlineFavorite) {
+  void online.remove(favorite.sourceId, favorite.workKey)
+}
+function clearUndo() {
+  clearTimeout(undoTimer)
+  undoTimer = undefined
+  undoItem.value = null
+}
+/** 本地喜欢在列表内直接取消；取消后重读已加载窗口，后续页面前移不会留下空位。 */
+async function unlike(item: FavoriteItem) {
+  if (removing.value.includes(item.targetId) || store.loading) return
+  removing.value = [...removing.value, item.targetId]
+  actionError.value = ''
+  try {
+    await reactionApi.set('comic', item.comicId, 'none')
+    await store.reloadLoaded()
+    clearUndo()
+    undoItem.value = item
+    undoTimer = setTimeout(clearUndo, 8000)
+  } catch (reason) {
+    actionError.value = getApiErrorMessage(reason, '取消喜欢失败，请重试')
+  } finally {
+    removing.value = removing.value.filter((id) => id !== item.targetId)
+  }
+}
+async function undoUnlike() {
+  const item = undoItem.value
+  if (!item) return
+  actionError.value = ''
+  try {
+    await reactionApi.set('comic', item.comicId, 'like')
+    await store.reloadLoaded()
+    clearUndo()
+  } catch (reason) {
+    actionError.value = getApiErrorMessage(reason, '撤销失败，请重试')
+  }
+}
+onBeforeUnmount(clearUndo)
+function retryOnline() {
+  void online.load()
+}
+watch(
+  scope,
+  (next) => {
+    if (next === 'local') store.ensureLoaded()
+    else if (!online.loaded && !online.loading) void online.load()
+  },
+  { immediate: true },
+)
 </script>
 <template>
-  <section class="ca-collection">
-    <header class="ca-page-heading">
-      <h1>喜欢</h1>
-      <span>{{ visible.length }} 部</span>
+  <section class="ca-collection favorites-hub" aria-label="收藏">
+    <header class="favorites-head">
+      <nav class="favorites-tabs" role="tablist" aria-label="收藏范围">
+        <button
+          id="favorites-tab-local"
+          type="button"
+          role="tab"
+          :aria-selected="scope === 'local'"
+          :tabindex="scope === 'local' ? 0 : -1"
+          aria-controls="favorites-panel-local"
+          @click="setScope('local')"
+          @keydown="onTabKey($event, 'local')"
+        >
+          本地喜欢<span v-if="localCount !== null" class="favorites-tab-count">{{ localCount }}</span>
+        </button>
+        <button
+          id="favorites-tab-online"
+          type="button"
+          role="tab"
+          :aria-selected="scope === 'online'"
+          :tabindex="scope === 'online' ? 0 : -1"
+          aria-controls="favorites-panel-online"
+          @click="setScope('online')"
+          @keydown="onTabKey($event, 'online')"
+        >
+          在线收藏<span v-if="onlineCount !== null" class="favorites-tab-count">{{ onlineCount }}</span>
+        </button>
+      </nav>
     </header>
-    <AppSearch v-model="query" label="搜索喜欢的作品" placeholder="搜索喜欢的作品" />
-    <div class="ca-list-meta">
-      <span>{{ visible.length }} 部已加载作品</span
-      ><select v-model="store.oldest" aria-label="收藏排序" @change="store.changeOrder">
-        <option :value="false">最近喜欢</option>
-        <option :value="true">最早喜欢</option>
-      </select>
+
+    <div v-if="scope === 'local'" class="favorites-tools">
+      <AppSearch v-model="query" label="搜索喜欢的作品" placeholder="搜索喜欢的作品" />
+      <AppSelect
+        :model-value="store.oldest"
+        :options="orderOptions"
+        class="favorites-order"
+        label="收藏排序"
+        variant="inline"
+        @update:model-value="
+          (value) => {
+            store.oldest = Boolean(value)
+            store.changeOrder()
+          }
+        "
+      />
     </div>
-    <ReadingState v-if="store.loading && !store.items.length" loading />
-    <div v-if="store.error" class="ca-inline-error" role="alert">
-      {{ store.error }}<AppButton variant="text" @click="store.fetchPage(1)">重试</AppButton>
+
+    <div v-if="scope === 'local'" id="favorites-panel-local" role="tabpanel" aria-labelledby="favorites-tab-local">
+      <ReadingState v-if="store.loading && !store.items.length" loading />
+      <div v-if="store.error" class="ca-inline-error" role="alert">
+        {{ store.error }}<AppButton variant="text" @click="store.fetchPage(1)">重试</AppButton>
+      </div>
+      <div v-if="actionError" class="ca-inline-error" role="alert">
+        {{ actionError }}<AppButton variant="text" @click="actionError = ''">知道了</AppButton>
+      </div>
+      <template v-if="searchActive">
+        <p v-if="store.loading || store.hasMore" class="ca-muted favorites-search-state" role="status">
+          {{ store.loading ? '正在搜索全部收藏…' : `还有 ${store.total - store.items.length} 项待加载…` }}
+        </p>
+        <VirtualGrid v-if="visible.length" :items="visible" item-key="targetId" v-bind="FAVORITES_COVER_GRID">
+          <template #default="{ item }">
+            <FavoriteCoverCard :item="item" :pending="removing.includes(item.targetId)" @toggle-favorite="unlike" />
+          </template>
+        </VirtualGrid>
+        <ReadingState
+          v-else-if="!store.loading && !store.hasMore"
+          title="没有找到相关作品"
+          action="清除搜索"
+          @action="query = ''"
+        />
+      </template>
+      <template v-else-if="store.items.length">
+        <PagedList
+          :items="store.items"
+          :page="store.basePage"
+          :page-size="FAVORITES_PAGE_SIZE"
+          :total="store.total"
+          :loading="store.loading"
+          :loading-more="store.loading && store.items.length > 0"
+          :append-error="store.loadMoreError"
+          :disabled="store.loading"
+          label="喜欢分页"
+          @page-change="goPage"
+          @load-more="loadNext"
+          @retry="retryMore"
+        >
+          <template #default="{ items }">
+            <VirtualGrid :items="items" item-key="targetId" v-bind="FAVORITES_COVER_GRID">
+              <template #default="{ item }">
+                <FavoriteCoverCard :item="item" :pending="removing.includes(item.targetId)" @toggle-favorite="unlike" />
+              </template>
+            </VirtualGrid>
+          </template>
+        </PagedList>
+      </template>
+      <ReadingState
+        v-else-if="!store.loading && !store.error"
+        title="暂无喜欢的作品"
+        action="去漫画库"
+        @action="browseLibrary"
+      />
     </div>
-    <template v-if="visible.length">
-      <PagedList
-        :items="store.items"
-        :page="store.basePage"
-        :page-size="FAVORITES_PAGE_SIZE"
-        :total="store.total"
-        :loading="store.loading"
-        :loading-more="store.loading && store.items.length > 0"
-        :append-error="store.loadMoreError"
-        :disabled="store.loading"
-        label="喜欢分页"
-        @page-change="goPage"
-        @load-more="loadNext"
-        @retry="retryMore"
-      >
-        <template #default="{ items: pageItems }">
-          <VirtualGrid
-            v-if="visibleIn(pageItems).length"
-            :items="visibleIn(pageItems)"
-            item-key="targetId"
-            :columns="5"
-            :compact-columns="3"
-          >
-            <template #default="{ item }">
-              <ReadingCover
-                :id="item.comicId"
-                :title="item.comicTitle"
-                :cover="item.previewUrl"
-                :caption="item.comicTitle"
-                :meta="item.lastReadPageNumber ? `上次读到第 ${item.lastReadPageNumber} 页` : ''"
-                :to="
-                  item.lastReadChapterId
-                    ? `/reader/${encodeURIComponent(item.lastReadChapterId)}`
-                    : `/comic/${item.comicId}`
-                "
-              />
-            </template>
-          </VirtualGrid>
-        </template>
-      </PagedList>
-    </template>
-    <ReadingState
-      v-else-if="!store.loading && !store.error"
-      :title="query ? '没有找到相关作品' : '把喜欢的故事留在这里'"
-      :message="query ? '试试其他关键词。' : '在作品详情中点击喜欢，即可加入收藏。'"
-      :action="query ? '清除搜索' : ''"
-      @action="query = ''"
-    />
+
+    <div v-else id="favorites-panel-online" role="tabpanel" aria-labelledby="favorites-tab-online">
+      <OnlineFavoritesView
+        surface="reader"
+        :items="online.items"
+        :loading="online.loading"
+        :loaded="online.loaded"
+        :error="online.error"
+        @open="openOnlineFavorite"
+        @remove="removeOnlineFavorite"
+        @retry="retryOnline"
+        @browse="browseOnline"
+        @reload-favorites="retryOnline"
+      />
+    </div>
+
+    <div v-if="undoItem" class="favorites-undo" role="status">
+      <span>已取消喜欢《{{ undoItem.comicTitle }}》</span>
+      <AppButton variant="text" @click="undoUnlike">撤销</AppButton>
+    </div>
   </section>
 </template>
-<style scoped></style>
+<style scoped>
+.favorites-head {
+  display: flex;
+  align-items: center;
+}
+.favorites-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 20px;
+}
+.favorites-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--atlas-muted);
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.favorites-tabs button[aria-selected='true'] {
+  color: var(--atlas-text);
+  border-bottom-color: var(--atlas-text);
+  font-weight: 500;
+}
+.favorites-tab-count {
+  color: var(--atlas-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.favorites-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 20px;
+}
+.favorites-tools .atlas-search {
+  flex: 1;
+  min-width: 0;
+}
+.favorites-tools :deep(.favorites-order) {
+  flex: none;
+  max-width: 140px;
+  min-height: 44px;
+  letter-spacing: 0.12em;
+}
+.favorites-undo {
+  position: fixed;
+  right: 20px;
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  left: 20px;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 14px;
+  background: var(--atlas-raised);
+  border: 1px solid var(--atlas-control-border);
+  box-shadow: 0 12px 32px var(--atlas-shadow);
+  font-size: 12px;
+}
+@media (min-width: 900px) {
+  .favorites-undo {
+    right: 32px;
+    bottom: 24px;
+    left: auto;
+    width: 360px;
+  }
+}
+.favorites-search-state {
+  margin: 12px 0 0;
+}
+@media (max-width: 599px) {
+  .favorites-tabs {
+    gap: 16px;
+  }
+  .favorites-tabs button {
+    font-size: 13px;
+  }
+  .favorites-tools :deep(.favorites-order) {
+    max-width: 112px;
+  }
+}
+</style>

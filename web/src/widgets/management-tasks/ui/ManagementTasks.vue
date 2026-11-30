@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { AppSearch } from '@/shared/ui/search'
-import { nextTick, ref, watch } from 'vue'
+import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
+import { computed, nextTick, ref, watch } from 'vue'
 import {
   taskTypes,
   type Task,
@@ -69,7 +70,6 @@ const emit = defineEmits<{
   inspectImport: [id: string, reference: string]
   action: [id: string, action: 'cancel' | 'retry']
   filters: [filters: { type: TaskType | ''; keyword: string; oldest: boolean; status: string }]
-  refresh: []
   groupPage: [status: string, page: number]
   groupLoadMore: [status: string]
   groupRetry: [status: string]
@@ -77,6 +77,18 @@ const emit = defineEmits<{
   moreItems: []
   close: []
 }>()
+const typeOptions = computed<AppSelectOption[]>(() => [
+  { value: '', label: '全部类型' },
+  ...taskTypes.map((value) => ({ value, label: taskTypeLabel(value) })),
+])
+const statusOptions = computed<AppSelectOption[]>(() => [
+  { value: '', label: '全部状态' },
+  ...Object.entries(taskStatusLabels).map(([value, label]) => ({ value, label })),
+])
+const orderOptions: AppSelectOption[] = [
+  { value: 'newest', label: '最近优先' },
+  { value: 'oldest', label: '最早优先' },
+]
 const search = ref(props.keyword)
 watch(
   () => props.keyword,
@@ -121,24 +133,20 @@ function clearFilters() {
   </div>
   <div class="mw-section-tools task-filters" role="search" aria-label="搜索任务列表">
     <AppSearch v-model="search" label="搜索任务" placeholder="搜索任务名称或编号" :disabled="busy" @search="filter()" />
-    <select
-      aria-label="任务类型筛选"
-      :value="type"
+    <AppSelect
+      :model-value="type"
+      :options="typeOptions"
+      label="任务类型筛选"
       :disabled="busy || loading"
-      @change="filter({ type: ($event.target as HTMLSelectElement).value as TaskType | '' })"
-    >
-      <option value="">全部类型</option>
-      <option v-for="value in taskTypes" :key="value" :value="value">{{ taskTypeLabel(value) }}</option>
-    </select>
-    <select
-      aria-label="任务时间排序"
-      :value="oldest ? 'oldest' : 'newest'"
+      @update:model-value="filter({ type: $event as TaskType | '' })"
+    />
+    <AppSelect
+      :model-value="oldest ? 'oldest' : 'newest'"
+      :options="orderOptions"
+      label="任务时间排序"
       :disabled="busy || loading"
-      @change="filter({ oldest: ($event.target as HTMLSelectElement).value === 'oldest' })"
-    >
-      <option value="newest">最近优先</option>
-      <option value="oldest">最早优先</option>
-    </select>
+      @update:model-value="filter({ oldest: $event === 'oldest' })"
+    />
     <span class="mw-muted">{{
       loading
         ? '读取中…'
@@ -146,18 +154,13 @@ function clearFilters() {
           ? '数量暂不可用'
           : total + ' 条任务记录' + (listFailed ? '（上次结果）' : '')
     }}</span
-    ><select
-      aria-label="任务状态筛选"
-      :value="status"
+    ><AppSelect
+      :model-value="status"
+      :options="statusOptions"
+      label="任务状态筛选"
       :disabled="busy || loading"
-      @change="filter({ status: ($event.target as HTMLSelectElement).value })"
-    >
-      <option value="">全部状态</option>
-      <option v-for="(label, value) in taskStatusLabels" :key="value" :value="value">{{ label }}</option></select
-    ><button class="mw-button" type="button" :disabled="busy || loading" @click="$emit('refresh')">
-      <ManagementIcon name="refresh" />刷新
-    </button>
-    <button
+      @update:model-value="filter({ status: String($event ?? '') })"
+    /><button
       v-if="type || keyword || status || oldest"
       class="mw-button"
       type="button"
@@ -167,9 +170,7 @@ function clearFilters() {
       清除任务筛选
     </button>
   </div>
-  <p class="mw-footnote">
-    这里统计任务执行状态；批次执行结束不代表每项内容成功，逐项结果在详情中核对。状态筛选只影响下方记录。
-  </p>
+  <p v-if="tasks.length || selected" class="mw-footnote">批次执行结束不代表每项内容成功；逐项结果请在任务详情核对。</p>
   <p v-if="error" class="mw-error" role="alert">{{ error }}</p>
   <div v-if="loading && !tasks.length" class="mw-loading">正在读取任务…</div>
   <div v-else-if="listFailed && !tasks.length && !selected" class="mw-empty">
@@ -466,13 +467,197 @@ function clearFilters() {
   flex: 1 1 250px;
   min-width: 0;
 }
-.task-filters select {
+.task-filters .app-select-trigger {
   min-width: 0;
   max-width: 100%;
 }
 @media (max-width: 700px) {
   .task-filters .atlas-search {
     flex-basis: 100%;
+  }
+}
+</style>
+
+<style scoped>
+.mw-task-summary {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border: 1px solid var(--atlas-line);
+  border-radius: 6px;
+  background: var(--atlas-surface);
+  margin-bottom: 20px;
+}
+.mw-task-summary > div {
+  padding: var(--atlas-space-4) var(--atlas-space-5);
+  border-right: 1px solid var(--atlas-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.mw-task-summary > div:last-child {
+  border: 0;
+}
+.mw-task-summary span {
+  font-size: 12px;
+  color: var(--atlas-muted);
+}
+.mw-task-summary strong {
+  font-size: 23px;
+  font-weight: 400;
+  color: var(--atlas-text);
+}
+.mw-task-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(280px, 1fr);
+  background: var(--atlas-surface);
+  border: 1px solid var(--atlas-line);
+  border-radius: 6px;
+  overflow: hidden;
+  min-height: 470px;
+}
+.mw-task-list {
+  border-right: 1px solid var(--atlas-line);
+}
+.mw-task-list button[data-task-id] {
+  display: flex;
+  gap: 12px;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--atlas-line);
+  width: 100%;
+  padding: 18px;
+  background: transparent;
+}
+.mw-task-list button[data-task-id].active {
+  background: var(--atlas-raised);
+}
+.mw-task-symbol {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  background: var(--atlas-raised);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--atlas-muted);
+}
+.mw-task-symbol.failed {
+  background: var(--atlas-error-surface);
+  color: var(--atlas-warning);
+}
+.mw-task-symbol.succeeded {
+  color: var(--atlas-muted);
+}
+.mw-task-copy {
+  flex: 1;
+  min-width: 0;
+}
+.mw-task-copy > strong {
+  font-size: 14px;
+  display: block;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.mw-task-copy small {
+  display: block;
+  font-size: 12px;
+  color: var(--atlas-muted);
+  margin-top: 4px;
+}
+.mw-task-copy progress {
+  display: block;
+  margin-top: 10px;
+  height: 4px;
+  width: 100%;
+  accent-color: var(--atlas-muted);
+}
+.mw-task-status {
+  font-size: 12px;
+  color: var(--atlas-muted);
+  white-space: nowrap;
+  align-self: flex-start;
+}
+.mw-task-status.succeeded {
+  color: var(--atlas-muted);
+}
+.mw-task-status.running {
+  color: var(--atlas-text);
+}
+.mw-task-status.failed {
+  color: var(--atlas-warning);
+}
+.mw-event-list > li {
+  position: relative;
+  padding: 0 0 15px 15px;
+  border-left: 1px solid var(--atlas-line);
+}
+.mw-event-list > li::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border: 2px solid var(--atlas-line);
+  border-radius: 50%;
+  background: var(--atlas-surface);
+  position: absolute;
+  left: -5px;
+  top: 4px;
+}
+.mw-event-list span {
+  font-size: 12px;
+  color: var(--atlas-muted);
+}
+.mw-event-list strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.mw-event-list small {
+  font-size: 12px;
+  color: var(--atlas-muted);
+}
+@media (max-width: 760px) {
+  .mw-task-summary > div {
+    padding: 12px 10px;
+    flex-direction: column;
+    gap: var(--atlas-space-2);
+    align-items: flex-start;
+  }
+  .mw-task-layout {
+    grid-template-columns: 1fr;
+  }
+  .mw-task-list {
+    max-height: 380px;
+    overflow-y: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--atlas-line);
+  }
+}
+.mw-task-group-title {
+  font-size: 14px;
+  padding: 14px 18px;
+  margin: 0;
+  background: var(--atlas-bg);
+  font-weight: 500;
+}
+.mw-task-group-title small {
+  font-size: 12px;
+  margin-left: 8px;
+  color: var(--atlas-muted);
+}
+.mw-task-layout {
+  grid-template-columns: minmax(250px, 0.85fr) minmax(320px, 1.15fr);
+  height: clamp(420px, calc(100dvh - 360px), 760px);
+  min-height: 0;
+}
+@media (max-width: 760px) {
+  .mw-task-layout {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+  .mw-task-layout > .mw-task-list {
+    max-height: 480px;
   }
 }
 </style>

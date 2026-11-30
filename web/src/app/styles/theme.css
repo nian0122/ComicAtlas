@@ -1,4 +1,6 @@
-/* 阅读与管理共用一套品牌、色彩及控件尺度。 */
+/* 阅读与管理共用一套品牌、色彩及控件尺度。
+   控件语言：每块字段是一条“索引槽”，左侧 2px 书脊在聚焦/选中时点亮；
+   下拉的箭头住在右侧索引格里；按钮像压印的铭牌，不做发光。 */
 :root {
   --atlas-bg: #080808;
   --atlas-surface: #141414;
@@ -38,7 +40,8 @@
   --atlas-content-pad: 32px;
   --atlas-content-pad-wide: 40px;
   --atlas-content-pad-narrow: 20px;
-  --atlas-radius-control: 8px;
+  --atlas-radius-control: 6px;
+  --atlas-radius-inner: 4px;
   --atlas-radius-cover: 6px;
   --atlas-radius-dialog: 16px;
   --atlas-dialog-compact: 590px;
@@ -48,15 +51,32 @@
   --atlas-dialog-results: 1100px;
   --atlas-control-height: 42px;
   --atlas-control-compact: 34px;
+  --atlas-control-font-size: 13px;
+  --atlas-control-padding: 9px 12px;
   --atlas-control-fill: #17191c;
   --atlas-control-fill-hover: #22262a;
-  --atlas-control-border: #363c42;
-  --atlas-control-border-hover: #59626b;
+  /* 控件边界需对填充色 ≥3:1（WCAG 1.4.11）；#66707a 对 #17191c 为 3.49:1。 */
+  --atlas-control-border: #66707a;
+  --atlas-control-border-hover: #7d8792;
   --atlas-control-focus: #8b959f;
   --atlas-control-ring: #ffffff0d;
   --atlas-control-placeholder: #909198;
   --atlas-control-disabled-opacity: 0.42;
-  --atlas-control-transition: 160ms ease;
+  --atlas-control-transition: 150ms ease;
+  --atlas-control-spine: #0000;
+  --atlas-control-spine-width: 2px;
+  --atlas-control-inset: #ffffff0a;
+  --atlas-control-shade: #00000040;
+  --atlas-control-highlight: #ffffff1f;
+  --atlas-button-highlight: #ffffff26;
+  --atlas-button-shade: #00000033;
+  /* 下拉箭头所在的索引格；比字段再深一阶，展开时被朱砂印填满。 */
+  --atlas-control-cell: #1e2126;
+  --atlas-control-cell-hover: #282c32;
+  --atlas-control-cell-line: #3f4852;
+  --atlas-control-cell-size: 32px;
+  --atlas-button-fill: #191c20;
+  --atlas-button-fill-hover: #23272c;
   --atlas-scrollbar-size: 10px;
   --atlas-scrollbar-thumb: #424951;
   --atlas-scrollbar-hover: #68737f;
@@ -64,7 +84,9 @@
   --atlas-scrollbar-radius: 999px;
   --atlas-popup-fill: #1b1e22;
   --atlas-popup-border: #454d56;
-  --atlas-popup-radius: 12px;
+  --atlas-popup-radius: 8px;
+  --atlas-popup-padding: 5px;
+  --atlas-option-height: 38px;
   --atlas-picker-selected: #302125;
-  --atlas-popup-shadow: 0 16px 48px #00000080;
+  --atlas-popup-shadow: 0 18px 44px #000000a6;
 }

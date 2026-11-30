@@ -1,0 +1,159 @@
+<script setup lang="ts">
+import { useOnlineWorkspace } from '../model/use-online-workspace'
+import type { OnlineSurface } from '../model/surface'
+import OnlineBrowseView from './OnlineBrowseView.vue'
+import OnlineIcon from './OnlineIcon.vue'
+import OnlineState from './OnlineState.vue'
+import OnlineWorkStage from './OnlineWorkStage.vue'
+import SourceStage from './SourceStage.vue'
+
+const props = withDefaults(defineProps<{ surface?: OnlineSurface }>(), { surface: 'management' })
+const {
+  state,
+  stageExplicit,
+  sources,
+  sourcesLoading,
+  sourcesError,
+  lastSource,
+  identities,
+  favorites,
+  groups,
+  searching,
+  activeGroup,
+  favoriteNotice,
+  refreshing,
+  refreshable,
+  refresh,
+  updateGroup,
+  openSource,
+  openSourceById,
+  updateFilters,
+  backToSources,
+  submitGlobalSearch,
+  clearGlobalSearch,
+  retryGlobalSource,
+  openWork,
+  closeWork,
+  activeSource,
+  activeIdentity,
+  sourceMissing,
+  workSourceMissing,
+  workSource,
+  workIdentity,
+  inspectedWork,
+  inspectedSourceName,
+} = useOnlineWorkspace(props.surface)
+
+defineExpose({ refresh, refreshing, refreshable })
+</script>
+<template>
+  <div class="online-workspace" :class="`online-workspace--${surface}`">
+    <!-- 打开作品时只隐藏列表而不卸载：返回后沿用已加载页、搜索与滚动位置。 -->
+    <div v-show="!state.work" class="online-list-surface">
+      <p
+        v-if="favoriteNotice"
+        class="online-favorite-status"
+        :class="{ 'is-error': favorites.messageError }"
+        :role="favorites.messageError ? 'alert' : 'status'"
+      >
+        {{ favoriteNotice }}
+      </p>
+
+      <OnlineState v-if="surface === 'reader' && sourcesLoading && !sources.length" :surface="surface" loading>
+        正在读取书源…
+      </OnlineState>
+      <div v-else-if="sourcesLoading && !sources.length" class="mw-loading" role="status">正在读取书源…</div>
+
+      <OnlineState
+        v-else-if="surface === 'reader' && sourceMissing"
+        :surface="surface"
+        error
+        title="这个书源不可用"
+        message="来源可能已停用、隐藏，或所属扩展已被卸载。"
+        action="返回全部书源"
+        test-id="online-source-missing"
+        @action="backToSources()"
+      />
+      <div v-else-if="sourceMissing" class="mw-empty" data-testid="online-source-missing">
+        <OnlineIcon name="warning" :size="22" />
+        <h2>这个书源不可用</h2>
+        <p>来源可能已停用、隐藏，或所属扩展已被卸载。</p>
+        <button class="mw-button mw-button-primary" @click="backToSources()">返回全部书源</button>
+      </div>
+
+      <SourceStage
+        v-else-if="activeSource"
+        :key="activeSource.id"
+        :surface="surface"
+        :source="activeSource"
+        :identity="activeIdentity"
+        :initial-section="state.section"
+        :initial-category="state.category"
+        :initial-keyword="state.q"
+        :initial-filters="state.filters"
+        :stage-explicit="stageExplicit"
+        @back="backToSources()"
+        @open-work="openWork(activeSource.id, $event)"
+        @filters-change="updateFilters"
+      />
+
+      <OnlineBrowseView
+        v-else
+        :surface="surface"
+        :sources="sources"
+        :identities="identities"
+        :loading="sourcesLoading"
+        :error="sourcesError"
+        :last-source="lastSource"
+        :keyword="state.q"
+        :group="activeGroup"
+        :searching="searching"
+        :groups="groups"
+        @submit="submitGlobalSearch"
+        @group-change="updateGroup"
+        @clear-search="clearGlobalSearch"
+        @open-source="openSource"
+        @open-work="openWork"
+        @open-source-by-id="openSourceById"
+        @retry-group="retryGlobalSource"
+        @retry-sources="refresh()"
+      />
+    </div>
+
+    <OnlineState
+      v-if="state.work && workSourceMissing"
+      :surface="surface"
+      error
+      title="这个书源不可用"
+      message="来源可能已停用、隐藏，或所属扩展已被卸载。"
+      action="返回全部书源"
+      test-id="online-source-missing"
+      @action="backToSources()"
+    />
+
+    <OnlineWorkStage
+      v-else-if="state.work"
+      :key="`${state.source}:${state.work}`"
+      :surface="surface"
+      :source-id="state.source"
+      :source="workSource"
+      :source-name="inspectedSourceName"
+      :identity="workIdentity"
+      :work="inspectedWork ?? { workKey: state.work, title: '', author: '', cover: '' }"
+      @close="closeWork()"
+    />
+  </div>
+</template>
+<style scoped>
+.online-favorite-status {
+  margin: 10px 0 0;
+  color: var(--atlas-success);
+  font-size: 12px;
+}
+.online-workspace--reader .online-favorite-status {
+  color: var(--atlas-muted);
+}
+.online-favorite-status.is-error {
+  color: var(--atlas-error);
+}
+</style>

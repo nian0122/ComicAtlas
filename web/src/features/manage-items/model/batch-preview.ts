@@ -48,3 +48,28 @@ export function batchPreviewExpired(preview: BatchPreview, at = Date.now()) {
   const expires = Date.parse(preview.expiresAt)
   return !Number.isFinite(expires) || expires <= at
 }
+
+const batchErrorLabels: Record<string, string> = {
+  NO_VIDEOS: '没有登记视频',
+  TARGET_NOT_FOUND: '对象已不存在或不可用',
+  TARGET_BUSY: '对象正在处理中',
+  BATCH_SCOPE_CHANGED: '操作范围已变化，请重新预览',
+  BATCH_DEPENDENCY_FAILED: '前置项目未完成',
+}
+
+const batchStatusLabels: Record<string, string> = {
+  pending: '待处理',
+  eligible: '可执行',
+  blocked: '暂时无法执行',
+  covered: '与其他项目一并处理',
+  succeeded: '已完成',
+  failed: '处理失败',
+  cancelled: '已取消',
+}
+
+/** 批量预览逐项的通用状态文案；漫画库、回收与本地收藏共用。 */
+export function batchItemStatusLabel(item: BatchItem) {
+  if (item.coveredBy) return `由第 ${item.coveredBy} 项一并处理`
+  if (item.errorCode) return batchErrorLabels[item.errorCode] ?? '暂时无法处理，请查看诊断详情'
+  return batchStatusLabels[item.status] ?? '状态待核对'
+}

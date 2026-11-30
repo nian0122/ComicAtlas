@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { AppSearch } from '@/shared/ui/search'
-import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
+import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { comicApi, type ComicDetailVO } from '@/entities/comic'
 import { reactionApi } from '@/entities/reaction'
@@ -22,6 +23,8 @@ const route = useRoute(),
   progressError = ref(''),
   reactionError = ref(''),
   expanded = ref(false),
+  descEl = ref<HTMLElement>(),
+  descExpandable = ref(false),
   unread = ref(false),
   reverse = ref(false),
   chapterQuery = ref(''),
@@ -34,8 +37,13 @@ const route = useRoute(),
       options?: { align?: 'start' | 'center' | 'end' | 'nearest'; smooth?: boolean },
     ) => void
   }>(),
-  showSticky = ref(false)
+  showSticky = ref(false),
+  compact = ref(false)
 let seq = 0
+const viewport = window.matchMedia('(max-width: 899px)')
+function syncCompact(event?: MediaQueryListEvent) {
+  compact.value = event?.matches ?? viewport.matches
+}
 const chapters = computed(() =>
   filterChapters(
     comic.value?.chapters ?? [],
@@ -48,6 +56,38 @@ const chapters = computed(() =>
   ),
 )
 const catalogs = computed(() => catalogLabels(comic.value?.catalogs ?? []))
+const catalogOptions = computed<AppSelectOption[]>(() => [
+  { value: '', label: '全部目录' },
+  ...catalogs.value.map((catalog) => ({ value: catalog.id, label: catalog.label })),
+])
+/**
+ * 以实际排版是否溢出决定「展开简介」，而不是用字数猜。
+ * 390px 下两行只能容纳 50 余字，字数阈值会把 54–70 字的简介判成不需要展开。
+ */
+let descObserver: ResizeObserver | undefined
+function measureDescription() {
+  const el = descEl.value
+  if (!el || expanded.value) return
+  if (el.scrollHeight > el.clientHeight + 1) descExpandable.value = true
+  else descExpandable.value = false
+}
+watch(descEl, (el, _, onCleanup) => {
+  descObserver?.disconnect()
+  if (!el) return
+  descObserver = new ResizeObserver(() => measureDescription())
+  descObserver.observe(el)
+  measureDescription()
+  onCleanup(() => {
+    descObserver?.disconnect()
+    descObserver = undefined
+  })
+})
+watch(expanded, () => void nextTick(measureDescription))
+/** 分类与标签可能同名；题材只展示一次，避免详情出现重复词条。 */
+const tagLabels = computed(() => {
+  const labels = [comic.value?.categoryName, ...(comic.value?.tags ?? []).map((tag) => tag.name)]
+  return [...new Set(labels.filter((label): label is string => Boolean(label)))]
+})
 function clearChapterFilters() {
   chapterQuery.value = ''
   selectedCatalog.value = ''
@@ -62,9 +102,10 @@ const resume = computed(() => {
       ? `/reader/${first.id}`
       : ''
 })
-const readLabel = computed(() =>
-  progress.value?.chapterId ? '继续阅读' : progressError.value ? '从第一章读起' : '开始阅读',
-)
+const readLabel = computed(() => {
+  if (progressLoading.value) return '打开阅读器'
+  return progress.value?.chapterId ? '继续阅读' : progressError.value ? '从第一章读起' : '开始阅读'
+})
 async function loadProgress(id: string, current: number) {
   progressLoading.value = true
   progressError.value = ''
@@ -96,6 +137,7 @@ async function load() {
   reaction.value = null
   markBusy.value = false
   showSticky.value = false
+  descExpandable.value = false
   void loadProgress(id, current)
   void loadReaction(id, current)
   try {
@@ -107,6 +149,9 @@ async function load() {
     if (current === seq) loading.value = false
   }
 }
+watch(comic, (value) => {
+  if (value) document.title = `${value.title} · 漫图馆`
+})
 watch(cta, (element, _, onCleanup) => {
   if (!element) return
   const observer = new IntersectionObserver(([entry]) => {
@@ -145,8 +190,13 @@ watch(
   },
   { immediate: true },
 )
+onMounted(() => {
+  syncCompact()
+  viewport.addEventListener('change', syncCompact)
+})
 onBeforeUnmount(() => {
   seq++
+  viewport.removeEventListener('change', syncCompact)
 })
 </script>
 <template>
@@ -178,7 +228,13 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div ref="cta" class="cinema-detail-actions">
-          <RouterLink v-if="resume && !progressLoading" :to="resume" class="app-button app-button--primary"
+          <RouterLink
+            v-if="resume"
+            :to="resume"
+            class="app-button app-button--primary"
+            :class="{ 'is-pending': progressLoading }"
+            :aria-disabled="progressLoading || undefined"
+            :tabindex="progressLoading ? -1 : undefined"
             ><ReadingIcon name="play" />{{ readLabel }}</RouterLink
           ><AppButton
             variant="secondary"
@@ -202,7 +258,6 @@ onBeforeUnmount(() => {
           /></AppButton>
         </div>
         <p v-if="progressLoading" class="ca-muted" role="status">正在读取上次阅读位置</p>
-        <p v-if="progress?.chapterId" class="ca-muted">上次读到第 {{ progress?.pageNumber || 1 }} 页</p>
         <div v-if="progressError" class="ca-inline-error" role="alert">
           {{ progressError }}
           <AppButton variant="text" @click="loadProgress(comic.id, seq)">重试阅读位置</AppButton>
@@ -214,14 +269,13 @@ onBeforeUnmount(() => {
           >
         </div>
         <div v-if="comic.description" class="cinema-description">
-          <p :class="{ collapsed: !expanded }">{{ comic.description }}</p>
-          <AppButton variant="text" :aria-expanded="expanded" @click="expanded = !expanded"
+          <p ref="descEl" :class="{ collapsed: !expanded }">{{ comic.description }}</p>
+          <AppButton v-if="descExpandable" variant="text" :aria-expanded="expanded" @click="expanded = !expanded"
             >{{ expanded ? '收起简介' : '展开简介' }}<ReadingIcon name="down" :size="14"
           /></AppButton>
         </div>
-        <div class="cinema-tags">
-          <span v-if="comic.categoryName">{{ comic.categoryName }}</span
-          ><span v-for="tag in comic.tags" :key="tag.name">{{ tag.name }}</span>
+        <div v-if="tagLabels.length" class="cinema-tags">
+          <span v-for="label in tagLabels" :key="label">{{ label }}</span>
         </div>
       </aside>
       <section class="cinema-chapters">
@@ -232,14 +286,15 @@ onBeforeUnmount(() => {
           <AppButton v-if="progress?.chapterId" variant="text" @click="locate">定位续读</AppButton>
         </header>
         <div class="cinema-chapter-search">
-          <AppSearch v-model="chapterQuery" label="搜索章节" placeholder="搜索章节名称或序号" /><select
+          <AppSearch v-model="chapterQuery" label="搜索章节" placeholder="搜索章节名称或序号" />
+          <AppSelect
             v-if="catalogs.length"
-            v-model="selectedCatalog"
-            aria-label="章节目录分组"
-          >
-            <option value="">全部目录</option>
-            <option v-for="catalog in catalogs" :key="catalog.id" :value="catalog.id">{{ catalog.label }}</option>
-          </select>
+            :model-value="selectedCatalog"
+            :options="catalogOptions"
+            label="章节目录分组"
+            variant="inline"
+            @update:model-value="selectedCatalog = String($event ?? '')"
+          />
         </div>
         <div class="cinema-chapter-filter">
           <label
@@ -252,8 +307,10 @@ onBeforeUnmount(() => {
           v-if="chapters.length"
           ref="chapterScroller"
           class="cinema-chapter-list"
+          :class="{ 'is-page': compact }"
           :items="chapters"
           :data-total="chapters.length"
+          :page-mode="compact"
           key-field="id"
           :min-item-size="60"
           :buffer="300"
@@ -272,7 +329,9 @@ onBeforeUnmount(() => {
                 ><span class="cinema-chapter-number">{{ item.globalOrder }}</span
                 ><span class="cinema-chapter-title"
                   >{{ item.title || `第 ${item.globalOrder} 话`
-                  }}<small v-if="item.id === progress?.chapterId">上次阅读</small></span
+                  }}<small v-if="item.id === progress?.chapterId"
+                    >上次阅读 · 第 {{ progress?.pageNumber || 1 }} 页</small
+                  ></span
                 ><ReadingIcon name="following" :size="16"
               /></RouterLink>
             </DynamicScrollerItem>
@@ -281,7 +340,6 @@ onBeforeUnmount(() => {
         <ReadingState
           v-if="!chapters.length"
           :title="comic.chapters.length ? '没有匹配的章节' : '暂无章节'"
-          :message="comic.chapters.length ? '试试其他章节名称或目录。' : '章节入库后即可开始阅读。'"
           :action="comic.chapters.length ? '清除章节筛选' : ''"
           @action="clearChapterFilters"
         />
@@ -303,7 +361,7 @@ onBeforeUnmount(() => {
 .cinema-chapter-search .atlas-search {
   min-width: 160px;
 }
-.cinema-chapter-search > select {
+.cinema-chapter-search > .app-select-trigger {
   max-width: 100%;
 }
 .cinema-info-head h1 {
@@ -363,6 +421,10 @@ onBeforeUnmount(() => {
 }
 .cinema-detail-actions > a {
   flex: 1;
+}
+.cinema-detail-actions > a.is-pending {
+  pointer-events: none;
+  opacity: 0.55;
 }
 .cinema-detail-actions [aria-pressed='true'] {
   color: var(--atlas-text);
@@ -445,12 +507,16 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 7px;
+  min-height: 44px;
 }
 .cinema-chapter-filter input {
   accent-color: var(--atlas-accent);
 }
 .cinema-chapter-list {
   max-height: min(70dvh, 880px);
+}
+.cinema-chapter-list.is-page {
+  max-height: none;
 }
 .cinema-chapter-list :deep(.vue-recycle-scroller__item-wrapper) {
   overflow: visible;
@@ -490,11 +556,11 @@ onBeforeUnmount(() => {
 .cinema-chapter small {
   display: block;
   font-size: 12px;
-  color: var(--atlas-error);
+  color: var(--atlas-muted);
   margin-top: 4px;
 }
 .cinema-chapter.current .cinema-chapter-number {
-  color: var(--atlas-error);
+  color: var(--atlas-text);
 }
 .cinema-sticky-resume {
   display: none;
@@ -502,6 +568,7 @@ onBeforeUnmount(() => {
 @media (max-width: 899px) {
   .cinema-detail {
     padding-top: 6px;
+    padding-bottom: calc(80px + env(safe-area-inset-bottom));
   }
   .cinema-back {
     margin-bottom: 12px;
@@ -535,7 +602,7 @@ onBeforeUnmount(() => {
   .cinema-sticky-resume {
     display: flex;
     position: fixed;
-    bottom: calc(68px + env(safe-area-inset-bottom));
+    bottom: calc(65px + env(safe-area-inset-bottom));
     left: 0;
     right: 0;
     padding: 12px var(--ca-gutter);

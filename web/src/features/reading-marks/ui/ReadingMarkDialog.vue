@@ -36,13 +36,7 @@ watch(signature, () => {
 })
 </script>
 <template>
-  <AppDialog
-    scope="reading"
-    :open="open"
-    title="标记"
-    class="cinema-tool-sheet reading-mark-sheet"
-    @close="emit('close')"
-  >
+  <AppDialog scope="reading" layout="sheet" :open="open" title="标记" class="reading-mark-sheet" @close="emit('close')">
     <div v-if="marks.loading" class="reading-mark-status" role="status">正在读取标记…</div>
     <div v-else-if="marks.error" class="reading-mark-status is-error" role="alert">
       <span>{{ marks.error }}</span>

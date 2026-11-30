@@ -89,3 +89,81 @@ function keyboard(event: KeyboardEvent) {
     </template>
   </dialog>
 </template>
+
+<style scoped>
+.mw-media-dialog {
+  padding: 20px;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: 100vw;
+  max-height: 100dvh;
+  border: 0;
+  margin: 0;
+  background: var(--atlas-bg);
+}
+.mw-media-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.mw-media-dialog::backdrop {
+  background: var(--atlas-shadow);
+}
+.mw-media-dialog > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+}
+.mw-media-dialog > header small {
+  display: block;
+  margin-top: 6px;
+  color: var(--atlas-muted);
+}
+.mw-media-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 0;
+}
+.mw-media-stage > img,
+.mw-media-stage > video {
+  min-width: 0;
+  max-width: calc(100% - 90px);
+  max-height: calc(100dvh - 210px);
+  object-fit: contain;
+}
+.mw-filmstrip {
+  display: flex;
+  gap: var(--atlas-space-2);
+  overflow-x: auto;
+  padding: 5px;
+  justify-content: flex-start;
+}
+.mw-filmstrip button {
+  flex-shrink: 0;
+  width: 48px;
+  height: 64px;
+  border: 1px solid var(--atlas-line);
+  background: var(--atlas-surface);
+  padding: 2px;
+  border-radius: 5px;
+  position: relative;
+}
+.mw-filmstrip button[aria-current='true'] {
+  outline: 2px solid var(--atlas-accent);
+}
+.mw-filmstrip img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.mw-filmstrip svg {
+  position: absolute;
+  left: 14px;
+  top: 22px;
+}
+</style>

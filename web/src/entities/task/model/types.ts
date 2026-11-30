@@ -20,6 +20,8 @@ export const taskTypes = [
   'recovery_repair',
   'ai_analysis',
   'import_batch',
+  'online_download',
+  'mihon_install',
 ] as const
 export type TaskType = (typeof taskTypes)[number]
 export interface TaskFilters {

@@ -110,8 +110,8 @@ function go(page: number) {
   }
 
   .app-pagination button {
-    min-width: 26px;
-    height: 32px;
+    min-width: 44px;
+    height: 44px;
     padding: 0 4px;
     font-size: 10px;
   }
@@ -119,6 +119,13 @@ function go(page: number) {
   .app-pagination-gap {
     min-width: 8px;
     font-size: 10px;
+  }
+}
+/* 320 宽放不下「上一页 + 页码 + 下一页」以外的按钮；页码入口收成当前页。 */
+@media (max-width: 359px) {
+  .app-pagination-page:not(.is-current),
+  .app-pagination-gap {
+    display: none;
   }
 }
 </style>

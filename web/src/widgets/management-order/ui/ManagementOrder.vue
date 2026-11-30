@@ -149,3 +149,101 @@ function onKeydown(event: KeyboardEvent, row: OrderRow) {
     </div>
   </section>
 </template>
+
+<style scoped>
+.mw-order-session {
+  border: 1px solid var(--atlas-line);
+  border-radius: var(--atlas-radius-control);
+  background: var(--mw-panel);
+  overflow: hidden;
+}
+.mw-order-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--atlas-space-4);
+  flex-wrap: wrap;
+  padding: var(--atlas-space-3) var(--atlas-space-4);
+  border-bottom: 1px solid var(--atlas-line);
+}
+.mw-order-head p {
+  margin: 0;
+  color: var(--atlas-muted);
+  font-size: 12px;
+}
+.mw-order-head p.mw-order-summary {
+  color: var(--atlas-text);
+  font-size: 13px;
+}
+.mw-order-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mw-order-list {
+  height: min(62vh, 680px);
+}
+.mw-order-row {
+  display: grid;
+  grid-template-columns: 20px 36px 18px minmax(0, 1fr) auto 52px;
+  align-items: center;
+  gap: var(--atlas-space-3);
+  height: 52px;
+  padding: 0 var(--atlas-space-4);
+  border-bottom: 1px solid var(--atlas-line);
+  cursor: grab;
+  outline: none;
+}
+.mw-order-row:hover {
+  background: var(--atlas-raised);
+}
+.mw-order-row.is-active {
+  background: var(--atlas-raised);
+}
+.mw-order-row:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--atlas-control-focus);
+}
+.mw-order-row.is-selected {
+  box-shadow: inset 3px 0 0 var(--atlas-accent);
+}
+.mw-order-row.is-dragged {
+  opacity: 0.55;
+}
+.mw-order-row.is-over-before {
+  box-shadow: inset 0 2px 0 var(--atlas-accent);
+}
+.mw-order-row.is-over-after {
+  box-shadow: inset 0 -2px 0 var(--atlas-accent);
+}
+.mw-order-grip {
+  color: var(--atlas-faint);
+}
+.mw-order-index {
+  color: var(--atlas-faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.mw-order-kind {
+  color: var(--atlas-muted);
+}
+.mw-order-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--atlas-text);
+}
+.mw-order-meta {
+  color: var(--atlas-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.mw-order-badge {
+  color: var(--atlas-faint);
+  font-size: 11px;
+  border: 1px solid var(--atlas-line);
+  border-radius: 4px;
+  padding: 1px 6px;
+  text-align: center;
+}
+</style>

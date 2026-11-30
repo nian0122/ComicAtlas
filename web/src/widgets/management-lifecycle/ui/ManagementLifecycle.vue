@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { AppSearch } from '@/shared/ui/search'
+import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
 import { reactive } from 'vue'
 import { entryStates, lifecycleOperations, fileFacts, fileRoles, auditIssues } from '@/entities/lifecycle'
 import type { Task } from '@/entities/task'
@@ -23,6 +24,7 @@ function historyPage(next: number) {
 const types = { comic: '漫画', chapter: '章节', media: '媒体' }
 // 已永久清理的条目不再保留文件清单，不能发起新的核对。
 const auditStates = Object.fromEntries(Object.entries(entryStates).filter(([value]) => value !== 'purged'))
+const auditStateOptions: AppSelectOption[] = Object.entries(auditStates).map(([value, label]) => ({ value, label }))
 </script>
 <template>
   <AppDialog :open="open" title="回收文件核对" :busy="w.busy" placement="right" size="results" @close="emit('close')">
@@ -31,19 +33,22 @@ const auditStates = Object.fromEntries(Object.entries(entryStates).filter(([valu
       <section class="lifecycle-history" aria-label="回收历史选择">
         <form @submit.prevent="w.filters">
           <label class="mw-field"
-            >历史状态<select
-              v-model="w.state"
-              aria-label="核对历史状态"
+            >历史状态<AppSelect
+              :model-value="w.state"
+              :options="auditStateOptions"
+              label="核对历史状态"
               :disabled="w.busy || w.listLoading"
-              @change="w.filters"
-            >
-              <option v-for="(label, value) in auditStates" :key="value" :value="value">{{ label }}</option>
-            </select></label
-          >
+              @update:model-value="
+                (value) => {
+                  w.state = value as typeof w.state
+                  w.filters()
+                }
+              "
+          /></label>
           <label class="mw-field"
             >名称<AppSearch
               v-model="w.keyword"
-              label="搜索核对历史"
+              label="名称，搜索核对历史"
               placeholder="搜索回收对象"
               :disabled="w.busy"
               @search="w.filters"

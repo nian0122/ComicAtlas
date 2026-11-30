@@ -50,8 +50,10 @@ function toggle(candidate: ImportCandidate, event: Event) {
     <template v-else-if="!w.scan">
       <fieldset class="scan-source" :disabled="w.busy">
         <legend>导入来源</legend>
-        <label><input v-model="w.mode" type="radio" value="directory" />漫画集目录</label>
-        <label><input v-model="w.mode" type="radio" value="archives" />ZIP / CBZ 路径列表</label>
+        <label><input v-model="w.mode" type="radio" name="import-scan-mode" value="directory" />漫画集目录</label>
+        <label
+          ><input v-model="w.mode" type="radio" name="import-scan-mode" value="archives" />ZIP / CBZ 路径列表</label
+        >
       </fieldset>
       <form v-if="w.mode === 'directory'" @submit.prevent="w.start">
         <label class="mw-field"

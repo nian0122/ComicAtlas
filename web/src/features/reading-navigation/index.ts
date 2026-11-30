@@ -20,10 +20,15 @@ export function useReadingNavigation() {
     const target = { name, params: { chapterId: id }, query }
     return readingModes.has(String(router.currentRoute.value.name)) ? router.replace(target) : router.push(target)
   }
+  function detailTarget(id: string) {
+    return id !== '' ? (detail.startsWith(`/comic/${id}`) ? detail : `/comic/${id}`) : source
+  }
   return {
     goToSource: () => router.push(source),
-    goToDetail: (id: string) =>
-      router.push(id !== '' ? (detail.startsWith(`/comic/${id}`) ? detail : `/comic/${id}`) : source),
+    goToSourceReplacing: () => router.replace(source),
+    goToDetail: (id: string) => router.push(detailTarget(id)),
+    /** 阅读器退出或深链进入时用替换，避免退出后系统返回又回到阅读器。 */
+    goToDetailReplacing: (id: string) => router.replace(detailTarget(id)),
     goToReader: (id: string, query: LocationQueryRaw = {}) => goToReadingMode('reader', id, query),
     goToVideo: (id: string, query: LocationQueryRaw = {}) => goToReadingMode('reader-video', id, query),
   }

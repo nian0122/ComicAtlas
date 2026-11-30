@@ -1,21 +1,36 @@
 <script setup lang="ts">
 import { AppSearch } from '@/shared/ui/search'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
+import { computed } from 'vue'
 import { AppPagination, ManagementPagedFeed } from '@/shared/ui/pagination'
-import {
-  storageApi,
-  operationBlockers,
-  StorageUsageSummary,
-  type Statistics,
-  type StorageObject,
-  type StorageQuery,
-} from '@/entities/storage'
+import { operationBlockers, StorageUsageSummary, type Statistics, type StorageObject } from '@/entities/storage'
 import { comicCoverUrl } from '@/entities/comic'
-import { getApiErrorMessage } from '@/shared/api/http'
-import { useSelection } from '@/shared/lib/selection'
 import { ManagementIcon, ManagementActionMenu, ManagementImage, formatBytes, formatDate } from '@/shared/ui/management'
-type Attention = NonNullable<StorageQuery['attention']>
-type Sort = 'totalBytes' | 'hqBytes' | 'lqBytes' | 'title'
+import {
+  actualBarLabel as describeBar,
+  actualPercent as percentOf,
+  actualSegments as buildActualSegments,
+  attentionItems as buildAttentionItems,
+  attentionLabel as findAttentionLabel,
+  deltaClass as resolveDeltaClass,
+  deltaHint as resolveDeltaHint,
+  freePercent as computeFreePercent,
+  listCountLabel as describeListCount,
+  nonRegisteredUsage,
+  observedMediaBytes,
+  observedTotal as sumObserved,
+  observedUsage,
+  refreshStatusLabel as describeRefreshStatus,
+  registeredBytes,
+  signedBytes as formatSigned,
+  sortLabel as describeSort,
+  visibleAttention as filterVisibleAttention,
+  type StorageAttention,
+  type StorageSort,
+} from '../model/storage-derive'
+import { useStorageRanking } from '../model/use-storage-ranking'
+import { useStorageDetail } from '../model/use-storage-detail'
+
 const props = defineProps<{ statistics: Statistics; writable: boolean; busy: boolean }>()
 const emit = defineEmits<{
   recover: []
@@ -26,288 +41,78 @@ const emit = defineEmits<{
   release: [kind: 'comics' | 'chapters', id: string, title: string]
   releaseBatch: [ids: string[]]
 }>()
-const records = ref<StorageObject[]>([]),
-  current = ref<StorageObject | null>(null)
-const selection = useSelection(records),
-  selected = selection.selected,
-  allSelected = selection.allSelected,
-  partial = selection.partial
-const chapters = ref<StorageObject[]>([]),
-  chapterPage = ref(1),
-  chapterTotal = ref(0)
-const page = ref(1),
-  loadedPage = ref(1),
-  total = ref(0),
-  keyword = ref(''),
-  sort = ref<Sort>('totalBytes'),
-  attention = ref<Attention | ''>(''),
-  loading = ref(true),
-  loadingMore = ref(false),
-  hasLoaded = ref(false),
-  listError = ref(''),
-  appendError = ref(''),
-  detailLoading = ref(false),
-  error = ref('')
-let generation = 0,
-  loadedQuery = '',
-  detailGeneration = 0,
-  disposed = false
+
+const ranking = useStorageRanking(() => props.statistics)
+const detail = useStorageDetail(() => props.statistics)
+const {
+  records,
+  selection,
+  selected,
+  allSelected,
+  partial,
+  page,
+  total,
+  keyword,
+  sort,
+  attention,
+  loading,
+  loadingMore,
+  hasLoaded,
+  listError,
+  appendError,
+  load,
+  searchStorage,
+  changeSort,
+  setAttention,
+  clearAttention,
+  changePage,
+  loadMore,
+} = ranking
+const { current, chapters, chapterPage, chapterTotal, detailLoading, error, inspect, close } = detail
+
 const inventory = computed(() => props.statistics.inventory)
 const observation = computed(() => props.statistics.observation)
 const scanning = computed(() => ['queued', 'running', 'cancelling'].includes(props.statistics.refresh?.status ?? ''))
-const bytes = computed(() => inventory.value.hq.bytes + inventory.value.lq.bytes + inventory.value.covers.bytes)
-const observed = computed(() => {
-  const usage = observation.value?.usage
-  return usage
-    ? [
-        { key: 'hq', name: '原件', usage: usage.hq },
-        { key: 'lq', name: '轻量副本', usage: usage.lq },
-        { key: 'covers', name: '漫画封面', usage: usage.covers },
-        { key: 'metadata', name: '作品元数据', usage: usage.metadata ?? { files: 0, bytes: 0 } },
-        { key: 'staging', name: '任务暂存', usage: usage.staging },
-        { key: 'trash', name: '回收文件', usage: usage.trash },
-        { key: 'exports', name: '导出产物', usage: usage.exports },
-        { key: 'retired', name: '保留旧版本', usage: usage.retired },
-        { key: 'other', name: '其他', usage: usage.other },
-      ]
-    : []
-})
-const observedTotal = computed(() => observed.value.reduce((sum, item) => sum + item.usage.bytes, 0))
-const observedMedia = computed(() => {
-  const usage = observation.value?.usage
-  return usage ? usage.hq.bytes + usage.lq.bytes + usage.covers.bytes : 0
-})
-const nonRegistered = computed(() =>
-  observed.value.filter(
-    (item) =>
-      ['metadata', 'staging', 'trash', 'exports', 'retired', 'other'].includes(item.key) && item.usage.bytes > 0,
-  ),
-)
+const bytes = computed(() => registeredBytes(inventory.value))
+const observed = computed(() => observedUsage(observation.value))
+const observedTotal = computed(() => sumObserved(observed.value))
+const observedMedia = computed(() => observedMediaBytes(observation.value))
+const nonRegistered = computed(() => nonRegisteredUsage(observed.value))
 const nonRegisteredBytes = computed(() => nonRegistered.value.reduce((sum, item) => sum + item.usage.bytes, 0))
-const actualSegments = computed(() => {
-  const usage = observation.value?.usage
-  if (!usage) return []
-  return [
-    { key: 'hq', name: '原件', bytes: usage.hq.bytes },
-    { key: 'lq', name: '轻量副本', bytes: usage.lq.bytes },
-    { key: 'covers', name: '漫画封面', bytes: usage.covers.bytes },
-    { key: 'other', name: '非登记', bytes: nonRegisteredBytes.value },
-  ].filter((segment) => segment.bytes > 0)
-})
-const actualBarLabel = computed(
-  () =>
-    actualSegments.value.map((segment) => `${segment.name} ${formatBytes(segment.bytes)}`).join('，') || '媒体卷为空',
-)
+const actualSegments = computed(() => buildActualSegments(observation.value, nonRegisteredBytes.value))
+const actualBarLabel = computed(() => describeBar(actualSegments.value, formatBytes))
 const delta = computed(() => observedMedia.value - bytes.value)
-const deltaClass = computed(() => (delta.value > 0 ? 'is-positive' : delta.value < 0 ? 'is-negative' : ''))
-const deltaHint = computed(() =>
-  delta.value > 0
-    ? '实际盘上比登记多，可能含未登记或残留文件'
-    : delta.value < 0
-      ? '登记比实际盘上多，可能有缺失文件'
-      : '与登记一致',
-)
-const refreshStatusLabel = computed(() => {
-  const status = props.statistics.refresh?.status ?? ''
-  return (
-    (
-      {
-        queued: '排队中',
-        running: '进行中',
-        succeeded: '成功',
-        failed: '失败',
-        cancelling: '取消中',
-        cancelled: '已取消',
-      } as Record<string, string>
-    )[status] ?? status
-  )
-})
-const freePercent = computed(() => {
-  const device = props.statistics.device
-  return device && device.totalBytes > 0 ? Math.round((device.availableBytes / device.totalBytes) * 100) : 0
-})
-const attentionItems = computed(() => [
-  {
-    key: 'can_release' as const,
-    label: '可释放原件',
-    value: formatBytes(inventory.value.availableBytes ?? 0),
-    hint: `${inventory.value.availableImages ?? 0} 张可用图片`,
-    count: inventory.value.availableImages ?? 0,
-  },
-  {
-    key: 'missing_lq' as const,
-    label: '缺失轻量副本',
-    value: `${inventory.value.missingLq ?? 0} 张`,
-    hint: '可生成轻量副本',
-    count: inventory.value.missingLq ?? 0,
-  },
-])
-const visibleAttention = computed(() => attentionItems.value.filter((item) => item.count > 0))
+const deltaClass = computed(() => resolveDeltaClass(delta.value))
+const deltaHint = computed(() => resolveDeltaHint(delta.value))
+const refreshStatusLabel = computed(() => describeRefreshStatus(props.statistics.refresh?.status ?? ''))
+const freePercent = computed(() => computeFreePercent(props.statistics.device))
+const attentionItems = computed(() => buildAttentionItems(inventory.value, formatBytes))
+const visibleAttention = computed(() => filterVisibleAttention(attentionItems.value))
 const hasAttention = computed(() => visibleAttention.value.length > 0)
-const attentionLabel = computed(() => attentionItems.value.find((item) => item.key === attention.value)?.label ?? '')
-const sortLabel = computed(
-  () =>
-    ({
-      totalBytes: '按登记大小降序',
-      hqBytes: '按原件大小降序',
-      lqBytes: '按轻量副本大小降序',
-      title: '按标题升序',
-    })[sort.value],
+const attentionLabel = computed(() => findAttentionLabel(attentionItems.value, attention.value))
+const sortOptions: AppSelectOption[] = [
+  { value: 'totalBytes', label: '登记大小' },
+  { value: 'hqBytes', label: '原件大小' },
+  { value: 'lqBytes', label: '轻量副本大小' },
+  { value: 'title', label: '标题' },
+]
+const sortLabel = computed(() => describeSort(sort.value as StorageSort))
+const listCountLabel = computed(() =>
+  describeListCount({
+    hasLoaded: hasLoaded.value,
+    total: total.value,
+    listError: listError.value,
+    attention: attention.value as StorageAttention | '',
+    attentionLabel: attentionLabel.value,
+    sortLabel: sortLabel.value,
+  }),
 )
-const listCountLabel = computed(() => {
-  if (!hasLoaded.value) return '数量暂不可用'
-  const prefix = listError.value ? '上次结果：' : ''
-  const attentionText = attention.value ? ` · ${attentionLabel.value}` : ''
-  return `${prefix}共 ${total.value} 部${attentionText} · ${sortLabel.value}`
-})
 function actualPercent(value: number) {
-  return observedTotal.value > 0 ? `${(value / observedTotal.value) * 100}%` : '0%'
+  return percentOf(value, observedTotal.value)
 }
 function signedBytes(value: number) {
-  if (value === 0) return '0 B'
-  return `${value > 0 ? '+' : '-'}${formatBytes(Math.abs(value))}`
+  return formatSigned(value, formatBytes)
 }
-function searchStorage() {
-  page.value = 1
-  loadedPage.value = 1
-  void load()
-}
-function changeSort(event: Event) {
-  sort.value = (event.target as HTMLSelectElement).value as Sort
-  page.value = 1
-  loadedPage.value = 1
-  void load()
-}
-function setAttention(value: Attention) {
-  attention.value = attention.value === value ? '' : value
-  page.value = 1
-  loadedPage.value = 1
-  void load()
-}
-function clearAttention() {
-  if (!attention.value) return
-  attention.value = ''
-  page.value = 1
-  loadedPage.value = 1
-  void load()
-}
-async function load(append = false) {
-  if (append && (loading.value || loadingMore.value || !!listError.value || records.value.length >= total.value)) return
-  const request = ++generation
-  if (append) loadingMore.value = true
-  else {
-    loading.value = true
-    loadingMore.value = false
-    appendError.value = ''
-    listError.value = ''
-  }
-  const target = append ? loadedPage.value + 1 : page.value
-  const order: 'asc' | 'desc' = sort.value === 'title' ? 'asc' : 'desc'
-  const query = {
-    page: target,
-    pageSize: 20,
-    keyword: keyword.value,
-    sort: sort.value,
-    order,
-    attention: attention.value || undefined,
-  }
-  const signature = JSON.stringify({
-    keyword: keyword.value,
-    sort: sort.value,
-    order,
-    attention: attention.value || '',
-  })
-  if (!append && signature !== loadedQuery) {
-    records.value = []
-    total.value = 0
-    selection.clear()
-    hasLoaded.value = false
-  }
-  try {
-    const result = await storageApi.comics(query)
-    if (disposed || generation !== request) return
-    const lastPage = Math.max(1, Math.ceil(result.total / 20))
-    if (!append && page.value > lastPage) {
-      page.value = lastPage
-      loadedPage.value = lastPage
-      await load()
-      return
-    }
-    if (append) {
-      records.value = [
-        ...records.value,
-        ...result.items.filter((item) => !records.value.some((row) => row.id === item.id)),
-      ]
-      loadedPage.value = target
-    } else {
-      records.value = result.items
-      page.value = target
-      loadedPage.value = target
-      selection.retain(result.items.map((item) => item.id))
-    }
-    total.value = result.total
-    hasLoaded.value = true
-    loadedQuery = signature
-  } catch (e) {
-    if (!disposed && generation === request) {
-      if (append) appendError.value = getApiErrorMessage(e, '追加作品占用失败')
-      else listError.value = getApiErrorMessage(e, '无法读取作品占用')
-    }
-  } finally {
-    if (!disposed && generation === request) {
-      if (append) loadingMore.value = false
-      else loading.value = false
-    }
-  }
-}
-function changePage(next: number) {
-  if (loading.value) return
-  page.value = next
-  loadedPage.value = next
-  void load()
-}
-function loadMore() {
-  void load(true)
-}
-async function inspect(id: string, nextPage = 1) {
-  const request = ++detailGeneration
-  detailLoading.value = true
-  error.value = ''
-  chapterPage.value = nextPage
-  try {
-    const [item, result] = await Promise.all([
-      storageApi.comic(id),
-      storageApi.chapters(id, { page: nextPage, pageSize: 20, sort: 'totalBytes', order: 'desc' }),
-    ])
-    if (disposed || request !== detailGeneration) return
-    current.value = item
-    chapters.value = result.items
-    chapterTotal.value = result.total
-  } catch (e) {
-    if (request === detailGeneration) error.value = getApiErrorMessage(e, '无法读取存储明细')
-  } finally {
-    if (request === detailGeneration) detailLoading.value = false
-  }
-}
-function close() {
-  ++detailGeneration
-  current.value = null
-  chapters.value = []
-  detailLoading.value = false
-}
-watch(
-  () => props.statistics,
-  () => {
-    void load()
-    if (current.value) void inspect(current.value.id, chapterPage.value)
-  },
-)
-void load()
-onBeforeUnmount(() => {
-  disposed = true
-  ++generation
-  ++detailGeneration
-})
 </script>
 
 <template>
@@ -318,11 +123,9 @@ onBeforeUnmount(() => {
           <p class="mw-storage-label">媒体卷实际占用</p>
           <strong v-if="observation" class="mw-storage-figure">{{ formatBytes(observedTotal) }}</strong>
           <strong v-else class="mw-storage-figure is-unscanned">尚未扫描</strong>
-          <p class="mw-muted">
-            {{ observation ? `上次扫描 ${formatDate(observation.finishedAt)}` : '还没有完整的磁盘扫描结果' }}
-          </p>
+          <p v-if="observation" class="mw-muted">上次扫描 {{ formatDate(observation.finishedAt) }}</p>
           <p v-if="scanning" class="mw-storage-hint">扫描进行中，完成后更新实际占用；进度与结果见任务中心。</p>
-          <p v-else class="mw-storage-hint">扫描成功后更新实际占用。可手动扫描，或在定时器中启用「媒体卷扫描」。</p>
+          <p v-else-if="!observation" class="mw-storage-hint">扫描后显示盘上实际占用、临时文件与回收空间。</p>
         </div>
         <button class="mw-button" :disabled="!writable || scanning" :aria-busy="scanning" @click="emit('refresh')">
           <ManagementIcon name="scan" />{{ scanning ? '正在扫描' : '扫描媒体卷' }}
@@ -350,7 +153,6 @@ onBeforeUnmount(() => {
         </p>
         <p v-else class="mw-storage-note is-muted">没有临时、暂存、回收、导出或保留旧版本文件。</p>
       </template>
-      <p v-else class="mw-storage-note is-muted">登记占用仍可读取；扫描后会显示实际盘上占用、临时文件与回收空间。</p>
     </div>
     <div class="mw-storage-hero-side">
       <div class="mw-storage-side">
@@ -405,7 +207,7 @@ onBeforeUnmount(() => {
   <section class="mw-storage-attention" aria-label="可优化项">
     <div class="mw-storage-attention-head">
       <h2>可优化</h2>
-      <span class="mw-muted">按登记指标筛选作品</span>
+      <span v-if="hasAttention" class="mw-muted">按登记指标筛选作品</span>
     </div>
     <div v-if="hasAttention" class="mw-storage-attention-list">
       <button
@@ -439,13 +241,14 @@ onBeforeUnmount(() => {
   </div>
   <div class="mw-toolbar mw-storage-toolbar" role="search" aria-label="搜索与筛选作品">
     <AppSearch v-model="keyword" label="搜索存储作品" placeholder="搜索作品" :disabled="busy" @search="searchStorage" />
-    <span class="mw-storage-sort-label mw-muted">排序</span>
-    <select class="mw-storage-sort" :value="sort" aria-label="作品排序" :disabled="busy" @change="changeSort">
-      <option value="totalBytes">登记大小</option>
-      <option value="hqBytes">原件大小</option>
-      <option value="lqBytes">轻量副本大小</option>
-      <option value="title">标题</option>
-    </select>
+    <AppSelect
+      class="mw-storage-sort"
+      :model-value="sort"
+      :options="sortOptions"
+      label="作品排序"
+      :disabled="busy"
+      @update:model-value="changeSort"
+    />
     <span v-if="attention" class="mw-storage-filter">
       {{ attentionLabel }}
       <button type="button" aria-label="清除可优化筛选" @click="clearAttention">
@@ -855,11 +658,6 @@ onBeforeUnmount(() => {
   min-width: 220px;
   max-width: 380px;
 }
-.mw-storage-sort-label {
-  flex: 0 0 auto;
-  font-size: 12px;
-  white-space: nowrap;
-}
 .mw-storage-sort {
   flex: 0 0 auto;
   max-width: 160px;
@@ -1063,6 +861,122 @@ onBeforeUnmount(() => {
   .mw-storage-toolbar .atlas-search {
     flex-basis: 100%;
     max-width: none;
+  }
+}
+</style>
+
+<style scoped>
+.mw-storage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  color: var(--atlas-muted);
+  font-size: 12px;
+  margin-top: 14px;
+}
+.mw-storage-legend span {
+  display: flex;
+  gap: var(--atlas-space-2);
+  align-items: center;
+}
+.mw-storage-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.mw-storage-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+.mw-storage-detail-open {
+  grid-template-columns: minmax(0, 1fr) 280px;
+}
+.mw-storage-row {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  border-bottom: 1px solid var(--atlas-line);
+  padding: 16px 0;
+}
+.mw-storage-row input {
+  accent-color: var(--atlas-accent);
+}
+.mw-storage-cover {
+  width: 55px;
+  flex-shrink: 0;
+  aspect-ratio: 2/3;
+  border: 0;
+  padding: 0;
+  background: var(--atlas-surface);
+  overflow: hidden;
+  border-radius: 5px;
+}
+.mw-storage-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.mw-storage-row-copy {
+  flex: 1;
+  min-width: 0;
+}
+.mw-storage-row > strong {
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+}
+.mw-storage-components {
+  display: flex;
+  gap: 5px 14px;
+  flex-wrap: wrap;
+  color: var(--atlas-muted);
+  font-size: 11px;
+  margin-top: 8px;
+}
+.mw-storage-inspector {
+  background: var(--atlas-surface);
+  border: 1px solid var(--atlas-line);
+  padding: 20px;
+  border-radius: 9px;
+  align-self: start;
+  min-width: 0;
+}
+.mw-chapter-usage {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--atlas-line);
+  font-size: 12px;
+}
+.mw-chapter-usage strong {
+  white-space: nowrap;
+  font-weight: 500;
+}
+.mw-observation {
+  margin-top: 26px;
+}
+@media (max-width: 1050px) {
+  .mw-storage-detail-open {
+    grid-template-columns: 1fr;
+  }
+  .mw-storage-inspector {
+    position: fixed;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: min(340px, 100vw);
+    overflow-y: auto;
+    z-index: 12;
+  }
+}
+@media (max-width: 760px) {
+  .mw-storage-row {
+    flex-wrap: wrap;
+  }
+  .mw-storage-row > strong {
+    margin-left: 83px;
   }
 }
 </style>

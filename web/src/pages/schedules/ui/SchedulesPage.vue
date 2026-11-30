@@ -3,7 +3,14 @@ import { useRouter } from 'vue-router'
 import type { Schedule } from '@/entities/schedule'
 import { ManagementShell } from '@/widgets/management-shell'
 import { ManagementIcon, formatDate } from '@/shared/ui/management'
+import { AppSelect, type AppSelectOption, type AppSelectValue } from '@/shared/ui/select'
 import { useSchedules, type IntervalUnit } from '../model/use-schedules'
+const unitOptions: AppSelectOption[] = [
+  { value: 'seconds', label: '秒' },
+  { value: 'minutes', label: '分钟' },
+  { value: 'hours', label: '小时' },
+  { value: 'days', label: '天' },
+]
 const router = useRouter()
 const {
   schedules,
@@ -37,8 +44,8 @@ function changeAmount(item: Schedule, event: Event) {
   if (!Number.isFinite(value)) return
   setDraft(item.id, value, draft(item).unit)
 }
-function changeUnit(item: Schedule, event: Event) {
-  setDraft(item.id, draft(item).amount, (event.target as HTMLSelectElement).value as IntervalUnit)
+function changeUnit(item: Schedule, value: AppSelectValue) {
+  setDraft(item.id, draft(item).amount, value as IntervalUnit)
 }
 function changeEnabled(item: Schedule, event: Event) {
   void setEnabled(item, (event.target as HTMLInputElement).checked)
@@ -52,26 +59,19 @@ function runLabel(item: Schedule) {
 <template>
   <ManagementShell
     section="timers"
+    title="定时器"
     :active-tasks="activeTasks"
     :busy="false"
     :inspector="false"
     :outline="false"
+    :refreshing="loading"
     @section="navigate"
+    @refresh="load()"
   >
+    <template #actions>
+      <span class="mw-muted" aria-live="polite">{{ summary }}</span>
+    </template>
     <div class="mw-content">
-      <div class="mw-page-heading sched-heading">
-        <div>
-          <h1>定时器</h1>
-          <p>按计划维护资料与存储；可暂停、调整间隔或立即执行。</p>
-        </div>
-        <div class="mw-inline-actions">
-          <span class="mw-muted" aria-live="polite">{{ summary }}</span>
-          <button class="mw-button" :disabled="loading" @click="load()">
-            <ManagementIcon name="refresh" :class="{ 'mw-spin': loading }" />刷新
-          </button>
-        </div>
-      </div>
-
       <p v-if="notice" class="mw-muted" role="status">{{ notice }}</p>
       <div v-if="error" class="mw-error" role="alert">
         <p>{{ error }}</p>
@@ -117,16 +117,12 @@ function runLabel(item: Schedule) {
                     :aria-label="`${item.title}间隔数值`"
                     @input="changeAmount(item, $event)"
                   />
-                  <select
-                    :value="draft(item).unit"
-                    :aria-label="`${item.title}间隔单位`"
-                    @change="changeUnit(item, $event)"
-                  >
-                    <option value="seconds">秒</option>
-                    <option value="minutes">分钟</option>
-                    <option value="hours">小时</option>
-                    <option value="days">天</option>
-                  </select>
+                  <AppSelect
+                    :model-value="draft(item).unit"
+                    :options="unitOptions"
+                    :label="`${item.title}间隔单位`"
+                    @update:model-value="changeUnit(item, $event)"
+                  />
                   <button
                     v-if="isDirty(item.id)"
                     class="mw-button"
@@ -279,20 +275,26 @@ function runLabel(item: Schedule) {
   gap: 6px;
 }
 .sched-interval input,
-.sched-interval select {
+.sched-interval .app-select-trigger {
   height: 32px;
+  min-height: 32px;
   border: 1px solid var(--atlas-control-border);
-  border-radius: 6px;
+  border-radius: var(--atlas-radius-control);
   background: var(--atlas-control-fill);
   color: var(--atlas-text);
-  padding: 0 8px;
   font: inherit;
+  font-size: 12px;
 }
 .sched-interval input {
   width: 5.5ch;
+  padding: 0 8px;
+}
+.sched-interval .app-select-trigger {
+  --atlas-control-cell-size: 26px;
+  padding-left: 8px;
 }
 .sched-interval input:focus-visible,
-.sched-interval select:focus-visible {
+.sched-interval .app-select-trigger:focus-visible {
   outline: 2px solid var(--atlas-control-focus);
   outline-offset: 1px;
 }
@@ -303,6 +305,7 @@ function runLabel(item: Schedule) {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 24px;
   cursor: pointer;
 }
 .sched-toggle input {
@@ -361,14 +364,6 @@ function runLabel(item: Schedule) {
   margin: 18px 0 0;
 }
 @media (max-width: 760px) {
-  .sched-heading {
-    flex-direction: column;
-    gap: 12px;
-  }
-  .sched-heading .mw-inline-actions {
-    max-width: none;
-    justify-content: space-between;
-  }
   .sched-head {
     flex-direction: column;
   }
@@ -379,6 +374,11 @@ function runLabel(item: Schedule) {
   .sched-log th,
   .sched-log td {
     padding-right: 14px;
+  }
+}
+@media (pointer: coarse) {
+  .sched-toggle {
+    min-height: 44px;
   }
 }
 </style>

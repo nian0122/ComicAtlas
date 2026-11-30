@@ -3,8 +3,15 @@ import { onBeforeUnmount, ref } from 'vue'
 import { Search, X } from '@lucide/vue'
 
 withDefaults(
-  defineProps<{ modelValue?: string; label: string; placeholder?: string; disabled?: boolean; clearLabel?: string }>(),
-  { modelValue: '', placeholder: '', clearLabel: '清空搜索' },
+  defineProps<{
+    modelValue?: string
+    label: string
+    placeholder?: string
+    disabled?: boolean
+    clearLabel?: string
+    testId?: string
+  }>(),
+  { modelValue: '', placeholder: '', clearLabel: '清空搜索', testId: '' },
 )
 const emit = defineEmits<{ 'update:modelValue': [value: string]; search: []; submit: [] }>()
 const input = ref<HTMLInputElement>()
@@ -31,7 +38,11 @@ function clear() {
 onBeforeUnmount(() => clearTimeout(pending))
 </script>
 <template>
-  <div class="atlas-search" :class="{ 'is-disabled': disabled }" @click="input?.focus()">
+  <div
+    class="atlas-search"
+    :class="{ 'is-disabled': disabled, 'has-value': Boolean(modelValue) }"
+    @click="input?.focus()"
+  >
     <Search :size="16" aria-hidden="true" />
     <input
       ref="input"
@@ -40,6 +51,7 @@ onBeforeUnmount(() => clearTimeout(pending))
       :aria-label="label"
       :placeholder="placeholder"
       :disabled="disabled"
+      :data-testid="testId || undefined"
       @input="change"
       @compositionend="change"
       @keydown.enter="submit"

@@ -1,45 +1,131 @@
-/* 所有单选下拉统一定制触发器与顶层面板，保留原生值、表单及键盘行为。 */
-:is(.ca-scope, .mw-scope) select:not([multiple], [size]),
-:is(.ca-scope, .mw-scope) select:not([multiple], [size])::picker(select) {
-  appearance: base-select;
-}
-:is(.ca-scope, .mw-scope) select:not([multiple], [size]) {
+/* 统一单选下拉：触发器是字段，右侧索引格放箭头；面板用 popover 进入顶层，
+   普通页面、滚动容器和原生 dialog 共用同一份外观，不写浏览器私有 picker。 */
+
+.app-select-trigger {
+  display: inline-flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 10px;
   min-inline-size: min(132px, 100%);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  padding: 0 0 0 12px;
+  text-align: left;
+  cursor: pointer;
   overflow: hidden;
 }
-:is(.ca-scope, .mw-scope) select:not([multiple], [size]):open {
-  border-color: var(--atlas-control-focus);
-  box-shadow: 0 0 0 2px var(--atlas-control-ring);
+.app-select-trigger.is-small {
+  min-height: var(--atlas-control-compact);
+  height: var(--atlas-control-compact);
 }
-:is(.ca-scope, .mw-scope) select:not([multiple], [size])::picker-icon {
-  content: '';
-  flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
+.app-select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-select-value.is-placeholder {
+  color: var(--atlas-control-placeholder);
+}
+.app-select-cell {
+  display: inline-flex;
+  flex: 0 0 var(--atlas-control-cell-size, 32px);
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  margin-left: 8px;
+  border-left: 1px solid var(--atlas-control-cell-line);
+  background: var(--atlas-control-cell);
   color: var(--atlas-muted);
-  rotate: 45deg;
-  translate: 0 -2px;
-  transition: rotate var(--atlas-control-transition);
+  transition:
+    background-color var(--atlas-control-transition),
+    border-color var(--atlas-control-transition),
+    color var(--atlas-control-transition);
 }
-:is(.ca-scope, .mw-scope) select:not([multiple], [size]):open::picker-icon {
-  rotate: 225deg;
-  translate: 0 2px;
+.app-select-cell svg {
+  transition: transform 160ms ease;
+}
+.app-select-trigger:hover:not(:disabled, .is-open) {
+  border-color: var(--atlas-control-border-hover);
+}
+.app-select-trigger:hover:not(:disabled, .is-open) .app-select-cell {
+  background: var(--atlas-control-cell-hover);
   color: var(--atlas-text);
 }
-:is(.ca-scope, .mw-scope) select:not([multiple], [size])::picker(select) {
-  box-sizing: border-box;
-  min-inline-size: anchor-size(width);
-  max-inline-size: min(420px, calc(100dvw - 24px));
-  max-block-size: min(320px, 55dvh);
-  margin-block: 8px;
-  padding: 6px;
+.app-select-trigger.is-open {
+  border-color: var(--atlas-control-focus);
+  box-shadow:
+    inset var(--atlas-control-spine-width, 2px) 0 0 var(--atlas-control-focus),
+    0 0 0 2px var(--atlas-control-ring),
+    inset 0 1px 0 var(--atlas-control-inset),
+    inset 0 -1px 0 var(--atlas-control-shade);
+}
+/* 展开时索引格盖上一枚朱砂印，箭头翻转，这是下拉的“开启”状态。 */
+.app-select-trigger.is-open .app-select-cell {
+  border-left-color: color-mix(in srgb, var(--atlas-accent) 38%, var(--atlas-control-cell-line));
+  background: var(--atlas-accent-soft);
+  color: var(--atlas-accent);
+}
+.app-select-trigger.is-open .app-select-cell svg {
+  transform: rotate(180deg);
+}
+.app-select-trigger:disabled {
+  opacity: var(--atlas-control-disabled-opacity);
+  cursor: not-allowed;
+}
+
+/* 行内下拉：不画外框，只跟随文字与一枚小箭头，用于排序和列表元信息。 */
+.app-select--inline {
+  min-inline-size: 0;
+  height: auto;
+  min-height: 32px;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--atlas-muted);
+  font-size: 12px;
+}
+.app-select--inline .app-select-value {
+  flex: 0 1 auto;
+}
+.app-select--inline .app-select-cell {
+  flex: 0 0 18px;
+  align-self: center;
+  margin-left: 1px;
+  border-left: 0;
+  background: transparent;
+  color: currentColor;
+}
+.app-select--inline .app-select-cell svg {
+  width: 13px;
+  height: 13px;
+}
+.app-select--inline:hover:not(:disabled, .is-open) {
+  color: var(--atlas-text);
+}
+.app-select--inline.is-open {
+  border: 0;
+  box-shadow: none;
+  color: var(--atlas-text);
+}
+.app-select--inline.is-open .app-select-cell {
+  border-left: 0;
+  background: transparent;
+  color: var(--atlas-text);
+}
+
+/* 面板：索引抽屉。 */
+.app-select-popup {
+  position: fixed;
+  inset: auto;
+  z-index: 80;
+  width: auto;
+  min-width: 184px;
+  max-width: calc(100dvw - 16px);
+  margin: 0;
+  padding: var(--atlas-popup-padding);
   border: 1px solid var(--atlas-popup-border);
   border-radius: var(--atlas-popup-radius);
   background: var(--atlas-popup-fill);
@@ -47,49 +133,90 @@
   font: inherit;
   box-shadow: var(--atlas-popup-shadow);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  display: none;
+  animation: app-select-in 150ms cubic-bezier(0.2, 0.72, 0.2, 1);
 }
-:is(.ca-scope, .mw-scope) select:not([multiple], [size]) option {
+.app-select-popup:popover-open,
+.app-select-popup.is-open {
+  display: block;
+}
+@keyframes app-select-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.app-select-option {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 38px;
-  padding: 9px 12px;
-  border: 0;
-  border-radius: var(--atlas-radius-cover);
-  background: transparent;
+  gap: 10px;
+  min-height: var(--atlas-option-height, 38px);
+  padding: 8px 10px 8px 12px;
+  border-radius: var(--atlas-radius-inner);
   color: var(--atlas-text);
-  white-space: normal;
-  overflow-wrap: anywhere;
+  font-size: var(--atlas-control-font-size, 13px);
+  line-height: 1.5;
   cursor: pointer;
+  box-shadow: inset 2px 0 0 transparent;
+  transition:
+    background-color var(--atlas-control-transition),
+    box-shadow var(--atlas-control-transition);
 }
-:is(.ca-scope, .mw-scope) select:not([multiple], [size]) option:checked {
+.app-select-option-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-select-option.is-active:not(.is-selected) {
+  background: var(--atlas-control-fill-hover);
+  box-shadow: inset 2px 0 0 var(--atlas-control-focus);
+}
+.app-select-option.is-selected {
   background: var(--atlas-picker-selected);
-  box-shadow: inset 2px 0 var(--atlas-accent);
+  box-shadow: inset 2px 0 0 var(--atlas-accent);
   font-weight: 600;
 }
-:is(.ca-scope, .mw-scope) select:not([multiple], [size]) option:hover:not(:disabled),
-:is(.ca-scope, .mw-scope) select:not([multiple], [size]) option:focus-visible {
-  outline: none;
-  background: var(--atlas-control-fill-hover);
-}
-:is(.ca-scope, .mw-scope) select:not([multiple], [size]) option::checkmark {
-  order: 1;
-  margin-inline-start: auto;
+.app-select-check {
+  flex: none;
+  margin-left: auto;
   color: var(--atlas-accent);
-  font-weight: 700;
 }
-:is(.ca-scope, .mw-scope) select:not([multiple], [size]) option:disabled {
+.app-select-option[aria-disabled='true'] {
   opacity: var(--atlas-control-disabled-opacity);
   cursor: not-allowed;
 }
+@media (pointer: coarse) {
+  :root {
+    --atlas-option-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-select-popup {
+    animation: none;
+  }
+  .app-select-cell svg {
+    transition: none;
+  }
+}
 
+/* 未迁移的原生下拉保留统一字段外观与箭头，避免系统双箭头。 */
+:is(.ca-scope, .mw-scope) select:not([multiple], [size]) {
+  --atlas-select-arrow-size: 16px;
+  --atlas-select-arrow-inset: 12px;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+  padding-inline-end: calc(var(--atlas-select-arrow-inset) + var(--atlas-select-arrow-size) + 8px);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23808080' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right var(--atlas-select-arrow-inset) center;
+  background-size: var(--atlas-select-arrow-size) var(--atlas-select-arrow-size);
+}
 :is(.ca-scope, .mw-scope) select[multiple] option:checked {
   background: var(--atlas-picker-selected);
   color: var(--atlas-text);
   box-shadow: inset 2px 0 var(--atlas-accent);
-}
-@media (prefers-reduced-motion: reduce) {
-  :is(.ca-scope, .mw-scope) select::picker-icon {
-    transition: none;
-  }
 }

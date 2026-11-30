@@ -2,7 +2,7 @@
   "desktopVersion": "0.1.0",
   "source": {
     "releaseRef": "desktop-v0.1.0",
-    "goCommit": "b6d91373c9499569efde18188f1c380dc69c1ce2",
+    "goCommit": "b61f33b8d90190e610e083ccdb119ca9668c6aa9",
     "webCommit": "e35fd853cabd20a8640556a91300f58d12182563"
   },
   "tools": {

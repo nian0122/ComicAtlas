@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { MediaItemInfo } from '@/entities/media'
+import { computed, onBeforeUnmount } from 'vue'
+import type { MediaItemInfo, MediaPageSize } from '@/entities/media'
+import { resolveMediaPageSize } from '@/entities/media'
 import { ReadingVideo, RetryImage } from '@/shared/ui/reading'
 import { readerPageAspectRatio } from '../model/reader-page-size'
 const props = defineProps<{
@@ -10,34 +11,94 @@ const props = defineProps<{
   overlaySrc: string | null
   visible: boolean
   gap: boolean
+  fit?: 'screen' | 'width' | 'height'
+  measured?: MediaPageSize
+  /** 该页地址在阅读器缓存里已加载过，复用 DOM 时直接显示图片。 */
+  preloaded?: boolean
 }>()
 const emit = defineEmits<{
   upgrade: [event: MouseEvent]
   highQualityLoaded: []
   highQualityFailed: []
   imageSettled: [loaded: boolean]
+  measured: [size: MediaPageSize]
 }>()
-const aspectRatio = computed(() => readerPageAspectRatio(props.page))
+const aspectRatio = computed(() => readerPageAspectRatio(props.page, props.measured))
+const size = computed(() => resolveMediaPageSize(props.page, props.measured))
+
+function imageLoaded(size: MediaPageSize) {
+  emit('measured', size)
+  emit('imageSettled', true)
+}
+
+let pressTimer: ReturnType<typeof setTimeout> | undefined
+let startX = 0
+let startY = 0
+let longPressed = false
+
+function clearPress() {
+  clearTimeout(pressTimer)
+  pressTimer = undefined
+}
+function press(event: PointerEvent) {
+  if (event.pointerType === 'mouse' && event.button !== 0) return
+  if ((event.target as HTMLElement).closest('button,a,input,video')) return
+  clearPress()
+  longPressed = false
+  startX = event.clientX
+  startY = event.clientY
+  pressTimer = setTimeout(() => {
+    longPressed = true
+    emit('upgrade', event)
+  }, 500)
+}
+function move(event: PointerEvent) {
+  if (!pressTimer) return
+  if (Math.hypot(event.clientX - startX, event.clientY - startY) > 10) clearPress()
+}
+function release() {
+  clearPress()
+}
+function click(event: MouseEvent) {
+  if (!longPressed) return
+  longPressed = false
+  event.stopPropagation()
+  event.preventDefault()
+}
+onBeforeUnmount(clearPress)
 </script>
 <template>
   <section
     class="cinema-reader-image"
-    :class="{ 'has-gap': gap }"
+    :class="{ 'has-gap': gap, 'paged-fit': !!fit, [`is-${fit}`]: !!fit }"
     :data-reader-page="pageNumber"
-    @dblclick="emit('upgrade', $event)"
+    @pointerdown="press"
+    @pointermove="move"
+    @pointerup="release"
+    @pointercancel="release"
+    @pointerleave="release"
+    @click="click"
+    @contextmenu.prevent
   >
-    <div v-if="page.mediaType === 'video'" class="cinema-reader-video-frame" :style="{ aspectRatio }">
+    <div
+      v-if="page.mediaType === 'video'"
+      class="cinema-reader-video-frame"
+      :style="fit === 'width' || !fit ? { aspectRatio } : undefined"
+    >
       <ReadingVideo :src="page.autoContentUrl" :preload="visible ? 'metadata' : 'none'" />
     </div>
-    <div v-else class="cinema-reader-stack" :style="{ aspectRatio }">
+    <div v-else class="cinema-reader-stack" :style="fit === 'width' || !fit ? { aspectRatio } : undefined">
       <RetryImage
         v-if="src !== undefined"
         :src="src"
         :alt="`第 ${pageNumber} 页`"
+        :width="size.width"
+        :height="size.height"
+        :initial-loaded="!!preloaded"
         eager
         :priority="visible ? 'high' : 'low'"
         :retries="visible ? 2 : 0"
-        @loaded="emit('imageSettled', true)"
+        @loaded="imageLoaded"
         @failed="emit('imageSettled', false)"
       />
       <div v-else class="ca-image-loading" aria-hidden="true" />
@@ -58,9 +119,12 @@ const aspectRatio = computed(() => readerPageAspectRatio(props.page))
 .cinema-reader-image {
   width: 100%;
   touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .cinema-reader-image.has-gap {
-  padding-top: 12px;
+  padding-top: 8px;
 }
 .cinema-reader-stack {
   position: relative;
@@ -71,6 +135,25 @@ const aspectRatio = computed(() => readerPageAspectRatio(props.page))
 .cinema-reader-video-frame {
   width: 100%;
   background: var(--atlas-bg);
+}
+.cinema-reader-image.paged-fit {
+  width: 100%;
+  height: 100%;
+}
+.cinema-reader-image.paged-fit .cinema-reader-stack,
+.cinema-reader-image.paged-fit .cinema-reader-video-frame {
+  width: 100%;
+  height: 100%;
+}
+.cinema-reader-image.paged-fit .cinema-reader-stack > :deep(.ca-image) {
+  background: transparent;
+}
+.cinema-reader-image.paged-fit.is-width {
+  height: auto;
+}
+.cinema-reader-image.paged-fit.is-width .cinema-reader-stack,
+.cinema-reader-image.paged-fit.is-width .cinema-reader-video-frame {
+  height: auto;
 }
 .cinema-reader-video-frame :deep(.reading-video),
 .cinema-reader-video-frame :deep(video) {

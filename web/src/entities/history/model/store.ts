@@ -1,8 +1,17 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { historyApi } from '../api'
-import type { HistoryVO } from './types'
+import type { HistoryEntry, HistoryVO } from './types'
 import { getApiErrorMessage } from '@/shared/api/http'
+
+type KeyedLocalHistory = Extract<HistoryVO, { kind: 'local' }>
+
+function withKey(item: HistoryEntry): HistoryVO {
+  return item.kind === 'local'
+    ? { ...item, key: `local:${item.comicId}` }
+    : { ...item, key: `online:${item.sourceId}:${item.workKey}` }
+}
+
 export const useHistoryStore = defineStore('reading-history', () => {
   const list = ref<HistoryVO[]>([]),
     total = ref(0),
@@ -24,9 +33,10 @@ export const useHistoryStore = defineStore('reading-history', () => {
     try {
       const data = await historyApi.page(target, 48)
       if (current !== generation) return
+      const items = data.items.map(withKey)
       list.value = append
-        ? [...list.value, ...data.items.filter((item) => !list.value.some((old) => old.comicId === item.comicId))]
-        : data.items
+        ? [...list.value, ...items.filter((item) => !list.value.some((old) => old.key === item.key))]
+        : items
       total.value = data.total
       page.value = target
       if (!append) basePage.value = target
@@ -44,7 +54,7 @@ export const useHistoryStore = defineStore('reading-history', () => {
   }
   async function recordProgress(comicId: string, chapterId: string, mediaId: string) {
     const saved = await historyApi.update(comicId, { chapterId, mediaId })
-    const item = list.value.find((row) => row.comicId === comicId)
+    const item = list.value.find((row): row is KeyedLocalHistory => row.kind === 'local' && row.comicId === comicId)
     if (item) {
       Object.assign(item, {
         chapterId: saved.chapterId,

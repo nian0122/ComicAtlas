@@ -47,3 +47,24 @@ html:has(.feed-page) {
     background-color: CanvasText;
   }
 }
+
+/* 阅读端隐藏轨道与滑块，保留原生滚动；管理端沿用现有滚动条。 */
+html:has(.ca-shell, .cinema-reader, .feed-page) {
+  scrollbar-width: none;
+  scrollbar-gutter: auto;
+}
+.ca-scope,
+.ca-scope *,
+.feed-page,
+.feed-page * {
+  scrollbar-width: none;
+}
+html:has(.ca-shell, .cinema-reader, .feed-page)::-webkit-scrollbar,
+.ca-scope::-webkit-scrollbar,
+.ca-scope *::-webkit-scrollbar,
+.feed-page::-webkit-scrollbar,
+.feed-page *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}

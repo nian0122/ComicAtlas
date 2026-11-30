@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ManagementImage } from '@/shared/ui/management'
+import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
 import MetadataTagPicker from './MetadataTagPicker.vue'
 import type { MetadataTarget } from '../model/types'
 import { useAtomicEditor } from '../model/use-atomic-editor'
@@ -30,6 +31,10 @@ const invalidIds = computed(() => new Set(w.invalidRows.map((row) => row.id)))
 const activeIssues = computed(() =>
   w.validationActive ? (w.invalidRows.find((row) => row.id === activeRow.value?.id)?.issues ?? {}) : {},
 )
+const categoryOptions = computed<AppSelectOption[]>(() => [
+  { value: null, label: '无分类' },
+  ...w.categories.map((term) => ({ value: term.id, label: term.name })),
+])
 function bookTitle(row: { id: string; title: string }) {
   return (
     (typeof row.title === 'string' && row.title.trim()) ||
@@ -197,15 +202,14 @@ watch(
             }}</small>
           </label>
           <label class="mw-field"
-            >分类<select
-              v-model="activeRow.categoryId"
-              :aria-label="'作品' + (activeIndex + 1) + '分类'"
-              :aria-invalid="activeIssues.categoryId ? true : undefined"
-              :aria-describedby="activeIssues.categoryId ? 'atomic-category-error' : undefined"
-            >
-              <option :value="null">无分类</option>
-              <option v-for="term in w.categories" :key="term.id" :value="term.id">{{ term.name }}</option></select
-            ><small v-if="activeIssues.categoryId" id="atomic-category-error" class="metadata-field-error">{{
+            >分类<AppSelect
+              :model-value="activeRow.categoryId"
+              :options="categoryOptions"
+              :label="'作品' + (activeIndex + 1) + '分类'"
+              :invalid="Boolean(activeIssues.categoryId)"
+              :described-by="activeIssues.categoryId ? 'atomic-category-error' : undefined"
+              @update:model-value="activeRow.categoryId = $event as string | null"
+            /><small v-if="activeIssues.categoryId" id="atomic-category-error" class="metadata-field-error">{{
               activeIssues.categoryId
             }}</small></label
           >

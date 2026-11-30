@@ -1,8 +1,14 @@
 import { ref, shallowRef, computed, watch, onBeforeUnmount } from 'vue'
 import { uploadApi, type UploadSession } from '@/entities/upload'
 import { taskApi, type Task } from '@/entities/task'
-import { uploadCommands, validateFiles, missingParts, matchesUpload, type UploadRequest } from '@/features/upload-media'
-import { managementCommands } from '@/features/manage-items'
+import {
+  uploadCommands,
+  mergeFiles,
+  validateFiles,
+  missingParts,
+  matchesUpload,
+  type UploadRequest,
+} from '@/features/upload-media'
 import { getApiErrorMessage } from '@/shared/api/http'
 export interface UploadTarget {
   chapterId: string
@@ -14,7 +20,7 @@ export interface UploadTarget {
 const recentKey = 'comicatlas.management.upload-sessions'
 const draftKey = 'comicatlas.management.upload-draft'
 export function useMediaUpload(
-  props: { open: boolean; target: UploadTarget | null; sessionId: string },
+  props: { open: boolean; target: UploadTarget | null; sessionId: string; initialFiles?: readonly File[] },
   accepted: (task: Task) => void,
 ) {
   const target = ref<UploadTarget | null>(null),
@@ -24,6 +30,7 @@ export function useMediaUpload(
   const phase = ref<'idle' | 'sending' | 'request'>('idle'),
     error = ref(''),
     notice = ref(''),
+    selectionNote = ref(''),
     sendingName = ref(''),
     restoreId = ref(''),
     page = ref(1),
@@ -71,22 +78,39 @@ export function useMediaUpload(
     files.value = []
     page.value = 1
     acknowledged.value = false
+    selectionNote.value = ''
     key.value = crypto.randomUUID()
   }
-  function choose(list: FileList | File[] | null) {
+  function choose(list: FileList | readonly File[] | null) {
     if (processing.value || !list) return
     error.value = ''
     try {
       const next = Array.from(list)
-      validateFiles(next, Boolean(session.value?.replaceMediaId ?? target.value?.replaceMediaId))
-      files.value = next
-      page.value = 1
+      const single = Boolean(session.value?.replaceMediaId || target.value?.replaceMediaId)
+      const replace = single || Boolean(session.value)
+      const previous = files.value.length
+      const merged = mergeFiles(files.value, next, replace, single)
+      files.value = merged.files
+      if (merged.added) page.value = replace ? 1 : Math.floor(previous / 20) + 1
       acknowledged.value = false
       if (!session.value) key.value = crypto.randomUUID()
+      selectionNote.value = replace
+        ? ''
+        : merged.skipped
+          ? `${merged.added ? `新增 ${merged.added} 个，` : ''}跳过 ${merged.skipped} 个重复`
+          : previous
+            ? `新增 ${merged.added} 个文件`
+            : ''
     } catch (e) {
       error.value = getApiErrorMessage(e, '文件选择失败')
-      if (files.value.length) error.value += '。本次选择未替换已选文件，请重新选择。'
+      if (files.value.length) error.value += '。本次选择未加入已选清单，请重新选择。'
     }
+  }
+  function clear() {
+    if (session.value || processing.value) return
+    resetFiles()
+    error.value = ''
+    notice.value = '已清空待上传清单'
   }
   function reorder(index: number, direction: number) {
     if (session.value || processing.value) return
@@ -164,6 +188,8 @@ export function useMediaUpload(
         target.value = { ...props.target }
         resetFiles()
         notice.value = ''
+        error.value = ''
+        if (props.initialFiles?.length) choose(props.initialFiles)
       }
     },
   )
@@ -266,7 +292,7 @@ export function useMediaUpload(
   async function retry() {
     if (!task.value?.canRetry) return
     await guard(async () => {
-      task.value = await managementCommands.task(task.value!.id, 'retry')
+      task.value = await taskApi.retry(task.value!.id)
       accepted(task.value)
       await refresh()
     })
@@ -307,6 +333,7 @@ export function useMediaUpload(
     phase,
     error,
     notice,
+    selectionNote,
     sendingName,
     restoreId,
     page,
@@ -322,6 +349,7 @@ export function useMediaUpload(
     visibleRemote,
     totalFiles,
     choose,
+    clear,
     reorder,
     pause,
     refresh,

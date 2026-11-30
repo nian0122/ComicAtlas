@@ -2,98 +2,70 @@
   --ca-gutter: clamp(18px, 4vw, 64px);
   --atlas-control-fill: var(--atlas-surface);
   --atlas-control-fill-hover: var(--atlas-raised);
-  --atlas-control-border: var(--atlas-line);
-  --atlas-control-border-hover: var(--atlas-hover);
+  /* 阅读端深色表面上的控件边界同样需要 ≥3:1，#6f6d66 对 #141414 为 3.56:1。 */
+  --atlas-control-border: #6f6d66;
+  --atlas-control-border-hover: #8a877f;
   color: var(--atlas-text);
   background: var(--atlas-bg);
   font-size: 14px;
   line-height: 1.5;
 }
-.ca-personal {
-  position: relative;
-  margin-left: auto;
+
+/* 纸白书架令牌：阅读壳与设计预览共用同一份表面映射。 */
+.ca-shell,
+.ca-paper-theme {
+  --atlas-bg: #fff;
+  --atlas-surface: #f6f6f4;
+  --atlas-raised: #fff;
+  --atlas-hover: #efefec;
+  --atlas-text: #20211f;
+  --atlas-muted: #656660;
+  --atlas-faint: #72736d;
+  --atlas-line: #e7e7e2;
+  --atlas-accent: #20211f;
+  --atlas-accent-hover: #3c3d38;
+  --atlas-accent-soft: #f0f0ed;
+  --atlas-on-accent: #fff;
+  --atlas-selected: #f3f3ef;
+  --atlas-error: #a12c25;
+  --atlas-warning: #806222;
+  --atlas-error-surface: #fcf1ef;
+  --atlas-shadow: #20211f1a;
+  --atlas-radius-control: 4px;
+  --atlas-radius-inner: 2px;
+  --atlas-radius-cover: 2px;
+  --atlas-radius-dialog: 8px;
+  --atlas-popup-fill: #fff;
+  --atlas-popup-border: #8a8a83;
+  --atlas-popup-radius: 6px;
+  --atlas-popup-padding: 4px;
+  --atlas-option-height: 40px;
+  --atlas-popup-shadow: 0 12px 32px #20211f14;
+  --atlas-picker-selected: #f3f3ef;
+  --atlas-control-fill: #fff;
+  --atlas-control-fill-hover: #f6f6f4;
+  --atlas-control-font-size: 14px;
+  --atlas-control-padding: 9px 12px;
+  /* 纸面不反光：字段只用 1px 装订线与墨色书脊，不做内嵌高光。 */
+  --atlas-control-inset: transparent;
+  --atlas-control-shade: transparent;
+  --atlas-control-cell: #f6f6f4;
+  --atlas-control-cell-hover: #efefec;
+  --atlas-control-cell-line: #d9d9d3;
+  --atlas-button-fill: #fff;
+  --atlas-button-fill-hover: #f6f6f4;
+  /* 纸白表面上的控件边界：#8a8a83 对 #fff 为 3.47:1、对 hover 填充为 3.21:1。 */
+  --atlas-control-border: #8a8a83;
+  --atlas-control-border-hover: #6f6f69;
+  --atlas-control-focus: #20211f;
+  --atlas-control-ring: #20211f1a;
+  --atlas-control-placeholder: var(--atlas-faint);
+  --atlas-font: 'Noto Sans SC', 'Microsoft YaHei UI', sans-serif;
+  --ca-gutter: clamp(24px, 4vw, 56px);
+  --ca-content-width: 1480px;
+  color-scheme: light;
 }
-.ca-personal-menu {
-  position: absolute;
-  right: 0;
-  top: 48px;
-  min-width: 190px;
-}
-@media (max-width: 899px) {
-  .ca-personal-menu .is-manage-item {
-    display: none;
-  }
-}
-.ca-cover {
-  position: relative;
-  min-width: 0;
-}
-.ca-cover-main {
-  display: block;
-  position: relative;
-  aspect-ratio: 2/3;
-  background: var(--atlas-surface);
-  border-radius: var(--atlas-radius-cover);
-  overflow: hidden;
-  text-decoration: none;
-}
-.ca-cover-main > img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  transition: transform 0.2s;
-}
-.ca-cover-main:hover > img {
-  transform: scale(1.035);
-}
-.ca-cover-placeholder {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  color: var(--atlas-faint);
-  padding: 12px;
-  text-align: center;
-  font-size: 12px;
-}
-.ca-cover-progress {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: #ffffff22;
-}
-.ca-cover-progress > span {
-  display: block;
-  height: 100%;
-  background: var(--atlas-accent);
-}
-.ca-cover-details {
-  position: absolute;
-  right: 6px;
-  top: 6px;
-  width: 30px;
-  height: 30px;
-  background: #101010dd;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--atlas-text);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s;
-}
-.ca-cover:hover .ca-cover-details,
-.ca-cover:focus-within .ca-cover-details {
-  opacity: 1;
-  pointer-events: auto;
-}
+
 .ca-empty {
   min-height: 330px;
   display: flex;
@@ -124,13 +96,6 @@
   max-width: 350px;
   margin: 0 0 25px;
 }
-.ca-empty-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 6px;
-}
 .ca-inline-error {
   font-size: 12px;
   color: var(--atlas-error);
@@ -142,24 +107,6 @@
 .ca-muted {
   font-size: 12px;
   color: var(--atlas-muted);
-}
-.ca-history-group {
-  margin: 25px 0 40px;
-}
-.ca-history-group > header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 18px;
-}
-.ca-history-group h2 {
-  font-size: 17px;
-  font-weight: 500;
-  margin: 0;
-}
-.ca-history-group header > span {
-  font-size: 11px;
-  color: var(--atlas-faint);
 }
 .ca-dialog {
   width: min(440px, calc(100% - 32px));
@@ -178,24 +125,6 @@
   font-size: 18px;
   font-weight: 500;
   margin: 0;
-}
-.ca-field {
-  display: grid;
-  gap: 9px;
-  margin: 16px 0 22px;
-  font-size: 12px;
-  color: var(--atlas-muted);
-}
-.ca-field input,
-.ca-field select {
-  width: 100%;
-}
-.ca-check {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 20px 0;
-  font-size: 13px;
 }
 .ca-image {
   position: relative;
@@ -230,30 +159,13 @@
 .ca-image-failure > svg {
   color: var(--atlas-faint);
 }
-@media (min-width: 900px) and (max-width: 1399px) {
-}
+
 @media (max-width: 899px) {
   .ca-scope {
     --ca-gutter: 24px;
   }
-  .ca-header {
-    height: calc(62px + env(safe-area-inset-top));
-    padding: env(safe-area-inset-top) var(--ca-gutter) 0;
-  }
-  .ca-brand {
-    font-size: 19px;
-  }
-  .ca-top-nav {
-    display: none;
-  }
   .ca-collection {
     padding-top: 18px;
-  }
-  .ca-page-heading {
-    margin-bottom: 18px;
-  }
-  .ca-cover-details {
-    display: none;
   }
 }
 @media (max-width: 599px) {
@@ -274,54 +186,7 @@
   }
 }
 
-@media (max-width: 899px) {
-  .ca-shell.is-detail .ca-header {
-    display: none;
-  }
-  .ca-list-meta {
-    margin: 10px 0;
-  }
-}
-
 /* ── 阅读端纸白主题 ── */
-
-.ca-shell {
-  --atlas-bg: #ffffff;
-  --atlas-surface: #f5f5f5;
-  --atlas-raised: #ffffff;
-  --atlas-hover: #f0f0f0;
-  --atlas-text: #111111;
-  --atlas-muted: #6f6f6f;
-  --atlas-faint: #9a9a9a;
-  --atlas-line: #e6e6e6;
-  --atlas-accent: #111111;
-  --atlas-accent-hover: #2b2b2b;
-  --atlas-accent-soft: #f0f0f0;
-  --atlas-on-accent: #fff;
-  --atlas-selected: #f5f5f5;
-  --atlas-error: #ad2b1f;
-  --atlas-warning: #8a6a2f;
-  --atlas-error-surface: #f9efed;
-  --atlas-shadow: #1111101a;
-  --atlas-radius-control: 0;
-  --atlas-radius-cover: 0;
-  --atlas-radius-dialog: 0;
-  --atlas-popup-fill: #ffffff;
-  --atlas-popup-border: #e6e6e6;
-  --atlas-popup-radius: 0;
-  --atlas-popup-shadow: 0 14px 36px #1111101f;
-  --atlas-picker-selected: #f5f5f5;
-  --atlas-control-fill: #ffffff;
-  --atlas-control-fill-hover: #f4f2ee;
-  --atlas-control-border: #e3e1dc;
-  --atlas-control-border-hover: #b9b5ad;
-  --atlas-control-focus: #111110;
-  --atlas-font: 'Noto Sans SC', 'Microsoft YaHei UI', sans-serif;
-  color: var(--atlas-text);
-  background: var(--atlas-bg);
-  font-family: 'Noto Sans SC', 'Microsoft YaHei UI', sans-serif;
-  letter-spacing: 0.08em;
-}
 
 @supports (font-variation-settings: normal) {
   .ca-shell {
@@ -329,170 +194,92 @@
   }
 }
 
+/* 纸白页面向上/下拉越界时不应露出管理端近黑画布；原生控件同时切到浅色。 */
+html:has(.ca-shell) {
+  background: #fff;
+  color-scheme: light;
+}
+html:has(.ca-shell) body {
+  background: #fff;
+}
+
+/* 阅读端搜索统一尺寸；手机文字避免输入聚焦时自动缩放。 */
+.ca-shell .atlas-search,
+.ca-paper-theme .atlas-search {
+  --atlas-control-size: 46px;
+  --atlas-control-font-size: 14px;
+}
+@media (max-width: 899px) {
+  .ca-shell .atlas-search,
+  .ca-paper-theme .atlas-search {
+    --atlas-control-font-size: 16px;
+  }
+}
+
+/* 阅读端搜索是检索行而不是索引槽：不画四边框，靠图标与占位文字识别；
+   悬停压 1px 线，聚焦压 2px 线。纸白用墨色，银幕用骨白。 */
+:is(.ca-shell, .ca-paper-theme) .atlas-search {
+  --atlas-search-line: var(--atlas-control-focus);
+  --atlas-search-line-hover: var(--atlas-control-border);
+}
+.cinema-reader .atlas-search {
+  --atlas-search-line: var(--reader-bone);
+  --atlas-search-line-hover: var(--reader-muted);
+}
+:is(.ca-shell, .ca-paper-theme, .cinema-reader) .atlas-search {
+  position: relative;
+  padding-left: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+:is(.ca-shell, .ca-paper-theme, .cinema-reader) .atlas-search:hover:not(.is-disabled),
+:is(.ca-shell, .ca-paper-theme, .cinema-reader) .atlas-search:focus-within {
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
+}
+:is(.ca-shell, .ca-paper-theme, .cinema-reader) .atlas-search::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--atlas-search-line);
+  content: '';
+  pointer-events: none;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition:
+    transform var(--atlas-control-transition),
+    background-color var(--atlas-control-transition);
+}
+:is(.ca-shell, .ca-paper-theme, .cinema-reader) .atlas-search:hover:not(.is-disabled)::after {
+  height: 1px;
+  background: var(--atlas-search-line-hover);
+  transform: scaleX(1);
+}
+:is(.ca-shell, .ca-paper-theme, .cinema-reader) .atlas-search:focus-within::after {
+  height: 2px;
+  background: var(--atlas-search-line);
+  transform: scaleX(1);
+}
+/* 没有外框后，清空按钮不再需要一条竖分隔线。 */
+:is(.ca-shell, .ca-paper-theme, .cinema-reader) .atlas-search.has-value .atlas-search-tail {
+  border-left-color: transparent;
+}
+
 /* 页头 */
 
-.ca-shell .ca-header {
-  display: grid;
-  grid-template-columns: 282px minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 40px;
-  height: auto;
-  padding: 36px 56px 0 40px;
-  background: var(--atlas-bg);
-  border-bottom: 0;
-}
-
-.ca-shell .ca-brand {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 7px;
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
-  font-size: 26px;
-  font-weight: 500;
-  letter-spacing: 0.16em;
-  color: var(--atlas-text);
-}
-
-.ca-shell .ca-brand-word {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.ca-shell .ca-brand-word::before {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  content: '漫';
-  font-size: 14px;
-  line-height: 1;
-  letter-spacing: 0;
-  color: #fff;
-  background: var(--atlas-text);
-}
-
-.ca-shell .ca-brand-tag {
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
-  font-size: 12px;
-  line-height: 1.95;
-  letter-spacing: 0.1em;
-  color: var(--atlas-muted);
-}
-
-.ca-shell .ca-top-nav {
-  align-self: start;
-  gap: 34px;
-  padding-top: 4px;
-}
-
-.ca-shell .ca-top-nav a {
-  min-height: 32px;
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
-  font-size: 13.5px;
-  letter-spacing: 0.1em;
-  color: var(--atlas-muted);
-}
-
-.ca-shell .ca-top-nav a[aria-current='page'] {
-  color: var(--atlas-text);
-}
-
-.ca-shell .ca-top-nav [aria-current='page']::after {
-  display: none;
-}
-
-.ca-shell .ca-personal {
-  align-self: start;
-  padding-top: 2px;
-}
-
-.ca-shell .ca-personal .app-button {
-  color: var(--atlas-muted);
-}
-
-.ca-shell .ca-main {
-  max-width: none;
-}
-
-.ca-shell.is-library .ca-main {
-  padding: 0;
-}
-
 /* 底部导航（手机） */
-
-@media (max-width: 899px) {
-  .ca-shell .ca-top-nav {
-    display: none;
-  }
-
-  .ca-shell .ca-header {
-    grid-template-columns: minmax(0, 1fr) auto;
-    height: 62px;
-    padding: 0 20px;
-    gap: 16px;
-    align-items: center;
-  }
-
-  .ca-shell .ca-brand-word {
-    font-size: 21px;
-  }
-
-  .ca-shell .ca-brand-word::before {
-    width: 24px;
-    height: 24px;
-    font-size: 12px;
-  }
-
-  .ca-shell .ca-brand-tag {
-    display: none;
-  }
-
-  .ca-shell .ca-bottom-nav {
-    position: fixed;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 20;
-    display: flex;
-    justify-content: space-around;
-    padding: 9px 10px calc(10px + env(safe-area-inset-bottom));
-    background: var(--atlas-bg);
-    border-top: 1px solid var(--atlas-line);
-  }
-
-  .ca-shell .ca-bottom-nav a {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    min-width: 44px;
-    min-height: 44px;
-    font-size: 12px;
-    letter-spacing: 0.1em;
-    color: var(--atlas-muted);
-    text-decoration: none;
-  }
-
-  .ca-shell .ca-bottom-nav a svg {
-    width: 20px;
-    height: 20px;
-  }
-
-  .ca-shell .ca-bottom-nav [aria-current='page'] {
-    color: var(--atlas-text);
-  }
-}
 
 /* 漫画库：左栏 + 主区 */
 
 .lib {
   display: grid;
-  grid-template-columns: 282px minmax(0, 1fr);
+  grid-template-columns: 208px minmax(0, 1fr);
   column-gap: 40px;
-  padding: 34px 56px 60px 40px;
+  padding: 36px var(--ca-gutter) 60px;
 }
 
 .lib-rail {
@@ -503,7 +290,7 @@
 
 .lib-rail .lib-search {
   width: 100%;
-  margin-top: 22px;
+  margin-top: 0;
 }
 
 .lib-rail-sec {
@@ -516,8 +303,8 @@
 
 .lib-rail-h {
   margin: 0 0 8px;
-  font-size: 9.5px;
-  letter-spacing: 0.24em;
+  font-size: 12px;
+  letter-spacing: 0;
   color: var(--atlas-faint);
 }
 
@@ -525,11 +312,11 @@
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  padding: 0;
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  min-height: 44px;
+  padding: 8px 10px;
+  font-family: var(--atlas-font);
   font-size: 13px;
-  line-height: 2.15;
-  letter-spacing: 0.08em;
+  line-height: 1.5;
   text-align: left;
   color: var(--atlas-text);
   background: none;
@@ -539,7 +326,9 @@
 
 .lib-rail-sec button[aria-pressed='true'] {
   color: var(--atlas-text);
-  font-weight: 600;
+  background: var(--atlas-selected);
+  border-radius: var(--atlas-radius-control);
+  font-weight: 500;
 }
 
 .lib-rail-sec button small {
@@ -566,40 +355,99 @@
 
 .lib-count {
   margin: 0;
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  color: var(--atlas-faint);
+  font-size: 13px;
+  letter-spacing: 0;
+  color: var(--atlas-muted);
 }
 
 /* 工具条 */
 
-.feat {
-  margin-top: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 30px;
-  overflow: hidden;
+.lib-count strong {
+  margin-right: 4px;
+  color: var(--atlas-text);
+  font-size: 18px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
-
-.lib-topline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding-bottom: 20px;
+/*
+ * 最近阅读是同一基线的一排封面：不画层板、不加投影，
+ * 靠封面底边与标签的对齐形成书架秩序；主网格仍是普通封面墙。
+ */
+.lib-recent {
+  --shelf-book-width: 128px;
+  --shelf-book-height: 192px;
+  --shelf-book-gap: 24px;
+  margin: 4px 0 24px;
+  padding: 20px 0 0;
+  border-top: 1px solid var(--atlas-line);
 }
-
-.lib-cta {
-  display: inline-flex;
-  align-items: center;
-  height: 44px;
-  padding: 0 22px;
+.lib-recent h2 {
+  margin: 0 0 20px;
+  color: var(--atlas-muted);
   font-size: 12px;
-  letter-spacing: 0.14em;
-  color: #fff;
-  background: var(--atlas-text);
-  text-decoration: none;
+  font-weight: 400;
+}
+/* 最近阅读不限四条；超宽时整排横移，4px 内边距让键盘焦点环不被滚动容器裁掉。 */
+.recent-shelf {
+  display: flex;
+  align-items: flex-start;
+  padding: 4px;
+  margin: -4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  cursor: grab;
+  user-select: none;
+}
+.recent-shelf .work-cover-open {
+  cursor: grab;
+}
+.is-horizontal-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+.is-horizontal-dragging * {
+  cursor: grabbing;
+}
+.recent-books {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--shelf-book-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recent-book {
+  flex: 0 0 var(--shelf-book-width);
+  width: var(--shelf-book-width);
+  min-width: 0;
+}
+/* 覆盖 WorkCoverCard 的 scoped 样式需要多一层 .lib-recent 提权，不能靠加载顺序。 */
+.ca-shell .lib-recent .recent-book .work-cover-image {
+  height: var(--shelf-book-height);
+  aspect-ratio: auto;
+  background: var(--atlas-surface);
+}
+.ca-shell .lib-recent .recent-book .work-cover-copy {
+  min-height: 0;
+  padding: 12px 0 0;
+}
+.ca-shell .lib-recent .recent-book .work-cover-title {
+  min-height: 3.2em;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.ca-shell .lib-recent .recent-book .work-cover-reader-source {
+  display: block;
+  overflow: hidden;
+  margin-top: 2px;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ca-shell .lib-recent .recent-book .work-cover-reader-meta {
+  display: inline;
 }
 
 .lib-bar {
@@ -621,12 +469,11 @@
 }
 
 .lib-tabs button {
-  height: 64px;
+  height: 52px;
   padding: 0;
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--atlas-font);
   font-size: 13px;
-  letter-spacing: 0.1em;
-  color: #3a3733;
+  color: var(--atlas-muted);
   background: none;
   border: 0;
   border-bottom: 1.5px solid transparent;
@@ -648,54 +495,16 @@
 
 .lib-order {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   margin-left: auto;
 }
 
-.lib-order select {
-  height: 34px;
-  font-size: 11px;
+.lib-order .app-select-trigger {
+  min-height: 44px;
+  font-size: 12px;
   letter-spacing: 0.12em;
-  color: var(--atlas-muted);
-  background: var(--atlas-bg);
-  border: 0;
-}
-
-/* 虚拟封面网格宿主 */
-
-.library-grid {
-  display: block;
-  margin-top: 34px;
-}
-
-.library-grid .ca-cover-main {
-  border-radius: 0;
-  background: var(--atlas-surface);
-}
-
-.library-grid .ca-cover-main > img {
-  transition: opacity 0.2s ease;
-}
-
-.library-grid .ca-cover-main:hover > img {
-  transform: none;
-  opacity: 0.88;
-}
-
-.library-grid .ca-cover-details {
-  border-radius: 0;
-  color: var(--atlas-text);
-  background: #ffffffe6;
-}
-
-.library-grid .ca-cover-progress {
-  height: 2px;
-  background: #1111101f;
-}
-
-.library-grid .ca-cover-progress > span {
-  background: var(--atlas-text);
 }
 
 /* 空态与错误 */
@@ -708,15 +517,24 @@
 
 @media (max-width: 899px) {
   .lib {
-    display: block;
-    padding: 8px 20px 40px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 24px var(--ca-gutter) 40px;
   }
 
+  .lib-main {
+    display: contents;
+  }
+  .lib-topline {
+    order: -2;
+  }
   .lib-rail {
     position: static;
+    order: 0;
   }
 
-  .lib-rail-foot {
+  .lib-rail-foot,
+  .lib-rail:not(:has(.lib-rail-sec)) {
     display: none;
   }
 
@@ -729,7 +547,18 @@
   }
 
   .lib-rail-h {
-    display: none;
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    display: flex;
+    flex: none;
+    align-items: center;
+    margin: 0;
+    padding-right: 10px;
+    color: var(--atlas-muted);
+    background: var(--atlas-bg);
+    font-size: 11px;
+    letter-spacing: 0.12em;
   }
 
   .lib-rail-sec button {
@@ -739,8 +568,7 @@
   }
 
   .lib-bar {
-    flex-wrap: wrap;
-    gap: 0 14px;
+    display: block;
   }
 
   .lib-search {
@@ -753,128 +581,27 @@
   }
 
   .lib-tabs button {
+    min-width: 44px;
     height: 52px;
     font-size: 12.5px;
   }
 
   .lib-order {
-    margin-left: auto;
+    justify-content: flex-end;
+    margin-left: 0;
   }
 
-  .feat {
+  .lib-recent {
     display: none;
   }
 
-  .lib-topline {
-    padding: 4px 0 16px;
-  }
-
-  .lib-cta {
-    height: 40px;
-    padding: 0 16px;
-    font-size: 11px;
-  }
-
-  .library-grid {
-    margin-top: 22px;
-  }
-}
-
-/* 封面下的标题与副行 */
-
-.ca-shell .ca-cover {
-  position: relative;
-}
-
-.ca-shell .ca-cover-caption {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  padding: 10px 13px 9px;
-  background: #fff;
-}
-
-.ca-shell .ca-cover-title {
-  display: block;
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
-  font-size: 13px;
-  letter-spacing: 0.08em;
-  color: var(--atlas-text);
-}
-
-.ca-shell .ca-cover-meta {
-  display: block;
-  margin-top: 4px;
-  font-size: 9.5px;
-  letter-spacing: 0.08em;
-  color: var(--atlas-faint);
-}
-
-.ca-cover.is-title-hover .ca-cover-title,
-.ca-cover.is-title-hover .ca-cover-meta {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ca-cover.is-title-hover .ca-cover-caption {
-  opacity: 0;
-  transform: translateY(5px);
-  pointer-events: none;
-  transition:
-    opacity 160ms ease,
-    transform 160ms ease;
-}
-
-.ca-cover.is-title-hover:hover .ca-cover-caption,
-.ca-cover.is-title-hover:focus-within .ca-cover-caption {
-  opacity: 1;
-  transform: none;
-}
-
-@media (hover: none), (max-width: 899px) {
-  .ca-cover.is-title-hover .ca-cover-caption {
-    display: none;
-  }
-}
-
-@media (max-width: 899px) {
-  .ca-shell .ca-cover-caption {
-    padding: 8px 10px 7px;
-  }
-
-  .ca-shell .ca-cover-title {
-    font-size: 11.5px;
-  }
-
-  .ca-shell .ca-cover-meta {
-    font-size: 8.5px;
+  .ca-header-tools .lib-search {
+    width: 100%;
+    margin-top: 0;
   }
 }
 
 /* 子页面：历史 / 喜欢 / 详情 */
-
-.ca-shell .ca-page-heading {
-  align-items: baseline;
-  margin-bottom: 26px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--atlas-line);
-}
-
-.ca-shell .ca-page-heading h1 {
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
-  font-size: 24px;
-  font-weight: 400;
-  line-height: 1.4;
-  letter-spacing: 0.06em;
-}
-
-.ca-shell .ca-page-heading > span {
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  color: var(--atlas-faint);
-}
 
 .ca-shell .ca-history-group > header h2 {
   font-family: 'Noto Serif SC', 'Songti SC', serif;
@@ -897,7 +624,7 @@
   padding: 0 34px;
   font-size: 11.5px;
   letter-spacing: 0.16em;
-  color: #3a3733;
+  color: var(--atlas-muted);
   background: transparent;
   border: 1px solid var(--atlas-line);
   border-radius: 0;
@@ -910,111 +637,215 @@
   color: var(--atlas-faint);
 }
 
-.ca-shell .ca-list-meta select {
-  height: 32px;
+.ca-shell .ca-list-meta .app-select-trigger {
+  height: auto;
+  min-height: 32px;
   font-size: 11px;
-  color: var(--atlas-muted);
-  background: var(--atlas-bg);
-  border: 0;
-}
-
-.ca-shell .ca-cover-details {
-  border-radius: 0;
-  color: var(--atlas-text);
-  background: #ffffffee;
-  box-shadow: inset 0 0 0 1px var(--atlas-line);
 }
 
 @media (max-width: 899px) {
   .ca-shell .ca-collection {
     padding-top: 18px;
   }
-
-  .ca-shell .ca-page-heading {
-    margin-bottom: 18px;
-    padding-bottom: 12px;
-  }
-
-  .ca-shell .ca-page-heading h1 {
-    font-size: 19px;
-  }
 }
 
 /* 详情页的排版在组件内定义，这里只统一主按钮。 */
 
-.ca-shell .app-button--primary {
-  color: #fff;
-  background: var(--atlas-text);
-  border-color: var(--atlas-text);
-  border-radius: 0;
-}
-
-.ca-shell .app-button--primary:hover:not(:disabled) {
-  background: #2b2925;
-  border-color: #2b2925;
-}
-
-.ca-shell .cinema-chapter-number {
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--atlas-faint);
-}
-
-.ca-shell .cinema-chapter-title {
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
-  letter-spacing: 0.08em;
-}
-
 /* 结构（原 reading.css 迁入） */
 
-.ca-shell {
-  min-height: 100dvh;
-  padding-bottom: 80px;
-}
-
-.ca-shell .ca-header {
-  position: relative;
-  z-index: 20;
-}
-
-.ca-shell .ca-brand {
-  text-decoration: none;
-}
-
-@media (min-width: 900px) {
-  .ca-shell .ca-top-nav {
-    display: flex;
-  }
-}
-
-.ca-shell .ca-top-nav a {
-  position: relative;
-  display: flex;
-  align-items: center;
-  text-decoration: none;
-}
-
-.ca-shell .ca-main {
-  margin: auto;
-  padding: 0 var(--ca-gutter);
-}
-
-.ca-shell.is-library .ca-main {
-  padding: 0;
-}
-
 .ca-shell .ca-collection {
-  padding: clamp(24px, 3.4vw, 48px) 0;
+  padding: 36px 0;
 }
 
-.ca-shell .ca-page-heading {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-@media (min-width: 900px) {
-  .ca-shell .ca-bottom-nav {
-    display: none;
+@media (max-width: 899px) {
+  .ca-shell .ca-collection {
+    padding-top: 24px;
   }
+}
+@media (min-width: 900px) and (max-width: 1150px) {
+  .lib {
+    grid-template-columns: 176px minmax(0, 1fr);
+    column-gap: 28px;
+  }
+  .lib-recent {
+    --shelf-book-width: 112px;
+    --shelf-book-height: 168px;
+    --shelf-book-gap: 24px;
+  }
+}
+
+/* ── 阅读器「银幕」 ── */
+
+.cinema-reader {
+  --reader-stage: #0b0b0a;
+  --reader-panel: #0e0e0d;
+  --reader-bone: #f2f0ec;
+  --reader-muted: #8e8b86;
+  --reader-disabled: #6b6760;
+  --reader-line: #ffffff14;
+  --reader-line-soft: #ffffff0f;
+  /* 银幕控件是方角骨白铭牌：字段、下拉、开关都不用圆角，也不借阅读书架的纸色。 */
+  --atlas-radius-control: 0;
+  --atlas-radius-inner: 0;
+  --atlas-radius-cover: 0;
+  --atlas-control-height: 44px;
+  --atlas-control-compact: 34px;
+  --atlas-control-font-size: 13px;
+  --atlas-control-fill: #ffffff0a;
+  --atlas-control-fill-hover: #ffffff14;
+  --atlas-control-border: #ffffff26;
+  --atlas-control-border-hover: #ffffff40;
+  --atlas-control-focus: #f2f0ec;
+  --atlas-control-ring: #f2f0ec1a;
+  --atlas-control-placeholder: #8e8b86;
+  --atlas-control-spine: transparent;
+  --atlas-control-spine-width: 0px;
+  --atlas-control-inset: transparent;
+  --atlas-control-shade: transparent;
+  --atlas-control-cell: #ffffff0a;
+  --atlas-control-cell-hover: #ffffff18;
+  --atlas-control-cell-line: #ffffff1f;
+  --atlas-control-cell-size: 36px;
+  --atlas-button-fill: #ffffff0a;
+  --atlas-button-fill-hover: #ffffff16;
+  --atlas-accent: #f2f0ec;
+  --atlas-accent-hover: #ffffff;
+  --atlas-accent-soft: #ffffff14;
+  --atlas-on-accent: #141311;
+  --atlas-popup-fill: #141413;
+  --atlas-popup-border: #ffffff26;
+  --atlas-popup-radius: 0;
+  --atlas-popup-padding: 0;
+  --atlas-option-height: 42px;
+  --atlas-picker-selected: #ffffff1a;
+  --atlas-popup-shadow: 0 18px 44px #000000b3;
+}
+
+.cinema-reader .app-button--primary {
+  color: #141311;
+  background: var(--reader-bone);
+  border-color: var(--reader-bone);
+  border-radius: 0;
+}
+.cinema-reader .app-button--primary:hover:not(:disabled) {
+  background: #fff;
+  border-color: #fff;
+}
+
+.ca-dialog-sheet {
+  padding: 0;
+  overflow: hidden;
+}
+.ca-dialog-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+@media (min-width: 900px) {
+  .ca-dialog.ca-dialog-sheet {
+    inset: 0 0 0 auto;
+    width: 400px;
+    max-width: 400px;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+    border-width: 0 0 0 1px;
+    border-color: var(--reader-line);
+    background: var(--reader-panel);
+    animation: ca-sheet-in 180ms ease-out;
+  }
+}
+@media (max-width: 899px) {
+  .ca-dialog.ca-dialog-sheet {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    height: 78dvh;
+    max-height: 78dvh;
+    margin: 0;
+    border-radius: 0;
+    border-width: 1px 0 0;
+    border-color: var(--reader-line);
+    background: var(--reader-panel);
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: ca-sheet-up 180ms ease-out;
+  }
+}
+/* 横屏手机高度不足，78dvh 只够看见一组设置；抽屉改为近全高。 */
+@media (max-width: 899px) and (max-height: 520px) and (orientation: landscape) {
+  .ca-dialog.ca-dialog-sheet {
+    height: calc(100dvh - 12px);
+    max-height: calc(100dvh - 12px);
+  }
+}
+@keyframes ca-sheet-in {
+  from {
+    transform: translateX(12px);
+    opacity: 0.6;
+  }
+}
+@keyframes ca-sheet-up {
+  from {
+    transform: translateY(12px);
+    opacity: 0.6;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ca-dialog.ca-dialog-sheet {
+    animation: none;
+  }
+}
+.ca-dialog-sheet > header {
+  flex: none;
+  height: 56px;
+  margin: 0;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--reader-line);
+}
+.ca-dialog-sheet > header h2 {
+  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  color: var(--reader-bone);
+}
+.ca-dialog-sheet > header .ca-dialog-meta {
+  margin-left: auto;
+  color: var(--reader-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.ca-dialog-sheet > header .app-button {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  color: var(--reader-muted);
+}
+.ca-dialog-sheet > header .app-button:hover {
+  color: var(--reader-bone);
+  background: var(--reader-line-soft);
+}
+.cinema-reader .ca-dialog-sheet .atlas-search {
+  min-height: 42px;
+  border-radius: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--reader-muted);
+}
+.cinema-reader .ca-dialog-sheet .atlas-search input {
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+}
+.cinema-reader .ca-dialog-sheet .atlas-search > svg {
+  color: var(--reader-muted);
+}
+/* iOS 聚焦小于 16px 的输入框会强制放大页面，目录搜索在手机上保持 16px。 */
+@media (max-width: 600px) {
+  .cinema-reader .ca-dialog-sheet .atlas-search input {
+    font-size: 16px;
+  }
+}
+/* 阅读时上下滑动不应触发浏览器下拉刷新；连续滚动仍由窗口滚动。 */
+html:has(.cinema-reader) {
+  overscroll-behavior-y: none;
 }

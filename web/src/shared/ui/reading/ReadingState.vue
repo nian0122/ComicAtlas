@@ -8,9 +8,10 @@ withDefaults(
     loading?: boolean
     error?: boolean
     action?: string
+    actionVariant?: 'primary' | 'secondary'
     level?: 1 | 2
   }>(),
-  { title: '这里暂时还没有作品', message: '', action: '', level: 2 },
+  { title: '这里暂时还没有作品', message: '', action: '', actionVariant: 'secondary', level: 2 },
 )
 defineEmits<{ action: [] }>()
 </script>
@@ -22,7 +23,48 @@ defineEmits<{ action: [] }>()
     <ReadingIcon :name="error ? 'missing' : 'library'" :size="34" />
     <component :is="`h${level}`">{{ title }}</component>
     <p v-if="message">{{ message }}</p>
-    <AppButton v-if="action" @click="$emit('action')">{{ action }}</AppButton
+    <AppButton v-if="action" :variant="actionVariant" @click="$emit('action')">{{ action }}</AppButton
     ><slot />
   </section>
 </template>
+<style scoped>
+.ca-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px 14px;
+  min-height: 330px;
+  padding: 24px 0;
+}
+.ca-skeleton-grid > div {
+  aspect-ratio: 2 / 3;
+  background: var(--atlas-surface, #f6f6f4);
+  border: 1px solid var(--atlas-line, #e7e7e2);
+  animation: ca-skeleton-pulse 1400ms ease-in-out infinite;
+}
+.ca-skeleton-grid > div:nth-child(3n + 2) {
+  animation-delay: 120ms;
+}
+.ca-skeleton-grid > div:nth-child(3n) {
+  animation-delay: 240ms;
+}
+@keyframes ca-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+@media (min-width: 900px) {
+  .ca-skeleton-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ca-skeleton-grid > div {
+    animation: none;
+    opacity: 0.9;
+  }
+}
+</style>

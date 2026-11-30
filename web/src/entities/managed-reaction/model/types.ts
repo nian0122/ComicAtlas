@@ -29,6 +29,8 @@ export interface ManagedReaction extends SavedReaction {
   canChange: boolean
   previewUrl?: string
   contentUrl?: string
+  lastReadChapterId: string | null
+  lastReadPageNumber: number | null
 }
 export interface ReactionQuery {
   page: number

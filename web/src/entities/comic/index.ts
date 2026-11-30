@@ -10,4 +10,3 @@ export type {
 export { comicApi } from './api'
 export { comicCoverUrl } from './model/urls'
 export { useReadingCatalog } from './model/reading-store'
-export { default as ReadingCover } from './ui/ReadingCover.vue'

@@ -1,4 +1,5 @@
 export { taskApi } from './api'
+export { useTaskBadge } from './model/use-task-badge'
 export { taskTypes } from './model/types'
 export type {
   Task,

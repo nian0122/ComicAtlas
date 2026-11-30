@@ -1,24 +1,34 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { vHorizontalScroll } from '@/shared/lib/horizontal-scroll'
 import { useRoute, useRouter } from 'vue-router'
-import { comicApi, ReadingCover, type Term } from '@/entities/comic'
-import type { HistoryVO } from '@/entities/history'
+import { comicApi, type Term } from '@/entities/comic'
+import type { HistoryEntry } from '@/entities/history'
 import { storeToRefs } from 'pinia'
 import { useLibraryPage } from '../model/library-state'
 import { AppButton } from '@/shared/ui/button'
 import { PagedList } from '@/shared/ui/pagination'
 import { AppSearch } from '@/shared/ui/search'
-import { ReadingState } from '@/shared/ui/reading'
+import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
+import { ReadingIcon, ReadingState, ReadingToolbar } from '@/shared/ui/reading'
 import { VirtualGrid } from '@/shared/ui/virtual-grid'
+import { WorkCoverCard, LIBRARY_COVER_GRID } from '@/shared/ui/work-cover-card'
+import { forgetScrollPosition } from '@/shared/lib/scroll-restore'
 const route = useRoute(),
   router = useRouter(),
   store = useLibraryPage(),
   categories = ref<Term[]>([]),
   tags = ref<Term[]>([]),
   filterError = ref(''),
-  loadMoreError = ref('')
+  loadMoreError = ref(''),
+  filtersOpen = ref(false)
 const { status, recent } = storeToRefs(store)
 let debounce: ReturnType<typeof setTimeout> | undefined
+const sortOptions: AppSelectOption[] = [
+  { value: 'createdAt', label: '最近入库' },
+  { value: 'lastReadTime', label: '最近阅读' },
+  { value: 'title', label: '标题' },
+]
 const basePage = ref(1)
 const loadedPage = ref(1)
 const pageSize = computed(() => Math.max(1, Number(store.query.pageSize) || 48))
@@ -33,12 +43,16 @@ const categoryName = computed(
 )
 const filterCount = computed(() => Number(!!store.query.categoryId) + selectedTags.value.length)
 const hasQuery = computed(() => !!store.query.keyword || status.value !== '全部' || filterCount.value > 0)
-const itemMeta = (item: HistoryVO) =>
-  [item.chapterTitle, item.pageNumber ? `第 ${item.pageNumber} 页` : ''].filter(Boolean).join(' · ')
-const readerUrl = (item: { chapterId: string; mediaId: string }) =>
-  `/reader/${encodeURIComponent(item.chapterId)}?media=${encodeURIComponent(item.mediaId)}`
-const featured = computed(() => recent.value.filter((item) => !item.completed).slice(0, 4))
-const resumeUrl = computed(() => (featured.value.length ? readerUrl(featured.value[0]!) : ''))
+/** 页码前置，窄标签也不会把阅读位置截掉；与阅读历史的第二行保持同一顺序。 */
+const itemMeta = (item: HistoryEntry) =>
+  [item.pageNumber ? `第 ${item.pageNumber} 页` : '', item.chapterTitle].filter(Boolean).join(' · ')
+/** 封面链接的可访问名要带上可见元信息，读屏才知道作者、分类与阅读位置。 */
+const coverLabel = (title: string, meta: string) => (meta ? `查看《${title}》，${meta}` : `查看《${title}》`)
+const featured = computed(() =>
+  recent.value.filter(
+    (item): item is Extract<HistoryEntry, { kind: 'local' }> => item.kind === 'local' && !item.completed,
+  ),
+)
 
 function applyQuery() {
   basePage.value = 1
@@ -90,8 +104,10 @@ function goPage(target: number) {
   const query = { ...route.query }
   if (target > 1) query.page = String(target)
   else delete query.page
-  void router.push({ name: 'library', query })
-  window.scrollTo({ top: 0, behavior: 'auto' })
+  // 顶部定位交给路由变化后的 watch；先清掉目标页的旧位置，避免恢复过期滚动。
+  const next = { name: 'library' as const, query }
+  forgetScrollPosition(router.resolve(next).fullPath)
+  void router.push(next)
 }
 watch(
   () => route.query.page,
@@ -149,68 +165,91 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <section class="lib">
-    <aside class="lib-rail">
-      <AppSearch v-model="store.query.keyword" class="lib-search" label="搜索漫画" placeholder="搜索作品、作者、标签" />
-      <div class="lib-rail-sec" role="group" aria-label="按分类筛选">
-        <p class="lib-rail-h">分类</p>
-        <button :aria-pressed="!store.query.categoryId" @click="store.query.categoryId = ''">全部</button>
-        <button
-          v-for="category in categories"
-          :key="category.id"
-          :aria-pressed="store.query.categoryId === category.id"
-          @click="store.query.categoryId = category.id"
-        >
-          {{ category.name }}
-        </button>
-      </div>
-      <div v-if="tags.length" class="lib-rail-sec" role="group" aria-label="按标签筛选">
-        <p class="lib-rail-h">标签</p>
-        <button :aria-pressed="!selectedTags.length" @click="store.query.tagId = []">全部</button>
-        <button
-          v-for="tag in tags"
-          :key="tag.id"
-          :aria-pressed="(store.query.tagId ?? []).includes(tag.id)"
-          :disabled="selectedTags.length >= 100 && !(store.query.tagId ?? []).includes(tag.id)"
-          @click="toggleTag(tag.id)"
-        >
-          {{ tag.name }}
-        </button>
+  <section class="lib" aria-label="漫画库">
+    <aside class="lib-rail" :class="{ 'is-open': filtersOpen }">
+      <div id="library-search"></div>
+      <button
+        v-if="categories.length || tags.length"
+        type="button"
+        class="lib-filter-toggle"
+        :aria-expanded="filtersOpen"
+        aria-controls="library-filters"
+        @click="filtersOpen = !filtersOpen"
+      >
+        <ReadingIcon name="filter" :size="16" />
+        <span>筛选</span>
+        <span v-if="filterCount" class="lib-filter-count">{{ filterCount }}</span>
+        <ReadingIcon class="lib-filter-chevron" name="down" :size="16" />
+      </button>
+      <div id="library-filters" class="lib-filters">
+        <div v-if="categories.length" v-horizontal-scroll class="lib-rail-sec" role="group" aria-label="按分类筛选">
+          <p class="lib-rail-h">分类</p>
+          <button :aria-pressed="!store.query.categoryId" @click="store.query.categoryId = ''">全部</button>
+          <button
+            v-for="category in categories"
+            :key="category.id"
+            :aria-pressed="store.query.categoryId === category.id"
+            @click="store.query.categoryId = category.id"
+          >
+            {{ category.name }}
+          </button>
+        </div>
+        <div v-if="tags.length" v-horizontal-scroll class="lib-rail-sec" role="group" aria-label="按标签筛选">
+          <p class="lib-rail-h">标签</p>
+          <button :aria-pressed="!selectedTags.length" @click="store.query.tagId = []">全部</button>
+          <button
+            v-for="tag in tags"
+            :key="tag.id"
+            :aria-pressed="(store.query.tagId ?? []).includes(tag.id)"
+            :disabled="selectedTags.length >= 100 && !(store.query.tagId ?? []).includes(tag.id)"
+            @click="toggleTag(tag.id)"
+          >
+            {{ tag.name }}
+          </button>
+        </div>
       </div>
       <a class="lib-rail-foot" href="/manage-entry">漫画管理 →</a>
     </aside>
 
     <div class="lib-main">
-      <div class="lib-topline">
-        <p class="lib-count" aria-live="polite">
-          <template v-if="store.loading">更新中…</template>
-          <template v-else-if="store.total === null">数量暂不可用</template>
-          <template v-else
-            ><strong>{{ store.total.toLocaleString('zh-CN') }}</strong> 部作品<span v-if="store.error"
-              >（上次结果）</span
-            ></template
-          >
-        </p>
-        <RouterLink v-if="resumeUrl" class="lib-cta" :to="resumeUrl">继续阅读</RouterLink>
-      </div>
+      <ReadingToolbar class="lib-topline">
+        <template #summary>
+          <p class="lib-count" aria-live="polite">
+            <template v-if="store.loading">更新中…</template>
+            <template v-else-if="store.total === null">数量暂不可用</template>
+            <template v-else
+              ><strong>{{ store.total.toLocaleString('zh-CN') }}</strong> 部作品<span v-if="store.error"
+                >（上次结果）</span
+              ></template
+            >
+          </p>
+        </template>
+        <template #search="{ compact }">
+          <Teleport defer to="#library-search" :disabled="compact">
+            <AppSearch v-model="store.query.keyword" class="lib-search" label="搜索漫画" placeholder="搜索作品或作者" />
+          </Teleport>
+        </template>
+      </ReadingToolbar>
 
-      <section v-if="featured.length" class="feat" aria-label="最近阅读">
-        <ReadingCover
-          v-for="item in featured"
-          :id="item.comicId"
-          :key="item.comicId"
-          :title="item.title"
-          :cover="item.coverUrl"
-          :caption="item.title"
-          :meta="itemMeta(item)"
-          :details="false"
-          :to="`/comic/${item.comicId}`"
-          hover-title
-        />
+      <section v-if="featured.length" class="lib-recent" aria-label="最近阅读">
+        <h2>最近阅读</h2>
+        <div v-horizontal-scroll class="recent-shelf">
+          <ol class="recent-books">
+            <li v-for="item in featured" :key="item.comicId" class="recent-book">
+              <WorkCoverCard
+                surface="reader"
+                :open-label="coverLabel(item.title, itemMeta(item))"
+                :item="{ title: item.title, cover: item.coverUrl }"
+                :metadata="[itemMeta(item)]"
+                :to="`/comic/${item.comicId}`"
+              />
+            </li>
+          </ol>
+        </div>
       </section>
 
       <div class="lib-bar">
-        <nav class="lib-tabs" aria-label="阅读状态">
+        <div class="lib-tabs" role="group" aria-label="阅读状态">
           <button
             v-for="item in ['全部', '未读', '阅读中', '已读完']"
             :key="item"
@@ -219,19 +258,21 @@ onBeforeUnmount(() => {
           >
             {{ item }}
           </button>
-        </nav>
+        </div>
         <div class="lib-order">
-          <select v-model="store.query.sort" aria-label="漫画排序">
-            <option value="createdAt">最近入库</option>
-            <option value="lastReadTime">最近阅读</option>
-            <option value="title">标题</option>
-          </select>
+          <AppSelect
+            :model-value="store.query.sort ?? 'createdAt'"
+            :options="sortOptions"
+            label="漫画排序"
+            variant="inline"
+            @update:model-value="store.query.sort = $event as 'createdAt' | 'lastReadTime' | 'title'"
+          />
           <button
             class="lib-order-toggle"
             :aria-label="store.query.order === 'asc' ? '当前正序，点击切换为倒序' : '当前倒序，点击切换为正序'"
             @click="store.query.order = store.query.order === 'asc' ? 'desc' : 'asc'"
           >
-            {{ store.query.order === 'asc' ? '↑' : '↓' }}
+            {{ store.query.order === 'asc' ? '正序' : '倒序' }}
           </button>
         </div>
       </div>
@@ -287,17 +328,14 @@ onBeforeUnmount(() => {
         @retry="retryMore"
       >
         <template #default="{ items }">
-          <VirtualGrid class="library-grid" :items="items" item-key="id">
+          <VirtualGrid class="library-grid" :items="items" item-key="id" v-bind="LIBRARY_COVER_GRID">
             <template #default="{ item }">
-              <ReadingCover
-                :id="item.id"
-                :title="item.title"
-                :cover="item.coverUrl"
-                :caption="item.title"
-                :meta="[item.author, item.categoryName].filter(Boolean).join(' · ')"
+              <WorkCoverCard
+                surface="reader"
+                :open-label="coverLabel(item.title, [item.author, item.categoryName].filter(Boolean).join(' · '))"
+                :item="{ title: item.title, cover: item.coverUrl }"
+                :metadata="[item.author, item.categoryName].filter((text): text is string => !!text)"
                 :to="`/comic/${item.id}`"
-                :details="false"
-                hover-title
               />
             </template>
           </VirtualGrid>
@@ -305,8 +343,7 @@ onBeforeUnmount(() => {
       </PagedList>
       <ReadingState
         v-else
-        :title="hasQuery ? '没有找到相关作品' : '漫画库还很安静'"
-        :message="hasQuery ? '试试其他关键词，或清除当前筛选条件。' : '作品入库后，会在这里等待你。'"
+        :title="hasQuery ? '没有找到相关作品' : '漫画库暂无作品'"
         :action="hasQuery ? '清除搜索与筛选' : ''"
         @action="reset"
       >
@@ -332,9 +369,37 @@ onBeforeUnmount(() => {
   color: var(--atlas-muted);
 }
 
+.lib-filter-toggle {
+  display: none;
+}
+.lib-filters {
+  display: block;
+}
+.lib-filter-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  color: var(--atlas-bg);
+  background: var(--atlas-text);
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.lib-filter-chevron {
+  margin-left: auto;
+  transition: transform 140ms ease;
+}
+
 .lib-order-toggle {
-  width: 26px;
-  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
   padding: 0;
   font-size: 12px;
   color: var(--atlas-muted);
@@ -343,8 +408,63 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 @media (max-width: 899px) {
+  .lib-filter-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 10px;
+    color: var(--atlas-text);
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--atlas-line);
+    font-family: var(--atlas-font);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .lib-filter-toggle[aria-expanded='true'] .lib-filter-chevron {
+    transform: rotate(180deg);
+  }
+  .lib-filters {
+    display: none;
+  }
+  .lib-rail.is-open .lib-filters {
+    display: block;
+  }
+  .lib-filters > .lib-rail-sec:first-child {
+    padding-top: 8px;
+    border-top: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lib-filter-chevron {
+    transition: none;
+  }
+}
+@media (max-width: 899px) {
   .ca-empty-actions .is-manage-link {
     display: none;
+  }
+}
+</style>
+
+<style scoped>
+.ca-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.library-grid {
+  display: block;
+  margin-top: 24px;
+}
+@media (max-width: 899px) {
+  .library-grid {
+    margin-top: 22px;
   }
 }
 </style>

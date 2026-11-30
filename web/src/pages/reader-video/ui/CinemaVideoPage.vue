@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { reactionApi, type ReactionValue } from '@/entities/reaction'
 import { comicApi } from '@/entities/comic'
 import { useHistoryStore } from '@/entities/history'
 import { getApiErrorMessage } from '@/shared/api/http'
 import { ReadingIcon } from '@/shared/ui/reading'
 import { AppDialog } from '@/shared/ui/dialog'
 import { useReadingNavigation } from '@/features/reading-navigation'
-import { nextMark } from '@/features/reading-marks'
 import { useScreenWakeLock } from '@/shared/lib/screen-wake-lock'
-import { formatTime, isVideoItem, seekTarget, sourceOf } from '../model/feed'
+import { formatTime, isVideoItem, sourceOf } from '../model/feed'
 import { useChapterFeed } from '../model/use-chapter-feed'
 import { useFeedSwipe } from '../model/use-feed-swipe'
+import { useVideoPlayback } from '../model/use-video-playback'
+import { useMediaReactions } from '../model/use-media-reactions'
 
 const route = useRoute(),
   router = useRouter(),
@@ -37,29 +37,13 @@ const {
 } = useChapterFeed()
 
 const stage = ref<HTMLElement>(),
-  video = ref<HTMLVideoElement>(),
   ready = ref(false),
-  isPlaying = ref(false),
-  muted = ref(true),
-  isBuffering = ref(false),
-  mediaError = ref(''),
-  currentTime = ref(0),
-  duration = ref(0),
-  videoRatio = ref(0),
-  playbackRate = ref(1),
-  speedOpen = ref(false),
-  isSeeking = ref(false),
-  imageVersion = ref(0),
   isSliding = ref(false),
   slideDirection = ref<'up' | 'down'>('up'),
   cue = ref(''),
   notice = ref(''),
   saveError = ref(''),
-  reactions = ref<Record<string, ReactionValue>>({}),
-  reactionReady = ref(false),
-  reactionPending = ref(false),
-  comicTitle = ref(''),
-  burst = ref<{ key: number; x: number; y: number } | null>(null)
+  comicTitle = ref('')
 
 const playbackRates = [0.5, 1, 1.25, 1.5, 2] as const
 const currentVideo = computed(() => isVideoItem(current.value))
@@ -72,9 +56,47 @@ const stageRatio = computed(() => {
   return 9 / 16
 })
 const nextVideo = computed(() => (isVideoItem(nextItem.value) ? nextItem.value : undefined))
-const currentReaction = computed<ReactionValue>(() =>
-  current.value ? (reactions.value[current.value.id] ?? 'none') : 'none',
-)
+const playback = useVideoPlayback(currentVideo)
+const {
+  isPlaying,
+  muted,
+  isBuffering,
+  mediaError,
+  currentTime,
+  duration,
+  videoRatio,
+  playbackRate,
+  speedOpen,
+  isSeeking,
+  imageVersion,
+  resetMediaState: resetPlaybackState,
+  attachVideo,
+  playCurrent,
+  pauseCurrent,
+  stopCurrent,
+  togglePlayback,
+  toggleMute,
+  onLoadedMetadata,
+  onTimeUpdate,
+  onVideoPlay,
+  onVideoPause,
+  onVideoEnded,
+  onVideoError,
+  onVideoLoadStart,
+  onVideoWaiting,
+  onVideoCanPlay,
+  retryMedia,
+  onSeekStart,
+  onSeekInput,
+  onSeekEnd,
+  seekBy,
+  onSeekKeydown,
+  openSpeed,
+  closeSpeed,
+  selectRate,
+} = playback
+const { reactionReady, reactionPending, currentReaction, burst, loadReaction, toggleReaction, showBurst, clearBurst } =
+  useMediaReactions(current, showNotice)
 const frameKey = computed(() => (current.value ? `${current.value.id}:${imageVersion.value}` : 'empty'))
 const progressPercent = computed(() =>
   duration.value > 0 ? Math.min(100, Math.max(0, (currentTime.value / duration.value) * 100)) : 0,
@@ -106,20 +128,15 @@ const {
 const transitionName = computed(() => (skipMediaTransition.value ? '' : `feed-slide-${slideDirection.value}`))
 
 let openSequence = 0,
-  playToken = 0,
   slideTimer: ReturnType<typeof setTimeout> | undefined,
-  bufferingTimer: ReturnType<typeof setTimeout> | undefined,
   cueTimer: ReturnType<typeof setTimeout> | undefined,
   noticeTimer: ReturnType<typeof setTimeout> | undefined,
-  burstTimer: ReturnType<typeof setTimeout> | undefined,
   tapTimer: ReturnType<typeof setTimeout> | undefined,
   saveTimer: ReturnType<typeof setTimeout> | undefined,
   saveChain = Promise.resolve(),
   lastTouchTap = 0,
   lastTapAt = 0,
   lastWheel = 0,
-  resumeAfterSeek = false,
-  reactionSequence = 0,
   comicTitleId = '',
   previousOverflow = ''
 
@@ -128,154 +145,15 @@ function formatRate(rate: number): string {
 }
 
 function resetMediaState(): void {
-  playToken++
-  isPlaying.value = false
-  mediaError.value = ''
-  currentTime.value = 0
-  duration.value = 0
-  videoRatio.value = 0
-  isSeeking.value = false
-  resumeAfterSeek = false
-  imageVersion.value = 0
-  burst.value = null
+  resetPlaybackState()
+  clearBurst()
   clearTimeout(tapTimer)
   tapTimer = undefined
   lastTapAt = 0
-  clearTimeout(burstTimer)
-  clearBuffering()
-  isBuffering.value = currentVideo.value
-}
-
-function clearBuffering(): void {
-  clearTimeout(bufferingTimer)
-  bufferingTimer = undefined
-  isBuffering.value = false
-}
-
-function attachVideo(element: unknown): void {
-  if (element instanceof HTMLVideoElement) {
-    video.value = element
-    return
-  }
-  if (video.value && !video.value.isConnected) video.value = undefined
-}
-
-async function playCurrent(): Promise<void> {
-  if (!currentVideo.value) return
-  const element = video.value
-  if (!element) return
-  const token = ++playToken
-  element.muted = muted.value
-  element.playbackRate = playbackRate.value
-  mediaError.value = ''
-  try {
-    await element.play()
-  } catch (reason: unknown) {
-    if (token !== playToken || element !== video.value) return
-    if (reason instanceof DOMException && ['NotAllowedError', 'AbortError'].includes(reason.name)) return
-    mediaError.value = '视频无法播放，请重试'
-  }
-}
-
-function pauseCurrent(): void {
-  playToken++
-  video.value?.pause()
-}
-
-function stopCurrent(): void {
-  playToken++
-  const element = video.value
-  if (!element) return
-  element.pause()
-  element.removeAttribute('src')
-  element.load()
-  video.value = undefined
-}
-
-function togglePlayback(): void {
-  const element = video.value
-  if (!element) return
-  if (element.paused) void playCurrent()
-  else {
-    playToken++
-    element.pause()
-  }
-}
-
-function toggleMute(): void {
-  muted.value = !muted.value
-  if (video.value) video.value.muted = muted.value
-}
-
-function onLoadedMetadata(event: Event): void {
-  const element = event.currentTarget
-  if (!(element instanceof HTMLVideoElement) || element !== video.value) return
-  if (Number.isFinite(element.duration)) duration.value = element.duration
-  if (element.videoWidth > 0 && element.videoHeight > 0) videoRatio.value = element.videoWidth / element.videoHeight
-}
-
-function onTimeUpdate(event: Event): void {
-  const element = event.currentTarget
-  if (!(element instanceof HTMLVideoElement) || element !== video.value) return
-  clearBuffering()
-  if (Number.isFinite(element.duration) && element.duration > 0) duration.value = element.duration
-  currentTime.value = element.currentTime
-}
-
-function onVideoPlay(event: Event): void {
-  if (event.currentTarget !== video.value) return
-  isPlaying.value = true
-  clearBuffering()
-}
-
-function onVideoPause(event: Event): void {
-  if (event.currentTarget !== video.value) return
-  isPlaying.value = false
-  clearBuffering()
-}
-
-function onVideoEnded(event: Event): void {
-  if (event.currentTarget !== video.value) return
-  void playCurrent()
-}
-
-function onVideoError(event: Event): void {
-  if (event.currentTarget !== video.value) return
-  clearBuffering()
-  isPlaying.value = false
-  mediaError.value = '视频无法播放，请重试'
-}
-
-function onVideoLoadStart(event: Event): void {
-  if (event.currentTarget !== video.value) return
-  isBuffering.value = true
-}
-
-function onVideoWaiting(event: Event): void {
-  const element = event.currentTarget
-  if (!(element instanceof HTMLVideoElement) || element !== video.value) return
-  clearTimeout(bufferingTimer)
-  bufferingTimer = setTimeout(() => {
-    if (element === video.value && !element.paused) isBuffering.value = true
-  }, 160)
-}
-
-function onVideoCanPlay(): void {
-  clearBuffering()
 }
 
 function onImageError(): void {
   mediaError.value = '图片无法加载，请重试'
-}
-
-function retryMedia(): void {
-  mediaError.value = ''
-  if (!currentVideo.value) {
-    imageVersion.value++
-    return
-  }
-  video.value?.load()
-  void playCurrent()
 }
 
 /** 单指单击延迟 280ms，双击取消单击并点赞；位置用于心形反馈。 */
@@ -302,9 +180,7 @@ function doubleTap(point: { x: number; y: number }): void {
   if (!bounds) return
   const x = Math.min(bounds.width - 24, Math.max(24, point.x - bounds.left))
   const y = Math.min(bounds.height - 80, Math.max(80, point.y - bounds.top))
-  burst.value = { key: Date.now(), x, y }
-  clearTimeout(burstTimer)
-  burstTimer = setTimeout(() => (burst.value = null), 620)
+  showBurst(x, y)
   if (currentReaction.value !== 'like') void toggleReaction('like')
 }
 
@@ -406,94 +282,6 @@ async function loadComicTitle(id: string): Promise<void> {
   } catch {
     comicTitle.value = ''
   }
-}
-
-async function loadReaction(): Promise<void> {
-  const item = current.value
-  if (!item) {
-    reactionReady.value = false
-    return
-  }
-  if (reactions.value[item.id] !== undefined) {
-    reactionReady.value = true
-    return
-  }
-  const sequence = ++reactionSequence
-  reactionReady.value = false
-  try {
-    const saved = await reactionApi.get('media', item.id)
-    if (sequence === reactionSequence) reactions.value = { ...reactions.value, [item.id]: saved.value }
-  } catch {
-    // 标记状态只影响侧栏，不阻断播放。
-  } finally {
-    if (sequence === reactionSequence) reactionReady.value = true
-  }
-}
-
-async function toggleReaction(target: 'like' | 'dislike'): Promise<void> {
-  const item = current.value
-  if (!item || reactionPending.value || !reactionReady.value) return
-  const previous = reactions.value[item.id] ?? 'none'
-  const value = nextMark(previous, target)
-  reactions.value = { ...reactions.value, [item.id]: value }
-  reactionPending.value = true
-  try {
-    const saved = await reactionApi.set('media', item.id, value)
-    reactions.value = { ...reactions.value, [item.id]: saved.value }
-  } catch (reason: unknown) {
-    reactions.value = { ...reactions.value, [item.id]: previous }
-    showNotice(getApiErrorMessage(reason, '保存媒体标记失败'))
-  } finally {
-    reactionPending.value = false
-  }
-}
-
-function onSeekStart(): void {
-  resumeAfterSeek = isPlaying.value
-  if (resumeAfterSeek) pauseCurrent()
-  isSeeking.value = true
-  clearBuffering()
-}
-
-function onSeekInput(event: Event): void {
-  const value = Number((event.target as HTMLInputElement).value)
-  currentTime.value = value
-  if (video.value) video.value.currentTime = value
-}
-
-function onSeekEnd(): void {
-  isSeeking.value = false
-  if (resumeAfterSeek) void playCurrent()
-  resumeAfterSeek = false
-}
-
-function seekBy(delta: number): void {
-  const element = video.value
-  if (!element || duration.value <= 0) return
-  const target = seekTarget(element.currentTime, delta, duration.value)
-  element.currentTime = target
-  currentTime.value = target
-}
-
-function onSeekKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-  event.preventDefault()
-  event.stopPropagation()
-  seekBy((event.key === 'ArrowRight' ? 1 : -1) * (event.shiftKey ? 10 : 5))
-}
-
-function openSpeed(): void {
-  speedOpen.value = true
-}
-
-function closeSpeed(): void {
-  speedOpen.value = false
-}
-
-function selectRate(rate: number): void {
-  playbackRate.value = rate
-  if (video.value) video.value.playbackRate = rate
-  closeSpeed()
 }
 
 function onWheel(event: WheelEvent): void {
@@ -627,9 +415,7 @@ onBeforeUnmount(() => {
   clearTimeout(slideTimer)
   clearTimeout(cueTimer)
   clearTimeout(noticeTimer)
-  clearTimeout(burstTimer)
   clearTimeout(tapTimer)
-  clearTimeout(bufferingTimer)
   disposeSwipe()
   stopCurrent()
   document.removeEventListener('keydown', keydown)
@@ -651,7 +437,10 @@ function leave(): void {
 
 <template>
   <div class="ca-scope feed-page" @wheel.prevent="onWheel">
-    <div v-if="loading" class="feed-state" role="status" aria-busy="true">正在加载…</div>
+    <section v-if="loading" class="feed-state" aria-busy="true" aria-label="短视频加载中">
+      <p role="status">正在加载…</p>
+      <button class="feed-state-button is-quiet" @click="leave">返回漫画阅读</button>
+    </section>
     <section v-else-if="error" class="feed-state" role="alert">
       <p>{{ error }}</p>
       <button class="feed-state-button" @click="open">重试</button>
@@ -756,7 +545,11 @@ function leave(): void {
       </div>
       <div v-if="mediaError" class="feed-error" role="alert">
         <p>{{ mediaError }}</p>
-        <button class="feed-state-button" @click="retryMedia">重试</button>
+        <div class="feed-error-actions">
+          <button class="feed-state-button" @click.stop="retryMedia">重试</button>
+          <button v-if="items.length > 1" class="feed-state-button is-quiet" @click.stop="move(1)">下一条</button>
+          <button class="feed-state-button is-quiet" @click.stop="leave">返回阅读</button>
+        </div>
       </div>
       <button
         v-else-if="currentVideo && !isPlaying && !isBuffering"
@@ -780,10 +573,15 @@ function leave(): void {
           <ReadingIcon name="back" :size="25" />
         </button>
         <span class="feed-top-spacer" />
-        <span class="feed-counter"
+        <span class="feed-counter" aria-live="polite"
           ><b>{{ index + 1 }}</b> / {{ items.length }}</span
         >
-        <button class="feed-top-button" :aria-label="muted ? '开启声音' : '静音'" @click.stop="toggleMute">
+        <button
+          v-if="currentVideo"
+          class="feed-top-button"
+          :aria-label="muted ? '开启声音' : '静音'"
+          @click.stop="toggleMute"
+        >
           <ReadingIcon :name="muted ? 'mute' : 'volume'" :size="21" />
         </button>
       </header>
@@ -793,7 +591,7 @@ function leave(): void {
           :class="{ 'is-on': currentReaction === 'like' }"
           aria-label="喜欢"
           :aria-pressed="currentReaction === 'like'"
-          :disabled="!reactionReady || reactionPending"
+          :disabled="!reactionReady || reactionPending || Boolean(mediaError)"
           @click.stop="toggleReaction('like')"
         >
           <ReadingIcon name="heart" :size="31" />
@@ -803,12 +601,12 @@ function leave(): void {
           :class="{ 'is-on': currentReaction === 'dislike' }"
           aria-label="不喜欢"
           :aria-pressed="currentReaction === 'dislike'"
-          :disabled="!reactionReady || reactionPending"
+          :disabled="!reactionReady || reactionPending || Boolean(mediaError)"
           @click.stop="toggleReaction('dislike')"
         >
           <ReadingIcon name="dislike" :size="31" />
         </button>
-        <button class="feed-rail-button" aria-label="更多" @click.stop="openSpeed">
+        <button v-if="currentVideo" class="feed-rail-button" aria-label="更多" @click.stop="openSpeed">
           <ReadingIcon name="more" :size="31" />
         </button>
       </aside>
@@ -819,6 +617,9 @@ function leave(): void {
       </div>
       <div v-if="currentVideo" class="feed-progress-wrap">
         <span v-if="isSeeking" class="feed-seek-time">{{ formatTime(currentTime) }} / {{ formatTime(duration) }}</span>
+        <div class="feed-progress-rail" aria-hidden="true">
+          <i :style="{ width: `${progressPercent}%` }" />
+        </div>
         <input
           class="feed-progress"
           type="range"
@@ -827,7 +628,6 @@ function leave(): void {
           step="0.1"
           :value="currentTime"
           :disabled="duration <= 0"
-          :style="{ '--feed-progress': `${progressPercent}%` }"
           :aria-valuetext="`${formatTime(currentTime)} / ${formatTime(duration)}`"
           aria-label="播放进度"
           @pointerdown="onSeekStart"
@@ -874,12 +674,16 @@ function leave(): void {
 
 <style scoped>
 .feed-page {
+  /* 与阅读器「银幕」共用令牌，进度条等控件不再各自写色值。 */
+  --reader-bone: #f2f0ec;
+  --reader-panel: #0e0e0d;
+  --reader-muted: #8e8b86;
   position: fixed;
   inset: 0;
   z-index: 60;
   overflow: hidden;
   background: #000;
-  color: #f2f0ec;
+  color: var(--reader-bone);
   touch-action: none;
   overscroll-behavior: none;
   user-select: none;
@@ -1042,7 +846,7 @@ function leave(): void {
   position: absolute;
   z-index: 3;
   right: 82px;
-  bottom: calc(30px + env(safe-area-inset-bottom));
+  bottom: calc(50px + env(safe-area-inset-bottom));
   left: 16px;
   color: #fff;
   text-shadow: 0 1px 10px #000;
@@ -1067,7 +871,7 @@ function leave(): void {
   display: block;
   margin-top: 6px;
   color: #ffffffb3;
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.06em;
 }
 .feed-progress-wrap {
@@ -1076,54 +880,65 @@ function leave(): void {
   right: 0;
   bottom: 0;
   left: 0;
+  height: 44px;
 }
+.feed-progress-rail {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: color-mix(in srgb, var(--reader-bone) 22%, transparent);
+  pointer-events: none;
+}
+.feed-progress-rail i {
+  display: block;
+  height: 100%;
+  background: var(--reader-bone);
+}
+/* 视觉轨道仍贴屏幕底边；44px 命中盒向上覆盖，满足触控高度。 */
 .feed-progress {
   appearance: none;
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
-  height: 24px;
+  height: 44px;
   margin: 0;
   padding: 0;
   background: transparent;
   cursor: pointer;
 }
 .feed-progress::-webkit-slider-runnable-track {
-  height: 2px;
-  background: linear-gradient(to right, #f2f0ec var(--feed-progress), #ffffff38 var(--feed-progress));
+  height: 44px;
+  background: transparent;
 }
 .feed-progress::-webkit-slider-thumb {
   appearance: none;
   width: 10px;
   height: 10px;
-  margin-top: -4px;
-  background: #f2f0ec;
+  margin-top: 17px;
+  background: transparent;
   border: 0;
   border-radius: 0;
-  opacity: 0;
-}
-.feed-progress:active::-webkit-slider-thumb,
-.feed-progress:focus-visible::-webkit-slider-thumb {
-  opacity: 1;
 }
 .feed-progress::-moz-range-track {
-  height: 2px;
-  background: #ffffff38;
+  height: 44px;
+  background: transparent;
 }
 .feed-progress::-moz-range-progress {
-  height: 2px;
-  background: #f2f0ec;
+  background: transparent;
 }
 .feed-progress::-moz-range-thumb {
   width: 10px;
   height: 10px;
-  background: #f2f0ec;
+  background: transparent;
   border: 0;
   border-radius: 0;
-  opacity: 0;
 }
-.feed-progress:active::-moz-range-thumb,
-.feed-progress:focus-visible::-moz-range-thumb {
-  opacity: 1;
+.feed-progress:focus-visible {
+  outline: 2px solid var(--reader-bone);
+  outline-offset: -2px;
 }
 .feed-progress:disabled {
   cursor: default;
@@ -1131,11 +946,11 @@ function leave(): void {
 .feed-seek-time {
   position: absolute;
   right: 16px;
-  bottom: 26px;
+  bottom: 50px;
   padding: 5px 8px;
   color: #fff;
   background: #000000a6;
-  font-size: 10.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
 }
@@ -1164,12 +979,13 @@ function leave(): void {
   left: 50%;
   display: grid;
   place-items: center;
-  width: 74px;
-  height: 74px;
+  width: 72px;
+  height: 72px;
   padding: 0;
-  color: #fff;
-  background: #0000004d;
-  border: 1px solid #ffffff4d;
+  color: #f2f0ec;
+  background: none;
+  border: 0;
+  filter: drop-shadow(0 1px 18px #00000059);
   transform: translate(-50%, -50%);
 }
 .feed-burst {
@@ -1214,7 +1030,7 @@ function leave(): void {
   gap: 14px;
   width: min(320px, 86vw);
   padding: 24px;
-  color: #e6e2db;
+  color: #f2f0ec;
   background: #0b0b0aee;
   border: 1px solid #ffffff24;
   transform: translate(-50%, -50%);
@@ -1225,6 +1041,12 @@ function leave(): void {
   font-size: 12.5px;
   letter-spacing: 0.06em;
   line-height: 1.8;
+}
+.feed-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
 .feed-cue,
 .feed-notice,
@@ -1275,7 +1097,7 @@ function leave(): void {
   gap: 16px;
   min-height: 100dvh;
   padding: 32px;
-  color: #e6e2db;
+  color: #f2f0ec;
   text-align: center;
 }
 .feed-state p {
@@ -1296,7 +1118,7 @@ function leave(): void {
   letter-spacing: 0.12em;
 }
 .feed-state-button.is-quiet {
-  color: #e6e2db;
+  color: #f2f0ec;
   background: none;
   border: 1px solid #ffffff24;
 }

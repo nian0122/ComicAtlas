@@ -43,3 +43,33 @@ async function copy(value: string) {
     <p v-if="copied" role="status">{{ copied }}</p>
   </section>
 </template>
+
+<style scoped>
+.mw-artifacts {
+  margin: 20px 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--atlas-line);
+}
+.mw-artifact-file {
+  display: grid;
+  gap: 8px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--atlas-line);
+  min-width: 0;
+}
+.mw-artifact-file > span {
+  color: var(--atlas-muted);
+  font-size: 12px;
+}
+.mw-artifact-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mw-artifacts code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+</style>

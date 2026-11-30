@@ -1,8 +1,9 @@
-/* 菜单只由使用方决定定位；面板与下拉选择器共享弹出层变量。 */
+/* 菜单只由使用方决定定位；面板与下拉选择器共享弹出层变量。
+   菜单项和下拉选项一样带一条 2px 书脊，悬停/聚焦时点亮。 */
 .atlas-menu {
   display: grid;
   gap: 4px;
-  padding: 6px;
+  padding: var(--atlas-popup-padding);
   border: 1px solid var(--atlas-popup-border);
   border-radius: var(--atlas-popup-radius);
   background: var(--atlas-popup-fill);
@@ -20,20 +21,34 @@
   gap: 8px;
   padding: 9px 12px;
   border: 1px solid transparent;
-  border-radius: var(--atlas-radius-cover);
+  border-radius: var(--atlas-radius-inner);
   background: transparent;
-  box-shadow: none;
-  font-size: 13px;
+  box-shadow: inset 2px 0 0 transparent;
+  font-size: var(--atlas-control-font-size, 13px);
   font-weight: 500;
   line-height: 1.5;
   text-align: left;
   text-decoration: none;
   white-space: normal;
+  transition:
+    background-color var(--atlas-control-transition),
+    box-shadow var(--atlas-control-transition);
 }
 .atlas-menu :is(.atlas-menu-item, .mw-button):hover:not(:disabled) {
   background: var(--atlas-control-fill-hover);
   border-color: transparent;
+  box-shadow: inset 2px 0 0 var(--atlas-control-focus);
+}
+.atlas-menu :is(.atlas-menu-item, .mw-button):disabled {
+  opacity: var(--atlas-control-disabled-opacity);
+  cursor: not-allowed;
+}
+.atlas-menu :is(.atlas-menu-item, .mw-button):focus-visible {
+  outline: 2px solid var(--atlas-control-focus);
+  outline-offset: -2px;
+  box-shadow: inset 2px 0 0 var(--atlas-control-focus);
 }
 .atlas-menu .mw-button-danger:hover:not(:disabled) {
   background: var(--atlas-accent-soft);
+  box-shadow: inset 2px 0 0 var(--atlas-error);
 }

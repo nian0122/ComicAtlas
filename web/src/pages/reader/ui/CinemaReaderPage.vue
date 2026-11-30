@@ -1,134 +1,178 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
-import { useRoute } from 'vue-router'
-import { useReaderStore } from '@/features/reader-navigation'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  ReaderCatalogPanel,
+  ReaderJumpPanel,
+  ReaderSettingsPanel,
+  canUseDouble,
+  createOnlineReaderProvider,
+  leadingPageAt,
+  localReaderProvider,
+  readReaderPreferences,
+  readerCommand,
+  spreadIndexForPage,
+  useReaderStore,
+  writeReaderPreferences,
+  type OnlineReaderRef,
+  type ReaderCatalogChapter,
+  type ReaderDirection,
+  type ReaderFit,
+  type ReaderMode,
+  type ReaderPreferences,
+  type ReaderQuality,
+} from '@/features/reader-navigation'
 import { useReadingNavigation } from '@/features/reading-navigation'
 import { ReadingMarkDialog, type ReadingMarkTarget } from '@/features/reading-marks'
-import { parsePageInput } from '@/features/page-jump'
-import { comicApi, type ComicDetailVO } from '@/entities/comic'
-import { getApiErrorMessage } from '@/shared/api/http'
-import { useHistoryStore } from '@/entities/history'
-import { CinemaViewport, readerPageSource, type ReaderImageQuality } from '@/widgets/cinema-viewport'
+import { onlineSourceApi } from '@/entities/online-source'
+import { useScopedBack } from '@/shared/lib/history-back'
+import { toggleFullscreen } from '@/shared/lib/fullscreen'
+import { canUpgradeImage, CinemaViewport } from '@/widgets/cinema-viewport'
+import { ReaderChrome, ReaderChapterTransition } from '@/widgets/cinema-chrome'
 import { AppButton } from '@/shared/ui/button'
-import { ReadingIcon, ReadingState } from '@/shared/ui/reading'
-import { AppDialog } from '@/shared/ui/dialog'
-import { RecycleScroller } from 'vue-virtual-scroller'
+import { ReadingState } from '@/shared/ui/reading'
+import { useReaderPreload } from '../model/use-reader-preload'
+import { useReaderToolbar } from '../model/use-reader-toolbar'
+import { useReaderSpread } from '../model/use-reader-spread'
+import { useReaderProgress } from '../model/use-reader-progress'
 const route = useRoute(),
+  router = useRouter(),
   store = useReaderStore(),
-  history = useHistoryStore(),
-  navigation = useReadingNavigation()
+  navigation = useReadingNavigation(),
+  backToWorkspace = useScopedBack(['/online', '/manage/online']),
+  backToDetail = useScopedBack(['/comic', '/library', '/history', '/favorites'])
 const viewport = ref<InstanceType<typeof CinemaViewport>>(),
   readerRoot = ref<HTMLElement>(),
-  catalogScroller = ref<{
-    scrollToItem: (
-      index: number,
-      options?: { align?: 'start' | 'center' | 'end' | 'nearest'; smooth?: boolean },
-    ) => void
-  }>(),
-  comic = ref<ComicDetailVO>(),
-  toolbar = ref(false),
-  sheet = ref<'jump' | 'catalog' | 'settings' | 'mark' | ''>(''),
-  input = ref<string | number>(''),
-  invalid = ref(false),
+  workTitle = ref(''),
+  sourceName = ref(''),
+  chromeRevealed = ref(false),
+  catalogChapters = ref<ReaderCatalogChapter[]>([]),
+  catalogUnavailable = ref(false),
+  chapterEnd = ref(false),
+  viewportWidth = ref(typeof window === 'undefined' ? 0 : window.innerWidth),
   ready = ref(false)
-const mode = ref<'scroll' | 'paged'>('scroll'),
-  fit = ref<'width' | 'screen'>('width'),
-  gap = ref(false),
-  quality = ref<ReaderImageQuality>('lq')
-type PreparedImage = { chapterId: string; source: string; url: string }
-const activeImage = ref<PreparedImage>()
-const preparingNext = ref(false)
-let nextImage: PreparedImage | undefined
-let nextImageTimer: ReturnType<typeof setTimeout> | undefined
-let preparation: AbortController | undefined
-let attemptedChapter: string | undefined
-function clearNextImage() {
-  clearTimeout(nextImageTimer)
-  if (nextImage) URL.revokeObjectURL(nextImage.url)
-  nextImage = undefined
-}
-function stopPreparing() {
-  preparation?.abort()
-  preparation = undefined
-  preparingNext.value = false
-  attemptedChapter = undefined
-  clearNextImage()
-}
-async function prepareNext() {
-  const id = store.nextChapterId
-  if (!ready.value || !id || attemptedChapter === id) return
-  attemptedChapter = id
-  const controller = new AbortController()
-  preparation = controller
-  preparingNext.value = true
-  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
-  try {
-    const chapter = await store.prepareChapter(id)
-    const first = chapter.items[0]
-    if (signal.aborted || first?.mediaType !== 'image') return
-    const source = readerPageSource(first, quality.value)
-    if (!source) return
-    const response = await fetch(source, { signal, priority: 'low' })
-    const maxBytes = 16 * 1024 * 1024
-    if (!response.ok || Number(response.headers.get('Content-Length')) > maxBytes) {
-      await response.body?.cancel()
+const {
+  toolbar,
+  sheet,
+  collapse,
+  showToolbar,
+  revealToolbar,
+  pauseHide,
+  resumeHide,
+  hideByScroll,
+  open,
+  dispose: disposeToolbar,
+} = useReaderToolbar(readerRoot)
+watch(toolbar, (visible) => {
+  if (visible) chromeRevealed.value = true
+})
+/** 在线试读走同一阅读视图，用来源、作品与章节键构造数据提供方。 */
+const online = computed(() => route.name === 'reader-online')
+const onlineRef = computed<OnlineReaderRef | null>(() => {
+  if (!online.value) return null
+  const sourceId = typeof route.query.source === 'string' ? route.query.source : ''
+  const workKey = typeof route.query.work === 'string' ? route.query.work : ''
+  const chapterKey = typeof route.query.chapter === 'string' ? route.query.chapter : ''
+  return sourceId && workKey && chapterKey ? { sourceId, workKey, chapterKey } : null
+})
+const fromReader = computed(() => route.query.from === 'reader')
+const provider = computed(() => (onlineRef.value ? createOnlineReaderProvider(onlineRef.value) : localReaderProvider))
+/** 在线阅读需要露出书名、来源与章节；来源名只取一次，失败不阻塞阅读。 */
+let loadedSourceId = ''
+watch(
+  () => onlineRef.value?.sourceId,
+  async (sourceId) => {
+    if (!sourceId) {
+      sourceName.value = ''
+      loadedSourceId = ''
       return
     }
-    const image = await response.blob()
-    if (signal.aborted || image.size > maxBytes) return
-    const url = URL.createObjectURL(image)
-    const preview = new Image()
-    preview.src = url
+    if (sourceId === loadedSourceId) return
+    loadedSourceId = sourceId
     try {
-      await preview.decode()
+      const sources = await onlineSourceApi.list()
+      if (loadedSourceId === sourceId) sourceName.value = sources.find((source) => source.id === sourceId)?.name ?? ''
     } catch {
-      URL.revokeObjectURL(url)
-      return
+      /* 来源名是辅助信息，失败时保持为空。 */
     }
-    if (signal.aborted) {
-      URL.revokeObjectURL(url)
-      return
-    }
-    nextImage = { chapterId: id, source, url }
-    nextImageTimer = setTimeout(clearNextImage, 60_000)
-  } catch {
-    // 后台准备失败时，用户打开章节后走正常加载流程。
-  } finally {
-    if (preparation === controller) {
-      preparation = undefined
-      preparingNext.value = false
-    }
-  }
-}
-watch(quality, () => {
-  stopPreparing()
-  if (activeImage.value) URL.revokeObjectURL(activeImage.value.url)
-  activeImage.value = undefined
-})
-const progress = computed(() => (store.totalPages > 1 ? ((store.currentPage - 1) / (store.totalPages - 1)) * 100 : 0))
-type ReadingAnchor = { comicId: string; chapterId: string; mediaId: string }
-const completedAnchor = ref<ReadingAnchor | null>(null)
-const completionSaved = ref(false)
+  },
+  { immediate: true },
+)
+const saved = readReaderPreferences()
+const mode = ref<ReaderMode>(saved.mode),
+  direction = ref<ReaderDirection>(saved.direction),
+  fit = ref<ReaderFit>(saved.fit),
+  gap = ref(saved.gap),
+  quality = ref<ReaderQuality>(saved.quality)
+const {
+  activeImage,
+  previewImage,
+  preparingNext,
+  prepareNext,
+  stopPreparing,
+  takePrepared,
+  releaseActiveIfDifferent,
+  clearPreview,
+  dispose: disposePreload,
+} = useReaderPreload(store, ready, quality)
+
 const finalChapter = computed(() => ready.value && !store.nextChapterId && store.totalPages > 0)
-const completionLabel = computed(() => {
-  if (completionSaved.value) return '已读完'
-  if (!completedAnchor.value) return '标为读完'
-  return store.progressSaveError ? '读完状态待保存' : '正在保存'
+const chapterOrder = computed(() => {
+  const index = catalogChapters.value.findIndex((item) => item.id === store.chapterId)
+  return index >= 0 ? index + 1 : 0
 })
+const {
+  pageMeasures,
+  spreads,
+  doubleMode,
+  rulerPage,
+  pageLabel,
+  pageLabelFor,
+  steps,
+  rulerPosition,
+  rulerPositionTotal,
+  rulerPageForPosition,
+  anchorPage,
+} = useReaderSpread(store, mode, viewportWidth)
+const {
+  completedAnchor,
+  completionSaved,
+  persist,
+  complete,
+  schedulePersist,
+  cancelScheduled,
+  resetCompletion,
+  pagehide,
+} = useReaderProgress(store, ready, finalChapter, anchorPage)
+const readerStatus = computed<{ text: string; action?: string } | null>(() => {
+  if (store.progressSaveError) return { text: '未保存', action: 'save' }
+  if (store.progressLoadError) return { text: '位置未恢复', action: 'load' }
+  if (mode.value === 'double' && !canUseDouble(viewportWidth.value)) return { text: '双页不可用', action: 'settings' }
+  return null
+})
+const currentMedia = computed(() => store.pages[store.currentPage - 1])
+const canUpgradePage = computed(
+  () => quality.value === 'lq' && !!currentMedia.value && canUpgradeImage(currentMedia.value),
+)
+const backLabel = computed(() => (online.value ? '返回在线作品' : '返回'))
+const nextChapterTitle = computed(
+  () => catalogChapters.value.find((chapter) => chapter.id === store.nextChapterId)?.title ?? '',
+)
 const markTargets = computed<ReadingMarkTarget[]>(() => {
   const targets: ReadingMarkTarget[] = []
+  if (!store.supportsMarks) return targets
   if (store.comicId)
     targets.push({
       kind: 'comic',
       id: store.comicId,
       label: '作品',
-      title: comic.value?.title || '当前作品',
+      title: workTitle.value || '当前作品',
     })
   if (store.chapterId)
     targets.push({
       kind: 'chapter',
       id: store.chapterId,
-      label: '章节',
+      label: '本章',
       title: store.chapterTitle || '当前章节',
     })
   const media = store.pages[store.currentPage - 1]
@@ -136,106 +180,46 @@ const markTargets = computed<ReadingMarkTarget[]>(() => {
     targets.push({
       kind: 'media',
       id: media.id,
-      label: '当前媒体',
+      label: '当前页',
       title: `第 ${store.currentPage} 页 · ${media.mediaType === 'video' ? '视频' : '图片'}`,
     })
   return targets
 })
-try {
-  const saved = JSON.parse(localStorage.getItem('comicatlas.web.reader.v1') || '{}')
-  mode.value = saved.mode === 'paged' ? 'paged' : 'scroll'
-  fit.value = saved.fit === 'screen' ? 'screen' : 'width'
-  gap.value = saved.gap === true
-  quality.value = saved.quality === 'hq' ? 'hq' : 'lq'
-} catch {
-  /* 存储不可用时使用默认偏好。 */
-}
-watch([mode, fit, gap, quality], () => {
-  try {
-    localStorage.setItem(
-      'comicatlas.web.reader.v1',
-      JSON.stringify({ mode: mode.value, fit: fit.value, gap: gap.value, quality: quality.value }),
-    )
-  } catch {
-    /* 不阻断阅读。 */
-  }
+watch([mode, direction, fit, gap, quality], () => {
+  writeReaderPreferences({
+    mode: mode.value,
+    direction: direction.value,
+    fit: fit.value,
+    gap: gap.value,
+    quality: quality.value,
+  })
 })
-let loadSequence = 0,
-  saveTimer: ReturnType<typeof setTimeout> | undefined,
-  hideTimer: ReturnType<typeof setTimeout> | undefined,
-  saveChain = Promise.resolve(),
-  lastWrite: { key: string } | undefined
-function snapshot() {
-  if (completedAnchor.value?.comicId === store.comicId) return completedAnchor.value
-  const media = store.pages[store.currentPage - 1]
-  return media
-    ? {
-        comicId: store.comicId,
-        chapterId: store.chapterId,
-        mediaId: media.id,
-      }
-    : null
-}
-function persist() {
-  clearTimeout(saveTimer)
-  if (!ready.value || store.progressLoadError) return
-  const value = snapshot()
-  if (!value) return
-  const key = JSON.stringify([value.comicId, value.chapterId, value.mediaId])
-  if (lastWrite?.key === key) return
-  const write = { key }
-  lastWrite = write
-  // 同一客户端写入串行化，防止快速翻页的旧响应覆盖最新进度。
-  saveChain = saveChain
-    .catch(() => {})
-    .then(async () => {
-      try {
-        await history.recordProgress(value.comicId, value.chapterId, value.mediaId)
-        if (completedAnchor.value === value) completionSaved.value = true
-        if (store.comicId === value.comicId) store.progressSaveError = null
-      } catch (reason) {
-        if (lastWrite === write) lastWrite = undefined
-        if (store.comicId === value.comicId) store.progressSaveError = getApiErrorMessage(reason, '进度保存失败')
-      }
-    })
-}
-function complete() {
-  const last = store.pages.at(-1)
-  if (!finalChapter.value || !last || store.progressLoadError || completedAnchor.value) return
-  // 服务端用末章末页判断读完，回翻只移动当前视口。
-  completedAnchor.value = { comicId: store.comicId, chapterId: store.chapterId, mediaId: last.id }
-  persist()
-}
+let loadSequence = 0
 async function load() {
   persist()
   ready.value = false
+  chapterEnd.value = false
+  clearPreview()
   const sequence = ++loadSequence
-  clearTimeout(hideTimer)
-  toolbar.value = false
+  pauseHide()
   sheet.value = ''
-  comic.value = undefined
-  const id = String(route.params.chapterId)
-  if (activeImage.value && activeImage.value.chapterId !== id) {
-    URL.revokeObjectURL(activeImage.value.url)
-    activeImage.value = undefined
-  }
-  if (nextImage?.chapterId === id) {
-    activeImage.value = nextImage
-    nextImage = undefined
-  }
+  workTitle.value = ''
+  catalogChapters.value = []
+  const id = onlineRef.value?.chapterKey ?? String(route.params.chapterId ?? '')
+  pageMeasures.clear()
+  releaseActiveIfDifferent(id)
+  takePrepared(id)
   stopPreparing()
-  if (!id || id.length > 128) {
+  if (!id || id.length > 200) {
     store.discardPreparedChapter()
     store.error = '无效章节'
     store.loading = false
     return
   }
+  store.setProvider(provider.value)
   await store.loadChapter(id)
   if (sequence !== loadSequence || store.error) return
-  if (completedAnchor.value && completedAnchor.value.comicId !== store.comicId) {
-    completedAnchor.value = null
-    completionSaved.value = false
-  }
+  resetCompletion()
   if (typeof route.query.media === 'string') {
     if (!store.goToMedia(route.query.media)) {
       store.error = '请求的媒体不在当前章节'
@@ -247,15 +231,21 @@ async function load() {
   await viewport.value?.jump(store.currentPage)
   if (sequence !== loadSequence) return
   ready.value = true
+  catalogUnavailable.value = false
+  // 切章保留工具栏展开状态；加载结束后重新排定 4.5s 自动隐藏。
+  resumeHide()
   try {
-    const data = await comicApi.detail(store.comicId)
-    if (sequence === loadSequence) comic.value = data
+    const catalog = await provider.value.loadCatalog(store.comicId)
+    if (sequence === loadSequence && catalog) {
+      workTitle.value = catalog.title
+      catalogChapters.value = catalog.chapters
+    }
   } catch {
-    /* 作品元数据异常不阻断已加载的章节。 */
+    if (sequence === loadSequence) catalogUnavailable.value = true
   }
 }
 watch(
-  () => route.params.chapterId,
+  () => [route.name, route.params.chapterId, route.query.source, route.query.work, route.query.chapter],
   () => void load(),
   { immediate: true },
 )
@@ -264,49 +254,25 @@ watch([ready, () => store.currentPage, () => store.progressLoadError], ([isReady
   if (finalChapter.value && page === store.totalPages) {
     complete()
   } else if (wasReady && !completedAnchor.value) {
-    clearTimeout(saveTimer)
-    saveTimer = setTimeout(persist, 700)
+    schedulePersist()
   }
 })
 function position(page: number) {
   if (ready.value) store.goToPage(page)
 }
-function hide() {
-  if (!toolbar.value) return
-  const active = document.activeElement
-  if (sheet.value || active?.closest('.cinema-hud')) return
-  collapse()
-}
-function collapse() {
-  toolbar.value = false
-  void nextTick(() => readerRoot.value?.focus({ preventScroll: true }))
-}
-function showToolbar() {
-  if (toolbar.value) {
-    collapse()
+function retryStatus() {
+  if (readerStatus.value?.action === 'settings') {
+    open('settings')
     return
   }
-  toolbar.value = true
-  scheduleHide()
-}
-function scheduleHide() {
-  clearTimeout(hideTimer)
-  hideTimer = setTimeout(hide, 4500)
-}
-function revealToolbar() {
-  if (sheet.value) return
-  toolbar.value = true
-  scheduleHide()
-}
-function hideByScroll() {
-  if (!toolbar.value || sheet.value) return
-  collapse()
+  if (store.progressSaveError) persist()
+  else if (store.progressLoadError) void retryRestore()
 }
 function ignoreGestureTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && !!target.closest('.cinema-hud, dialog, input, select, textarea')
+  return target instanceof Element && !!target.closest('.reader-chrome, dialog, input, select, textarea')
 }
 function onWheel(event: WheelEvent) {
-  if (mode.value !== 'scroll' || sheet.value || event.ctrlKey || Math.abs(event.deltaY) < 8) return
+  if (mode.value !== 'strip' || sheet.value || event.ctrlKey || Math.abs(event.deltaY) < 8) return
   if (ignoreGestureTarget(event.target)) return
   if (event.deltaY > 0) hideByScroll()
   else revealToolbar()
@@ -316,7 +282,7 @@ let touchStartY = 0,
   touchHandled = false
 function onTouchStart(event: TouchEvent) {
   touchHandled = true
-  if (mode.value !== 'scroll' || sheet.value || event.touches.length !== 1) return
+  if (mode.value !== 'strip' || sheet.value || event.touches.length !== 1) return
   if (ignoreGestureTarget(event.target)) return
   const touch = event.touches[0]!
   touchStartY = touch.clientY
@@ -324,7 +290,7 @@ function onTouchStart(event: TouchEvent) {
   touchHandled = false
 }
 function onTouchMove(event: TouchEvent) {
-  if (mode.value !== 'scroll' || sheet.value || touchHandled || event.touches.length !== 1) return
+  if (mode.value !== 'strip' || sheet.value || touchHandled || event.touches.length !== 1) return
   const touch = event.touches[0]!
   const deltaY = touch.clientY - touchStartY,
     deltaX = touch.clientX - touchStartX
@@ -333,83 +299,121 @@ function onTouchMove(event: TouchEvent) {
   if (deltaY < 0) hideByScroll()
   else revealToolbar()
 }
-function open(kind: 'jump' | 'catalog' | 'settings' | 'mark') {
-  sheet.value = kind
-  clearTimeout(hideTimer)
-  if (kind === 'jump') {
-    input.value = String(store.currentPage)
-    invalid.value = false
-  }
-}
-async function scrollCatalogToCurrent() {
-  await nextTick()
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      const index = (comic.value?.chapters ?? []).findIndex((item) => item.id === store.chapterId)
-      if (index > 0) catalogScroller.value?.scrollToItem(index, { align: 'center' })
-    }),
-  )
-}
-watch(
-  () => sheet.value,
-  (value) => {
-    if (value === 'catalog') void scrollCatalogToCurrent()
-  },
-)
-watch(
-  () => comic.value?.chapters.length,
-  () => {
-    if (sheet.value === 'catalog') void scrollCatalogToCurrent()
-  },
-)
 async function jump(page: number) {
-  store.goToPage(page)
-  sheet.value = ''
+  const target = doubleMode.value ? leadingPageAt(spreads.value, spreadIndexForPage(spreads.value, page)) : page
+  store.goToPage(target)
   await nextTick()
-  await viewport.value?.jump(page)
+  await viewport.value?.seek(target, toolbar.value ? 56 : 0)
 }
-function submitPage() {
-  const page = parsePageInput(input.value, store.totalPages)
-  if (page === null) {
-    invalid.value = true
-    return
-  }
-  void jump(page)
+function applyPreferences(value: ReaderPreferences) {
+  mode.value = value.mode
+  direction.value = value.direction
+  fit.value = value.fit
+  gap.value = value.gap
+  quality.value = value.quality
 }
 function chapter(id: string | null) {
   if (!id) return
   persist()
+  const ref = onlineRef.value
+  if (ref) {
+    // 在线试读换章只替换同一个阅读记录，返回时直接回到进入阅读前的在线工作区。
+    void router.replace({
+      name: 'reader-online',
+      query: {
+        source: ref.sourceId,
+        work: ref.workKey,
+        chapter: id,
+        ...(fromReader.value ? { from: 'reader' } : {}),
+      },
+    })
+    return
+  }
   navigation.goToReader(id)
 }
 function openVideo() {
+  if (online.value) return
   const media = store.pages[store.currentPage - 1]
   if (!store.chapterId) return
   navigation.goToVideo(store.chapterId, { ...route.query, ...(media ? { media: media.id } : {}) })
 }
 function leave() {
   persist()
-  navigation.goToDetail(store.comicId)
+  if (online.value) {
+    // 从在线工作区进入时沿浏览器历史回退，保留搜索关键词、来源范围与作品状态。
+    backToWorkspace(() => {
+      const current = onlineRef.value
+      void router.replace({
+        name: fromReader.value ? 'online-catalog' : 'online',
+        query: current ? { source: current.sourceId, work: current.workKey } : {},
+      })
+    })
+    return
+  }
+  // 从详情/书架进入时沿历史回退，避免“返回详情”再压一条记录、系统返回又回到阅读器。
+  backToDetail(() => navigation.goToDetailReplacing(store.comicId))
+}
+/** 加载态没有章节数据，退回到进入阅读器之前的来源；仍不可用时回漫画库。 */
+function leaveLoading() {
+  if (online.value) {
+    leave()
+    return
+  }
+  backToDetail(() => navigation.goToSourceReplacing())
+}
+function upgradeCurrentPage() {
+  viewport.value?.upgradeCurrent()
+  sheet.value = ''
 }
 function keydown(event: KeyboardEvent) {
   if (sheet.value) return
+  if (event.defaultPrevented) return
   const target = event.target as HTMLElement
   if (event.key === 'Escape' && toolbar.value) {
     collapse()
     return
   }
   if (target.closest('input,select,textarea,button,a,video')) return
-  if (event.code === 'Space') {
-    event.preventDefault()
-    showToolbar()
+  const command = readerCommand(event, direction.value)
+  if (!command) return
+  event.preventDefault()
+  switch (command) {
+    case 'toggle-chrome':
+      showToolbar()
+      break
+    case 'previous-page':
+      if (mode.value === 'strip') return
+      viewport.value?.previous()
+      break
+    case 'next-page':
+      if (mode.value === 'strip') return
+      viewport.value?.next()
+      break
+    case 'previous-chapter':
+      chapter(store.prevChapterId)
+      break
+    case 'next-chapter':
+      chapter(store.nextChapterId)
+      break
+    case 'first-page':
+      void jump(1)
+      break
+    case 'last-page':
+      void jump(store.totalPages)
+      break
+    case 'fullscreen':
+      void toggleFullscreen()
+      break
+    case 'catalog':
+      open('catalog')
+      break
+    case 'mark':
+      if (store.supportsMarks) open('mark')
+      break
+    case 'upgrade':
+      if (canUpgradePage.value) upgradeCurrentPage()
+      break
   }
-  if (mode.value === 'paged' && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
-    event.preventDefault()
-    void jump(Math.min(store.totalPages, Math.max(1, store.currentPage + (event.key === 'ArrowRight' ? 1 : -1))))
-  }
-}
-function pagehide() {
-  const value = snapshot()
-  if (ready.value && !store.progressLoadError && value && !completionSaved.value) history.recordProgressKeepalive(value)
 }
 async function retryRestore() {
   await store.restoreProgress()
@@ -417,7 +421,11 @@ async function retryRestore() {
     await viewport.value?.jump(store.currentPage)
   }
 }
+function measureViewport() {
+  viewportWidth.value = window.innerWidth
+}
 onMounted(() => {
+  window.addEventListener('resize', measureViewport)
   window.addEventListener('wheel', onWheel, { passive: true })
   window.addEventListener('touchstart', onTouchStart, { passive: true })
   window.addEventListener('touchmove', onTouchMove, { passive: true })
@@ -426,12 +434,12 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   persist()
-  stopPreparing()
+  disposePreload()
+  disposeToolbar()
   store.discardPreparedChapter()
-  if (activeImage.value) URL.revokeObjectURL(activeImage.value.url)
   loadSequence++
-  clearTimeout(saveTimer)
-  clearTimeout(hideTimer)
+  cancelScheduled()
+  window.removeEventListener('resize', measureViewport)
   window.removeEventListener('wheel', onWheel)
   window.removeEventListener('touchstart', onTouchStart)
   window.removeEventListener('touchmove', onTouchMove)
@@ -440,608 +448,264 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div ref="readerRoot" class="ca-scope cinema-reader" tabindex="-1">
-    <div v-if="store.progressLoadError" class="cinema-save-error" role="alert">
-      {{ store.progressLoadError }}<AppButton variant="text" @click="retryRestore">重试恢复位置</AppButton>
+  <div
+    ref="readerRoot"
+    class="ca-scope cinema-reader"
+    :class="mode === 'strip' ? 'is-strip' : 'is-paged'"
+    tabindex="-1"
+  >
+    <div v-if="store.loading" class="reader-loading" role="status" aria-label="正在加载本章">
+      <div class="reader-loading-page" aria-hidden="true" />
+      <p>载入本章</p>
+      <div class="reader-loading-squares" aria-hidden="true"><i /><i /><i /></div>
+      <button type="button" class="reader-loading-exit" @click="leaveLoading">返回</button>
     </div>
-    <div v-if="store.progressSaveError" class="cinema-save-error" role="alert">
-      {{ store.progressSaveError }}<AppButton variant="text" @click="persist">重试保存</AppButton>
-    </div>
-    <ReadingState v-if="store.loading" loading /><ReadingState
+    <ReadingState
       v-else-if="store.error"
       error
-      :title="store.error"
+      title="载入失败"
+      :message="store.error"
       action="重试"
+      action-variant="primary"
       @action="load"
       ><AppButton variant="text" @click="leave">返回</AppButton></ReadingState
     ><ReadingState v-else-if="!store.pages.length" title="本章暂无可阅读内容"
-      ><AppButton variant="text" @click="leave">返回章节目录</AppButton></ReadingState
+      ><AppButton variant="text" @click="leave">返回</AppButton></ReadingState
     >
     <template v-else>
-      <header v-if="toolbar" class="cinema-hud cinema-hud-top" aria-label="阅读信息">
-        <AppButton variant="text" icon-only aria-label="返回作品详情" @click="leave"
-          ><ReadingIcon name="back"
-        /></AppButton>
-        <div class="cinema-reader-title">
-          <strong :title="comic?.title">{{ comic?.title || '漫画阅读' }}</strong
-          ><span :title="store.chapterTitle">{{ store.chapterTitle }}</span>
-        </div>
-        <AppButton class="cinema-top-tool" variant="text" :disabled="!store.chapterId" @click="openVideo"
-          ><ReadingIcon name="video" :size="18" /><span>短视频</span></AppButton
-        ><AppButton
-          class="cinema-top-tool"
-          variant="text"
-          :aria-expanded="sheet === 'settings'"
-          aria-controls="reader-settings"
-          @click="open('settings')"
-          ><ReadingIcon name="settings" :size="18" /><span>设置</span></AppButton
-        >
-      </header>
       <CinemaViewport
         ref="viewport"
         :pages="store.pages"
         :current="store.currentPage"
         :mode="mode"
+        :direction="direction"
         :fit="fit"
         :gap="gap"
         :quality="quality"
         :enabled="ready"
         :preparing-next="preparingNext"
         :prepared-image="activeImage"
+        :measures="pageMeasures"
+        :first-tap-guard="!chromeRevealed && viewportWidth < 900"
         @position="position"
         @prepare-next="prepareNext"
         @toggle="showToolbar"
+        @chapter-end="chapterEnd = $event"
       />
-      <div v-if="mode === 'paged'" class="cinema-paged-actions">
-        <AppButton :disabled="store.currentPage <= 1" @click="jump(store.currentPage - 1)">上一页</AppButton
-        ><AppButton :disabled="store.currentPage >= store.totalPages" @click="jump(store.currentPage + 1)"
-          >下一页</AppButton
-        >
-      </div>
-      <section v-if="mode === 'scroll' || store.currentPage === store.totalPages" class="cinema-chapter-end">
-        <ReadingIcon :name="!store.nextChapterId && completionSaved ? 'check' : 'library'" :size="30" />
-        <h2>{{ store.nextChapterId ? '本章末尾' : completionSaved ? '全书读完' : '全书末尾' }}</h2>
-        <AppButton v-if="store.nextChapterId" variant="primary" @click="chapter(store.nextChapterId)"
-          >下一章<ReadingIcon name="next" :size="18" /></AppButton
-        ><AppButton variant="text" @click="leave">返回章节目录</AppButton>
-      </section></template
-    >
-    <footer
-      v-if="toolbar && !store.loading && !store.error"
-      class="cinema-hud cinema-hud-bottom"
-      aria-label="阅读工具栏"
-    >
-      <div class="cinema-bar">
-        <AppButton class="cinema-page-number" variant="text" aria-label="点击页码跳转" @click="open('jump')"
-          ><b>{{ store.currentPage }}</b> / {{ store.totalPages }}</AppButton
-        ><input
-          class="cinema-progress"
-          type="range"
-          min="1"
-          :max="store.totalPages || 1"
-          :value="store.currentPage"
-          :disabled="store.totalPages <= 1"
-          :style="{ '--reader-progress': `${progress}%` }"
-          :aria-valuetext="`${store.currentPage} / ${store.totalPages}`"
-          aria-label="阅读进度"
-          @change="jump(Number(($event.target as HTMLInputElement).value))"
-        />
-        <AppButton
-          v-if="finalChapter"
-          class="cinema-completion"
-          variant="text"
-          :aria-label="completionLabel"
-          :aria-disabled="!!completedAnchor || !!store.progressLoadError"
-          @click="complete"
-        >
-          <ReadingIcon v-if="completionSaved" name="check" :size="16" />
-          <span role="status">{{ completionLabel }}</span>
-        </AppButton>
-        <nav class="cinema-tools" aria-label="阅读工具">
-          <AppButton
-            class="cinema-tool"
-            variant="text"
-            :aria-expanded="sheet === 'mark'"
-            aria-controls="reader-marks"
-            @click="open('mark')"
-            ><ReadingIcon name="heart" :size="19" /><span>标记</span></AppButton
-          ><AppButton
-            class="cinema-tool"
-            variant="text"
-            :disabled="!store.prevChapterId"
-            @click="chapter(store.prevChapterId)"
-            ><ReadingIcon name="previous" :size="19" /><span>上一章</span></AppButton
-          ><AppButton
-            class="cinema-tool"
-            variant="text"
-            :aria-expanded="sheet === 'catalog'"
-            aria-controls="reader-catalog"
-            @click="open('catalog')"
-            ><ReadingIcon name="list" :size="19" /><span>目录</span></AppButton
-          ><AppButton
-            class="cinema-tool"
-            variant="text"
-            :disabled="!store.nextChapterId"
-            @click="chapter(store.nextChapterId)"
-            ><span>下一章</span><ReadingIcon name="following" :size="19"
-          /></AppButton>
-        </nav>
-      </div>
-    </footer>
-    <AppDialog scope="reading" class="cinema-tool-sheet" :open="sheet === 'jump'" title="跳转页码" @close="sheet = ''"
-      ><form novalidate @submit.prevent="submitPage">
-        <label class="ca-field"
-          >页码（1–{{ store.totalPages }}）<input
-            v-model="input"
-            type="number"
-            inputmode="numeric"
-            min="1"
-            :max="store.totalPages"
-            :aria-invalid="invalid || undefined"
-            autofocus
-        /></label>
-        <p v-if="invalid" class="ca-inline-error" role="alert">请输入 1–{{ store.totalPages }} 之间的整数页码</p>
-        <AppButton class="cinema-jump-submit" variant="primary" type="submit">跳转</AppButton>
-      </form></AppDialog
-    >
-    <AppDialog
-      id="reader-settings"
-      scope="reading"
-      class="cinema-tool-sheet"
-      :open="sheet === 'settings'"
-      title="阅读设置"
-      @close="sheet = ''"
-      ><label class="ca-field"
-        >阅读方向<select v-model="mode">
-          <option value="scroll">纵向滚动</option>
-          <option value="paged">横向翻页</option>
-        </select></label
-      ><label class="ca-field"
-        >适配模式<select v-model="fit">
-          <option value="width">适应宽度</option>
-          <option value="screen">适应屏幕</option>
-        </select></label
-      ><label class="ca-field"
-        >图片画质<select v-model="quality" aria-describedby="reader-quality-help">
-          <option value="lq">省流优先</option>
-          <option value="hq">高清优先</option>
-        </select></label
-      >
-      <p id="reader-quality-help" class="cinema-quality-help">
-        {{
-          quality === 'lq'
-            ? '先加载轻量图；双击单页可看高清。没有轻量图时使用高清原件。'
-            : '直接加载高清原件，流量明显增加；没有高清原件时回落到轻量图。'
-        }}
-      </p>
-      <label class="ca-check"><span>页面间留白</span><input v-model="gap" type="checkbox" /></label
-    ></AppDialog>
-    <ReadingMarkDialog id="reader-marks" :open="sheet === 'mark'" :targets="markTargets" @close="sheet = ''" />
-    <AppDialog
-      id="reader-catalog"
-      scope="reading"
-      class="cinema-tool-sheet"
+      <ReaderChapterTransition
+        v-if="mode !== 'strip' && chapterEnd && !toolbar"
+        :chapter-order="chapterOrder"
+        :chapter-total="catalogChapters.length"
+        :next-title="nextChapterTitle"
+        :preview-url="previewImage"
+        :has-next="!!store.nextChapterId"
+        :completed="!store.nextChapterId && completionSaved"
+        @next="chapter(store.nextChapterId)"
+        @back="leave"
+      />
+      <ReaderChapterTransition
+        v-if="mode === 'strip' && chapterEnd"
+        inline
+        :chapter-order="chapterOrder"
+        :chapter-total="catalogChapters.length"
+        :next-title="nextChapterTitle"
+        :preview-url="previewImage"
+        :has-next="!!store.nextChapterId"
+        :completed="!store.nextChapterId && completionSaved"
+        @next="chapter(store.nextChapterId)"
+        @back="leave"
+      />
+    </template>
+    <Transition name="reader-chrome">
+      <ReaderChrome
+        v-if="toolbar && !store.loading && !store.error && store.pages.length"
+        :work-title="workTitle"
+        :chapter-title="store.chapterTitle"
+        :source-name="sourceName"
+        :back-label="backLabel"
+        :page="rulerPage"
+        :page-label="pageLabel"
+        :page-label-for="pageLabelFor"
+        :total="store.totalPages"
+        :position="rulerPosition"
+        :position-total="rulerPositionTotal"
+        :page-for-position="rulerPageForPosition"
+        :chapter-order="chapterOrder"
+        :chapter-total="catalogChapters.length"
+        :can-prev="!!store.prevChapterId"
+        :can-next="!!store.nextChapterId"
+        :marks="store.supportsMarks"
+        :local-video="!online"
+        :direction="direction"
+        :step-next="steps.next"
+        :step-previous="steps.previous"
+        :hide-next-chapter="mode === 'strip' && chapterEnd"
+        :status="readerStatus"
+        @back="leave"
+        @video="openVideo"
+        @settings="open('settings')"
+        @mark="open('mark')"
+        @previous-chapter="chapter(store.prevChapterId)"
+        @next-chapter="chapter(store.nextChapterId)"
+        @catalog="open('catalog')"
+        @seek="jump"
+        @jump="open('jump')"
+        @retry="retryStatus"
+        @pause="pauseHide"
+        @resume="resumeHide"
+      />
+    </Transition>
+    <ReaderCatalogPanel
       :open="sheet === 'catalog'"
-      title="章节目录"
+      :chapters="catalogChapters"
+      :current-id="store.chapterId"
+      :unavailable="catalogUnavailable"
       @close="sheet = ''"
-      ><RecycleScroller
-        ref="catalogScroller"
-        class="cinema-catalog"
-        :items="comic?.chapters ?? []"
-        :data-total="comic?.chapters.length ?? 0"
-        key-field="id"
-        :item-size="64"
-        :buffer="160"
-        ><template #default="{ item }">
-          <AppButton
-            class="cinema-catalog-row"
-            variant="text"
-            :aria-current="item.id === store.chapterId ? 'page' : undefined"
-            @click="chapter(item.id)"
-            ><span class="cinema-catalog-order">第 {{ item.globalOrder }} 话</span><strong>{{ item.title }}</strong
-            ><ReadingIcon v-if="item.id === store.chapterId" name="check" :size="17"
-          /></AppButton> </template
-      ></RecycleScroller>
-      <p v-if="!comic">章节目录暂不可用，请返回作品详情重试。</p></AppDialog
-    >
+      @select="chapter"
+    />
+    <ReaderSettingsPanel
+      :open="sheet === 'settings'"
+      :preferences="{ mode, direction, fit, gap, quality }"
+      :page-number="store.currentPage"
+      :can-upgrade-page="canUpgradePage"
+      :quality-available="!online"
+      @close="sheet = ''"
+      @update="applyPreferences"
+      @upgrade-page="upgradeCurrentPage"
+    />
+    <ReaderJumpPanel
+      :open="sheet === 'jump'"
+      :page="store.currentPage"
+      :total="store.totalPages"
+      @close="sheet = ''"
+      @seek="jump"
+    />
+    <ReadingMarkDialog
+      v-if="store.supportsMarks"
+      id="reader-marks"
+      :open="sheet === 'mark'"
+      :targets="markTargets"
+      @close="sheet = ''"
+    />
   </div>
 </template>
 <style scoped>
 .cinema-reader {
   min-height: 100dvh;
-  background: var(--atlas-bg);
+  background: #0b0b0a;
   padding-bottom: 50px;
+  touch-action: manipulation;
+}
+.cinema-reader.is-paged {
+  height: 100dvh;
+  overflow: hidden;
+  padding-bottom: 0;
+  overscroll-behavior: none;
+}
+.cinema-reader.is-strip {
+  padding-bottom: calc(80px + env(safe-area-inset-bottom));
+}
+/* 手机底栏 44 页尺行 + 58 工具行 + 12 安全边，留出 16px 让章末过渡条完整露出。 */
+@media (max-width: 899px) {
+  .cinema-reader.is-strip {
+    padding-bottom: calc(130px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 899px) and (max-height: 520px) and (orientation: landscape) {
+  .cinema-reader.is-strip {
+    padding-bottom: calc(62px + env(safe-area-inset-bottom));
+  }
 }
 .cinema-reader:focus {
   outline: none;
 }
-.cinema-hud {
-  position: fixed;
-  right: 0;
-  left: 0;
-  z-index: 25;
-  color: #f2f0ec;
-  background: #0b0b0ae6;
-  backdrop-filter: blur(12px);
+.cinema-reader :deep(.ca-empty) {
+  min-height: 100dvh;
 }
-.cinema-hud-top {
-  top: 0;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  height: 52px;
-  padding: 0 20px;
-  padding-top: env(safe-area-inset-top);
-  border-bottom: 1px solid #ffffff14;
-}
-.cinema-reader-title {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  flex: 1;
-  min-width: 0;
-}
-.cinema-reader-title strong {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.cinema-reader :deep(.ca-empty h2) {
   font-family: 'Noto Serif SC', 'Songti SC', serif;
-  font-size: 14px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-}
-.cinema-reader-title > span {
-  min-width: 0;
-  max-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11.5px;
-  letter-spacing: 0.1em;
-  color: #8e8b86;
-}
-.cinema-hud-bottom {
-  bottom: 0;
-  padding: 0 20px;
-  padding-bottom: env(safe-area-inset-bottom);
-  border-top: 1px solid #ffffff14;
-}
-.cinema-top-tool {
-  height: 44px;
-  padding: 0 12px;
-  color: #cfcbc4;
-  background: none;
-  border: 0;
-  border-radius: 0;
-  font-size: 12px;
-  letter-spacing: 0.1em;
-}
-.cinema-top-tool:hover:not(:disabled) {
-  color: #f2f0ec;
-  background: #ffffff0f;
-}
-.cinema-top-tool :deep(.app-button-content) {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.cinema-bar {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 18px;
-  height: 64px;
-}
-
-.cinema-hud-top .app-button {
-  min-width: 32px;
-  min-height: 32px;
-  padding: 0;
-  color: #d8d5cf;
-  background: none;
-  border: 0;
-  border-radius: 0;
-}
-
-.cinema-hud-top .app-button:hover:not(:disabled) {
-  background: #ffffff0f;
-  color: #f2f0ec;
-}
-.cinema-hud-bottom .cinema-page-number {
-  min-height: 36px;
-  padding: 0 4px;
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  color: #8e8b86;
-  background: none;
-  border: 0;
-  border-radius: 0;
-  font-variant-numeric: tabular-nums;
-}
-.cinema-hud-bottom .cinema-page-number b {
-  font-size: 15px;
-  font-weight: 500;
-  color: #f2f0ec;
-}
-.cinema-hud-bottom .cinema-page-number:hover {
-  color: #f2f0ec;
-  background: none;
-}
-.cinema-progress {
-  appearance: none;
-  flex: 1 1 0;
-  display: block;
-  width: auto;
-  height: 40px;
-  margin: 0;
-  padding: 0;
-  background: transparent;
-  cursor: pointer;
-}
-.cinema-progress::-webkit-slider-runnable-track {
-  height: 2px;
-  background: linear-gradient(to right, #f2f0ec var(--reader-progress), #ffffff1f var(--reader-progress));
-}
-.cinema-progress::-webkit-slider-thumb {
-  appearance: none;
-  width: 12px;
-  height: 12px;
-  margin-top: -5px;
-  border: 0;
-  border-radius: 50%;
-  background: #f2f0ec;
-}
-.cinema-progress::-moz-range-track {
-  height: 2px;
-  background: #ffffff1f;
-}
-.cinema-progress::-moz-range-progress {
-  height: 2px;
-  background: #f2f0ec;
-}
-.cinema-progress::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border: 0;
-  border-radius: 50%;
-  background: #f2f0ec;
-}
-.cinema-completion {
-  min-height: 44px;
-  flex: none;
-  padding: 0 var(--atlas-space-2);
-  color: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.cinema-completion[aria-disabled='true'] {
-  cursor: default;
-}
-.cinema-tools {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-}
-.cinema-tools .cinema-tool {
-  height: 40px;
-  padding: 0 12px;
-  font-size: 12px;
-  letter-spacing: 0.1em;
-  color: #cfcbc4;
-  background: none;
-  border: 0;
-  border-radius: 0;
-}
-.cinema-tools .cinema-tool:hover:not(:disabled) {
-  background: #ffffff0f;
-}
-.cinema-tools .cinema-tool:disabled {
-  color: #56534e;
-}
-.cinema-tool :deep(.app-button-content) {
-  gap: 8px;
-}
-.cinema-tool[aria-expanded='true'] {
-  background: #ffffff0f;
-}
-.cinema-tool-sheet {
-  padding: 0;
-  color: #f2f0ec;
-  background: #111110f7;
-  border: 1px solid #ffffff1f;
-  border-radius: 0;
-}
-.cinema-tool-sheet :deep(header) {
-  height: 54px;
-  margin: 0;
-  padding: 0 20px;
-  border-bottom: 1px solid #ffffff12;
-}
-.cinema-tool-sheet :deep(h2) {
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
-  font-size: 15px;
+  font-size: 24px;
   font-weight: 400;
   letter-spacing: 0.12em;
 }
-.cinema-tool-sheet :deep(.ca-field) {
-  margin: 0;
-  padding: 16px 20px;
+.cinema-reader :deep(.ca-empty p) {
+  max-width: 420px;
+  font-size: 12.5px;
 }
-.cinema-tool-sheet :deep(.ca-check) {
+.cinema-reader :deep(.ca-empty .app-button--primary) {
+  min-height: 46px;
+  padding: 0 30px;
+  border-radius: 0;
+}
+.cinema-reader :deep(.ca-empty .app-button--text) {
+  min-height: 44px;
+}
+.reader-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 100dvh;
+  color: #8e8b86;
+  background: #0b0b0a;
+}
+.reader-loading-page {
+  width: min(56vw, 240px);
+  aspect-ratio: 2 / 3;
+  background: #141412;
+  border: 1px solid #ffffff14;
+}
+.reader-loading p {
   margin: 0;
-  padding: 15px 20px;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+.reader-loading-squares {
+  display: flex;
+  gap: 6px;
+}
+.reader-loading-squares i {
+  width: 3px;
+  height: 3px;
+  background: #f2f0ec;
+  opacity: 0.35;
+  animation: reader-load 900ms ease-in-out infinite;
+}
+.reader-loading-squares i:nth-child(2) {
+  animation-delay: 120ms;
+}
+.reader-loading-squares i:nth-child(3) {
+  animation-delay: 240ms;
+}
+.reader-loading-exit {
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0 18px;
+  color: #8e8b86;
   background: none;
   border: 0;
-  border-bottom: 1px solid #ffffff0f;
-  border-radius: 0;
-}
-.cinema-quality-help {
-  margin: -12px 20px 18px;
-  color: var(--atlas-muted);
+  font: inherit;
   font-size: 12px;
-  line-height: 1.65;
-}
-.cinema-tool-sheet :deep(.cinema-jump-submit) {
-  margin: 18px 20px 20px;
-}
-.cinema-catalog {
-  display: block;
-  max-height: 60dvh;
-}
-.cinema-catalog .app-button {
-  justify-content: flex-start;
-  padding: 12px;
-  text-align: left;
-  border-radius: 0;
-}
-.cinema-catalog [aria-current='page'] {
-  color: var(--atlas-text);
-  background: var(--atlas-selected);
-  border-color: var(--atlas-control-border);
-}
-.cinema-catalog-row {
-  width: 100%;
-  height: 56px;
-  margin-bottom: 8px;
-}
-.cinema-catalog-row :deep(.app-button-content) {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
-  width: 100%;
-  justify-content: flex-start;
-}
-.cinema-catalog-order {
-  flex-shrink: 0;
-  margin-right: 6px;
-  font-size: 11px;
   letter-spacing: 0.08em;
-  color: var(--atlas-faint);
+  cursor: pointer;
 }
-.cinema-catalog-row strong {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
+.reader-loading-exit:hover {
+  color: #f2f0ec;
 }
-@media (max-width: 899px) {
-  .cinema-hud-top {
-    padding: 0 16px;
-    padding-top: env(safe-area-inset-top);
+@keyframes reader-load {
+  0%,
+  100% {
+    opacity: 0.25;
   }
-  .cinema-reader-title {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 1px;
-  }
-  .cinema-reader-title > span {
-    max-width: 100%;
-    font-size: 10.5px;
-  }
-  .cinema-hud-top .cinema-top-tool {
-    gap: 6px;
-    padding: 0 8px;
-    font-size: 11px;
-  }
-  .cinema-hud-top .cinema-top-tool :deep(.app-button-content) {
-    gap: 6px;
-  }
-  .cinema-hud-bottom {
-    padding: 0 16px;
-  }
-  .cinema-bar {
-    flex-wrap: wrap;
-    gap: 0 12px;
-    height: auto;
-    padding: 6px 0 0;
-  }
-  .cinema-hud-bottom .cinema-page-number {
-    min-height: 40px;
-  }
-  .cinema-progress {
-    flex: 1 1 0;
-    height: 40px;
-  }
-  .cinema-tools {
-    width: calc(100% + 32px);
-    margin: 0 -16px;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    border-top: 1px solid #ffffff0f;
-  }
-  .cinema-tools .cinema-tool {
-    height: 58px;
-    padding: 0;
-    border-left: 1px solid #ffffff0f;
-    font-size: 11px;
-  }
-  .cinema-tools .cinema-tool:first-child {
-    border-left: 0;
-  }
-  .cinema-tool :deep(.app-button-content) {
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .cinema-tool :deep(svg) {
-    order: -1;
-  }
-  .cinema-tool-sheet {
-    position: fixed;
-    inset: auto 0 0;
-    width: 100%;
-    max-width: 100%;
-    max-height: 80dvh;
-    margin: 0;
-    border-right: 0;
-    border-bottom: 0;
-    border-left: 0;
+  50% {
+    opacity: 1;
   }
 }
-.cinema-chapter-end {
-  max-width: 450px;
-  margin: auto;
-  padding: 65px 24px;
-  text-align: center;
-}
-.cinema-chapter-end > svg {
-  display: block;
-  margin: 0 auto 22px;
-  color: var(--atlas-faint);
-}
-.cinema-chapter-end h2 {
-  font-size: 21px;
-  font-weight: 500;
-  margin: 0 0 26px;
-}
-.cinema-chapter-end .app-button {
-  display: flex;
-  min-width: 240px;
-  margin: 10px auto;
-}
-.cinema-save-error {
-  position: fixed;
-  top: calc(92px + env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 40;
-  background: var(--atlas-raised);
-  padding: 10px 15px;
-  font-size: 12px;
-  width: max-content;
-  max-width: 95%;
-}
-.cinema-paged-actions {
-  display: flex;
-  justify-content: center;
-  gap: 15px;
-  padding: 18px;
+@media (prefers-reduced-motion: reduce) {
+  .reader-loading-squares i {
+    animation: none;
+    opacity: 0.7;
+  }
 }
 </style>

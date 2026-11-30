@@ -1,4 +1,5 @@
 export { default as ManagementIcon } from './ManagementIcon.vue'
+export { default as ManagementTabs } from './ManagementTabs.vue'
 export { default as ManagementActionMenu } from './ManagementActionMenu.vue'
 export { formatBytes, formatDate, formatDateFull, taskStatusLabels, taskTypeLabel } from './format'
 

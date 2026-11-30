@@ -1,5 +1,6 @@
 export { managementCommands, requiresBatchConfirmation, dislikedTrashFilter } from './api/commands'
 export {
+  batchItemStatusLabel,
   batchPreviewExpired,
   confirmBatchPreview,
   createBatchPreview,

@@ -1,6 +1,9 @@
-/* 阅读、管理及原生 dialog 共用；业务样式只负责布局和特殊按钮形态。 */
+/* 阅读、管理及原生 dialog 共用。
+   控件语言：字段是“索引槽”，左侧 2px 书脊在聚焦时点亮；
+   按钮像压印铭牌，靠 1px 内高光与内阴影建立触感，不用发光或渐变。 */
 .app-button,
 .mw-button,
+.app-select-trigger,
 .atlas-search,
 :is(.ca-scope, .mw-scope)
   :where(
@@ -12,7 +15,6 @@
   border: 1px solid var(--atlas-control-border);
   border-radius: var(--atlas-radius-control);
   background: var(--atlas-control-fill);
-  box-shadow: none;
   color: var(--atlas-text);
   font: inherit;
   font-size: var(--atlas-control-font-size, 13px);
@@ -20,32 +22,53 @@
   transition:
     background-color var(--atlas-control-transition),
     border-color var(--atlas-control-transition),
-    box-shadow var(--atlas-control-transition);
+    box-shadow var(--atlas-control-transition),
+    color var(--atlas-control-transition);
 }
+
+/* 字段书脊 + 内嵌材质；阅读纸面会把高光与阴影置空。 */
+.app-select-trigger,
+.atlas-search,
+:is(.ca-scope, .mw-scope)
+  :where(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='hidden']),
+    select,
+    textarea
+  ) {
+  box-shadow:
+    inset var(--atlas-control-spine-width, 2px) 0 0 var(--atlas-control-spine, transparent),
+    inset 0 1px 0 var(--atlas-control-inset, transparent),
+    inset 0 -1px 0 var(--atlas-control-shade, transparent);
+}
+
 :is(.mw-view-switch, .mw-pagination) {
   --atlas-control-size: var(--atlas-control-compact);
 }
+
+/* ── 按钮 ─────────────────────────────────────────────────────── */
+
 .app-button,
 .mw-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 10px 14px;
+  height: var(--atlas-control-size, var(--atlas-control-height));
+  padding: 0 14px;
   font-weight: 500;
+  letter-spacing: 0.01em;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    background-color var(--atlas-control-transition),
-    border-color var(--atlas-control-transition),
-    box-shadow var(--atlas-control-transition),
-    transform var(--atlas-control-transition);
+  box-shadow:
+    inset 0 1px 0 var(--atlas-control-inset),
+    inset 0 -1px 0 var(--atlas-control-shade);
 }
 .app-button.is-small,
 .mw-pagination .mw-button {
   min-height: var(--atlas-control-compact);
-  padding: 7px 12px;
+  height: var(--atlas-control-compact);
+  padding: 0 11px;
   font-size: 12px;
 }
 .app-button-content {
@@ -55,26 +78,30 @@
   gap: 8px;
 }
 :is(.app-button, .mw-button):hover:not(:disabled) {
-  background-color: var(--atlas-control-fill-hover);
+  background-color: var(--atlas-button-fill-hover);
   border-color: var(--atlas-control-border-hover);
 }
 :is(.app-button, .mw-button):active:not(:disabled) {
   transform: translateY(1px);
-  box-shadow: none;
+  box-shadow: inset 0 1px 2px var(--atlas-control-shade);
 }
 .app-button--primary,
 .mw-button-primary {
   background-color: var(--atlas-accent);
   border-color: var(--atlas-accent);
   color: var(--atlas-on-accent);
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 var(--atlas-button-highlight),
+    inset 0 -1px 0 var(--atlas-button-shade);
 }
 :is(.app-button--primary, .mw-button-primary):hover:not(:disabled) {
   background-color: var(--atlas-accent-hover);
   border-color: var(--atlas-accent-hover);
 }
 .app-button--secondary {
-  background-color: var(--atlas-surface);
-  border-color: var(--atlas-line);
+  background-color: var(--atlas-button-fill);
+  border-color: var(--atlas-control-border);
   color: var(--atlas-text);
 }
 .app-button--ghost,
@@ -85,11 +112,15 @@
 .app-button--text {
   border-color: transparent;
 }
+.app-button--ghost {
+  border-color: transparent;
+}
 .mw-button-danger,
 .app-button--danger {
   color: var(--atlas-error);
   background-color: var(--atlas-error-surface);
   border-color: color-mix(in srgb, var(--atlas-error) 35%, var(--atlas-line));
+  box-shadow: inset 0 -1px 0 var(--atlas-button-shade);
 }
 :is(.mw-button-danger, .app-button--danger):hover:not(:disabled) {
   background-color: var(--atlas-accent-soft);
@@ -98,7 +129,7 @@
 .app-button.is-icon {
   width: var(--atlas-control-size, var(--atlas-control-height));
   min-width: var(--atlas-control-size, var(--atlas-control-height));
-  padding: 8px;
+  padding: 0;
 }
 :is(.mw-icon-button, .app-button.is-icon:is(.app-button--text, .app-button--ghost)) {
   font: inherit;
@@ -129,13 +160,14 @@
   width: var(--atlas-control-compact);
   min-width: var(--atlas-control-compact);
   height: var(--atlas-control-compact);
-  padding: 6px;
 }
 :is(.app-button, .mw-button, .mw-icon-button):disabled {
   opacity: var(--atlas-control-disabled-opacity);
   cursor: not-allowed;
   box-shadow: none;
 }
+
+/* ── 字段 ─────────────────────────────────────────────────────── */
 
 /* 保留原生输入语义、键盘和 v-model，排除滑块、选框及隐藏文件选择器。 */
 :is(.ca-scope, .mw-scope)
@@ -146,7 +178,7 @@
   ) {
   min-width: 0;
   max-width: 100%;
-  padding: var(--atlas-control-padding, 10px 12px);
+  padding: var(--atlas-control-padding, 9px 12px);
 }
 :is(.ca-scope, .mw-scope) :where(select) {
   cursor: pointer;
@@ -165,11 +197,19 @@
 :is(.ca-scope, .mw-scope) :where(input, select, textarea):focus {
   outline: none;
   border-color: var(--atlas-control-focus);
-  box-shadow: 0 0 0 2px var(--atlas-control-ring);
+  box-shadow:
+    inset var(--atlas-control-spine-width, 2px) 0 0 var(--atlas-control-focus),
+    0 0 0 2px var(--atlas-control-ring),
+    inset 0 1px 0 var(--atlas-control-inset),
+    inset 0 -1px 0 var(--atlas-control-shade);
 }
 :is(.ca-scope, .mw-scope) :where(input, select, textarea)[aria-invalid='true'] {
   border-color: var(--atlas-error);
   background-color: var(--atlas-error-surface);
+  box-shadow:
+    inset var(--atlas-control-spine-width, 2px) 0 0 var(--atlas-error),
+    inset 0 1px 0 var(--atlas-control-inset),
+    inset 0 -1px 0 var(--atlas-control-shade);
 }
 :is(.ca-scope, .mw-scope) :where(input, select, textarea):disabled {
   opacity: var(--atlas-control-disabled-opacity);
@@ -186,18 +226,334 @@
   padding: 7px 10px;
   border-radius: var(--atlas-radius-cover);
 }
-:is(.ca-scope, .mw-scope) :where(input[type='checkbox'], input[type='radio'], input[type='range']) {
-  accent-color: var(--atlas-accent);
-  cursor: pointer;
+
+/* 数字字段隐藏系统微调箭头，避免在近黑字段里出现两枚白色小三角。 */
+:is(.ca-scope, .mw-scope) :where(input[type='number']) {
+  appearance: textfield;
+  -moz-appearance: textfield;
 }
-:is(.ca-scope, .mw-scope) :where(input[type='checkbox'], input[type='radio']) {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  vertical-align: middle;
+:is(.ca-scope, .mw-scope) :where(input[type='number'])::-webkit-outer-spin-button,
+:is(.ca-scope, .mw-scope) :where(input[type='number'])::-webkit-inner-spin-button {
+  margin: 0;
+  appearance: none;
 }
 
-/* 所有搜索入口复用 AppSearch，输入、图标和清空按钮共享一个外框。 */
+/* ── 复选、单选与范围 ─────────────────────────────────────────── */
+
+:is(.ca-scope, .mw-scope) :where(input[type='checkbox'], input[type='radio']) {
+  position: relative;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1px solid var(--atlas-control-border);
+  background: var(--atlas-control-fill);
+  cursor: pointer;
+  vertical-align: middle;
+  transition:
+    background-color var(--atlas-control-transition),
+    border-color var(--atlas-control-transition),
+    box-shadow var(--atlas-control-transition);
+}
+:is(.ca-scope, .mw-scope) :where(input[type='checkbox']) {
+  border-radius: 3px;
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+}
+:is(.ca-scope, .mw-scope) :where(input[type='checkbox'])::before {
+  width: 10px;
+  height: 5px;
+  border-bottom: 2px solid var(--atlas-on-accent);
+  border-left: 2px solid var(--atlas-on-accent);
+  content: '';
+  transform: rotate(-45deg) translateY(-1px) scale(0);
+  transition: transform var(--atlas-control-transition);
+}
+:is(.ca-scope, .mw-scope) :where(input[type='checkbox']):checked {
+  border-color: var(--atlas-accent);
+  background: var(--atlas-accent);
+}
+:is(.ca-scope, .mw-scope) :where(input[type='checkbox']):checked::before {
+  transform: rotate(-45deg) translateY(-1px) scale(1);
+}
+:is(.ca-scope, .mw-scope) :where(input[type='checkbox']):indeterminate {
+  border-color: var(--atlas-accent);
+  background: var(--atlas-accent);
+}
+:is(.ca-scope, .mw-scope) :where(input[type='checkbox']):indeterminate::before {
+  width: 9px;
+  height: 0;
+  border-right: 0;
+  border-bottom: 2px solid var(--atlas-on-accent);
+  border-left: 0;
+  transform: none;
+}
+:is(.ca-scope, .mw-scope) :where(input[type='radio']) {
+  border-radius: 50%;
+  appearance: none;
+}
+:is(.ca-scope, .mw-scope) :where(input[type='radio']):checked {
+  border-color: var(--atlas-accent);
+  background: radial-gradient(circle, var(--atlas-accent) 0 4.5px, transparent 4.6px);
+}
+:is(.ca-scope, .mw-scope) :where(input[type='checkbox'], input[type='radio']):hover:not(:disabled) {
+  border-color: var(--atlas-control-border-hover);
+}
+:is(.ca-scope, .mw-scope) :where(input[type='checkbox'], input[type='radio']):focus-visible {
+  outline: 2px solid var(--atlas-control-focus);
+  outline-offset: 2px;
+}
+:is(.ca-scope, .mw-scope) :where(input[type='checkbox'], input[type='radio']):disabled {
+  opacity: var(--atlas-control-disabled-opacity);
+  cursor: not-allowed;
+}
+
+:is(.ca-scope, .mw-scope) :where(input[type='range']) {
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+}
+:is(.ca-scope, .mw-scope) :where(input[type='range'])::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--atlas-control-border);
+}
+:is(.ca-scope, .mw-scope) :where(input[type='range'])::-moz-range-track {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--atlas-control-border);
+}
+:is(.ca-scope, .mw-scope) :where(input[type='range'])::-webkit-slider-thumb {
+  width: 12px;
+  height: 22px;
+  margin-top: -10px;
+  border: 1px solid var(--atlas-control-border-hover);
+  border-radius: 2px;
+  background: var(--atlas-raised);
+  box-shadow: inset 0 1px 0 var(--atlas-control-highlight);
+  appearance: none;
+}
+:is(.ca-scope, .mw-scope) :where(input[type='range'])::-moz-range-thumb {
+  width: 12px;
+  height: 22px;
+  border: 1px solid var(--atlas-control-border-hover);
+  border-radius: 2px;
+  background: var(--atlas-raised);
+}
+:is(.ca-scope, .mw-scope) :where(input[type='range']):focus-visible {
+  outline: 2px solid var(--atlas-control-focus);
+  outline-offset: 3px;
+}
+:is(.ca-scope, .mw-scope) :where(input[type='range']):disabled {
+  opacity: var(--atlas-control-disabled-opacity);
+  cursor: not-allowed;
+}
+
+/* ── 文件字段 ─────────────────────────────────────────────────── */
+
+:is(.ca-scope, .mw-scope) :where(input[type='file']) {
+  width: 100%;
+  min-width: 0;
+  padding: 5px;
+  border: 1px solid var(--atlas-control-border);
+  border-radius: var(--atlas-radius-control);
+  background: var(--atlas-control-fill);
+  color: var(--atlas-muted);
+  font: inherit;
+  font-size: 12px;
+}
+:is(.ca-scope, .mw-scope) :where(input[type='file'])::file-selector-button {
+  height: 30px;
+  margin-right: 10px;
+  padding: 0 10px;
+  border: 1px solid var(--atlas-control-border);
+  border-radius: var(--atlas-radius-inner);
+  background: var(--atlas-button-fill);
+  color: var(--atlas-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background-color var(--atlas-control-transition),
+    border-color var(--atlas-control-transition);
+}
+:is(.ca-scope, .mw-scope) :where(input[type='file'])::file-selector-button:hover {
+  background: var(--atlas-button-fill-hover);
+  border-color: var(--atlas-control-border-hover);
+}
+:is(.ca-scope, .mw-scope) :where(input[type='file']):focus-visible {
+  outline: 2px solid var(--atlas-control-focus);
+  outline-offset: 3px;
+}
+
+/* ── 开关 ─────────────────────────────────────────────────────── */
+
+/* 开关是一条带方角滑块的短轨道：与字段共用边界与状态色，不画发光。 */
+.app-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--atlas-muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.app-switch:hover:not(:disabled) {
+  color: var(--atlas-text);
+}
+.app-switch:focus-visible {
+  outline: 2px solid var(--atlas-control-focus);
+  outline-offset: 2px;
+  border-radius: var(--atlas-radius-cover);
+}
+.app-switch:disabled {
+  cursor: not-allowed;
+  opacity: var(--atlas-control-disabled-opacity);
+}
+.app-switch-track {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border: 1px solid var(--atlas-control-border);
+  border-radius: 3px;
+  background: var(--atlas-control-fill);
+  transition:
+    background-color var(--atlas-control-transition),
+    border-color var(--atlas-control-transition);
+}
+.app-switch-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--atlas-faint);
+  transition:
+    transform var(--atlas-control-transition),
+    background-color var(--atlas-control-transition);
+}
+.app-switch:hover:not(:disabled) .app-switch-track {
+  border-color: var(--atlas-control-border-hover);
+}
+.app-switch.is-on {
+  color: var(--atlas-text);
+}
+.app-switch.is-on .app-switch-track {
+  border-color: var(--atlas-accent);
+  background: var(--atlas-accent-soft);
+}
+.app-switch.is-on .app-switch-dot {
+  transform: translateX(16px);
+  background: var(--atlas-accent);
+}
+.app-switch-text {
+  white-space: nowrap;
+}
+/* 银幕抽屉里的开关保持方角骨白，不引入朱砂。 */
+.app-switch--reader .app-switch-track {
+  width: 38px;
+  height: 22px;
+  border-color: color-mix(in srgb, var(--reader-bone) 28%, transparent);
+  background: transparent;
+}
+.app-switch--reader .app-switch-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 0;
+  background: var(--reader-muted);
+}
+.app-switch--reader:hover:not(:disabled) .app-switch-track {
+  border-color: color-mix(in srgb, var(--reader-bone) 45%, transparent);
+}
+.app-switch--reader.is-on .app-switch-track {
+  border-color: var(--reader-bone);
+  background: transparent;
+}
+.app-switch--reader.is-on .app-switch-dot {
+  transform: translateX(16px);
+  background: var(--reader-bone);
+}
+@media (pointer: coarse) {
+  /* 独立开关在触屏上按 44px 命中区兜底，视觉轨道尺寸不变。 */
+  .app-switch {
+    min-height: 44px;
+  }
+}
+
+/* ── 分段 ─────────────────────────────────────────────────────── */
+
+/* 分段控件是一条刻度尺：选中项不填满色块，只在底边压一条 2px 平直刻度。 */
+.app-segmented {
+  display: flex;
+  border: 1px solid var(--atlas-control-border);
+  border-radius: var(--atlas-radius-control);
+  background: var(--atlas-control-fill);
+}
+.app-segmented button {
+  position: relative;
+  flex: 1;
+  height: 38px;
+  padding: 0 8px;
+  color: var(--atlas-muted);
+  background: none;
+  border: 0;
+  border-right: 1px solid var(--atlas-control-border);
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition:
+    background-color var(--atlas-control-transition),
+    color var(--atlas-control-transition);
+}
+.app-segmented button:last-child {
+  border-right: 0;
+}
+.app-segmented button:hover:not(:disabled) {
+  color: var(--atlas-text);
+  background: var(--atlas-control-fill-hover);
+}
+.app-segmented button.is-on:not(:disabled) {
+  color: var(--atlas-text);
+  background: var(--atlas-control-fill);
+}
+.app-segmented button.is-on:not(:disabled)::after {
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 2px;
+  background: var(--atlas-control-focus);
+  content: '';
+}
+.app-segmented button:disabled {
+  color: var(--atlas-control-placeholder);
+  cursor: default;
+  opacity: var(--atlas-control-disabled-opacity);
+}
+.app-segmented button:focus-visible {
+  outline: 2px solid var(--atlas-control-focus);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .app-segmented button {
+    height: 44px;
+  }
+}
+
+/* ── 搜索 ─────────────────────────────────────────────────────── */
+
+/* 所有搜索入口复用 AppSearch；管理端与银幕共享索引槽外框，纸白阅读端在 reading.css 中改为检索行。 */
 .atlas-search {
   width: 100%;
   min-width: 0;
@@ -205,14 +561,18 @@
   align-items: center;
   gap: 10px;
   height: var(--atlas-control-size, var(--atlas-control-height));
-  padding: 0 12px;
+  padding: 0 8px 0 12px;
 }
 .atlas-search:hover:not(.is-disabled) {
   border-color: var(--atlas-control-border-hover);
 }
 .atlas-search:focus-within {
   border-color: var(--atlas-control-focus);
-  box-shadow: 0 0 0 2px var(--atlas-control-ring);
+  box-shadow:
+    inset var(--atlas-control-spine-width, 2px) 0 0 var(--atlas-control-focus),
+    0 0 0 2px var(--atlas-control-ring),
+    inset 0 1px 0 var(--atlas-control-inset),
+    inset 0 -1px 0 var(--atlas-control-shade);
 }
 .atlas-search > svg {
   flex: 0 0 auto;
@@ -227,19 +587,32 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 26px;
+  align-self: stretch;
+  border-left: 1px solid transparent;
+  transition: border-color var(--atlas-control-transition);
+}
+.atlas-search.has-value .atlas-search-tail {
+  border-left-color: var(--atlas-control-cell-line);
 }
 .atlas-search-clear {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
-  border-radius: var(--atlas-radius-cover);
+  border-radius: var(--atlas-radius-inner);
   background: transparent;
   color: var(--atlas-muted);
   cursor: pointer;
+}
+/* 视觉仍是 24px，命中区补到 44px，手机上不要求精确点小叉。 */
+.atlas-search-clear::before {
+  position: absolute;
+  inset: -10px;
+  content: '';
 }
 .atlas-search-clear:hover {
   background: var(--atlas-control-fill-hover);
@@ -258,13 +631,16 @@
   min-height: 0;
   padding: 0;
   border: 0;
+  border-radius: 0;
   background: transparent;
   box-shadow: none;
   outline: none;
 }
+
 :is(.ca-scope, .mw-scope) :focus-visible:not(input, select, textarea),
 :is(.ca-scope, .mw-scope) :where(input[type='checkbox'], input[type='radio'], input[type='range']):focus-visible,
-.app-button:focus-visible {
+.app-button:focus-visible,
+.app-select-trigger:focus-visible {
   outline: 2px solid var(--atlas-control-focus);
   outline-offset: 3px;
 }
@@ -286,6 +662,9 @@
   .app-button,
   .mw-button,
   .mw-icon-button,
+  .app-select-trigger,
+  .app-switch-track,
+  .app-switch-dot,
   :is(.ca-scope, .mw-scope) :where(input, select, textarea),
   .atlas-search,
   .atlas-search > svg {
@@ -306,9 +685,10 @@
       select,
       textarea
     ),
+  :is(.ca-scope, .mw-scope) .app-select-trigger,
   .atlas-search input,
   .atlas-search input:focus {
-    font-size: var(--atlas-control-font-size, 16px);
+    font-size: 16px;
     line-height: 20px;
   }
 }

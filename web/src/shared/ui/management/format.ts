@@ -52,7 +52,9 @@ export function taskTypeLabel(type: string) {
     disk_recovery: '磁盘恢复',
     recovery_repair: '恢复修复',
     ai_analysis: '分析媒体',
+    online_download: '在线下载入库',
     import_batch: '批量导入',
+    mihon_install: '安装扩展',
   }
   return names[type] ?? type
 }
@@ -66,6 +68,7 @@ export function taskStageLabel(stage: string) {
     importing: '导入中',
     verifying: '核对中',
     publishing: '发布中',
+    downloading: '下载中',
     writing: '写入中',
     coordinating: '分派与汇总',
     completed: '处理结束',

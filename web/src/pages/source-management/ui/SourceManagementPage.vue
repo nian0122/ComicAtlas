@@ -1,0 +1,322 @@
+<script setup lang="ts">
+import { computed, nextTick, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import type { OnlineRule } from '@/entities/online-source'
+import { ManagementShell } from '@/widgets/management-shell'
+import { ManagementIcon, ManagementTabs } from '@/shared/ui/management'
+import ExtensionInspector from './ExtensionInspector.vue'
+import SourceCatalog from './SourceCatalog.vue'
+import SourceGroupDialog from './SourceGroupDialog.vue'
+import SourceImportDialog from './SourceImportDialog.vue'
+import SourceList from './SourceList.vue'
+import SourceRuleDialog from './SourceRuleDialog.vue'
+import { useMihonExtensions } from '../model/use-mihon-extensions'
+import { useSourceManagement } from '../model/use-source-management'
+
+const router = useRouter()
+
+const {
+  sources,
+  loading: sourcesLoading,
+  loadError: sourcesError,
+  notice: sourceNotice,
+  actionError: sourceActionError,
+  pending: sourcePending,
+  selected: sourceSelected,
+  groupOpen,
+  groupDraft,
+  groupTargets,
+  groupOptions,
+  importOpen,
+  batchDraft,
+  importing,
+  importErrors,
+  exporting,
+  load: loadSources,
+  openImport,
+  closeImport,
+  changeBatchFiles,
+  importRules,
+  exportRules,
+  setEnabled,
+  setHidden,
+  toggleSelect,
+  selectAll,
+  clearSelection,
+  openGroupDialog,
+  closeGroupDialog,
+  submitGroup,
+  moveToUngrouped,
+  ruleOpen,
+  ruleSource,
+  ruleDraft,
+  ruleLoading,
+  ruleSaving,
+  ruleDeleting,
+  ruleError,
+  openRuleEditor,
+  closeRuleEditor,
+  saveRuleDraft,
+  deleteRuleSource,
+} = useSourceManagement()
+
+const {
+  status,
+  views,
+  pending,
+  errors,
+  removing,
+  confirming,
+  statusLoading,
+  catalogLoading,
+  catalogLoaded,
+  statusError,
+  catalogError,
+  actionError: extensionActionError,
+  notice: extensionNotice,
+  host,
+  repository,
+  needsConfirm,
+  loadStatus,
+  loadCatalog,
+  refresh: refreshExtensions,
+  install,
+  remove,
+  confirmRepository,
+} = useMihonExtensions({ onChange: () => void loadSources(true) })
+
+type Tab = 'sources' | 'extensions'
+const tab = ref<Tab>('sources')
+const selectedPackage = ref('')
+const packageFilter = ref('')
+const catalog = ref<InstanceType<typeof SourceCatalog>>()
+
+const selectedExtension = computed(() => views.value.find((view) => view.packageName === selectedPackage.value) ?? null)
+const selectedPending = computed(() => pending.value[selectedPackage.value] ?? null)
+const selectedError = computed(() => errors.value[selectedPackage.value] ?? '')
+const canInstall = computed(() => host.value?.state === 'ready' && !needsConfirm.value)
+const installHint = computed(() => {
+  if (needsConfirm.value) return '请先确认扩展仓库签名指纹'
+  if (host.value?.state !== 'ready') return '扩展宿主不可用'
+  return ''
+})
+const packageLabel = computed(
+  () => sources.value.find((source) => source.packageName === packageFilter.value)?.extensionName ?? '',
+)
+const installedCount = computed(() => status.value?.installed.length ?? 0)
+const extensionCount = computed(() => (catalogLoaded.value ? views.value.length : installedCount.value))
+const refreshing = computed(() =>
+  tab.value === 'sources' ? sourcesLoading.value : catalogLoading.value || statusLoading.value,
+)
+
+async function ensureCatalog() {
+  if (catalogLoaded.value) return
+  await loadCatalog()
+}
+
+const tabs = computed(() => [
+  { id: 'sources', label: '书源', count: sources.value.length },
+  { id: 'extensions', label: '扩展', count: extensionCount.value },
+])
+
+function selectTab(next: string) {
+  const value = next as Tab
+  tab.value = value
+  if (value === 'extensions') void ensureCatalog()
+  else selectedPackage.value = ''
+}
+
+function refreshCurrent() {
+  if (tab.value === 'sources') void loadSources()
+  else void refreshExtensions()
+}
+
+function navigate(section: string) {
+  if (section === 'sources') return
+  void router.push(section === 'library' ? '/manage' : `/manage/${section}`)
+}
+
+async function openExtension(packageName: string) {
+  selectTab('extensions')
+  selectedPackage.value = packageName
+  await ensureCatalog()
+  await nextTick()
+  void catalog.value?.reveal(packageName)
+}
+
+function inspectExtension(packageName: string) {
+  selectedPackage.value = packageName
+}
+
+function closeInspector() {
+  selectedPackage.value = ''
+}
+
+async function submitImport() {
+  if (await importRules()) tab.value = 'sources'
+}
+
+function installExtension() {
+  if (selectedExtension.value) void install(selectedExtension.value)
+}
+
+function removeExtension() {
+  if (selectedExtension.value) void remove(selectedExtension.value)
+}
+
+function showPackageSources() {
+  if (!selectedExtension.value) return
+  tab.value = 'sources'
+  packageFilter.value = selectedExtension.value.packageName
+  selectedPackage.value = ''
+}
+
+function clearPackageFilter() {
+  packageFilter.value = ''
+}
+
+function openSource(source: OnlineRule) {
+  void router.push({ name: 'online', query: { source: source.id } })
+}
+</script>
+
+<template>
+  <ManagementShell
+    section="sources"
+    title="书源管理"
+    :active-tasks="0"
+    :busy="false"
+    :inspector="tab === 'extensions' && !!selectedExtension"
+    :outline="false"
+    :refreshing="refreshing"
+    @section="navigate"
+    @refresh="refreshCurrent()"
+  >
+    <template #actions>
+      <button class="mw-button" data-testid="source-import" @click="openImport">
+        <ManagementIcon name="upload" :size="15" />导入书源规则
+      </button>
+    </template>
+    <div class="mw-content">
+      <ManagementTabs
+        :tabs="tabs"
+        :model-value="tab"
+        label="书源管理视图"
+        id-prefix="source"
+        test-id-prefix="tab"
+        @update:model-value="selectTab"
+      />
+
+      <div v-if="tab === 'sources'" id="source-panel-sources" role="tabpanel" aria-labelledby="source-tab-sources">
+        <SourceList
+          :sources="sources"
+          :loading="sourcesLoading"
+          :load-error="sourcesError"
+          :notice="sourceNotice"
+          :action-error="sourceActionError"
+          :pending="sourcePending"
+          :exporting="exporting"
+          :package-name="packageFilter"
+          :package-label="packageLabel"
+          :selected="sourceSelected"
+          @refresh="loadSources()"
+          @export="exportRules()"
+          @enable="setEnabled"
+          @hide="setHidden"
+          @toggle-select="toggleSelect"
+          @select-all="selectAll"
+          @clear-select="clearSelection"
+          @request-group="openGroupDialog"
+          @ungroup="moveToUngrouped"
+          @open="openSource"
+          @edit-rule="openRuleEditor"
+          @extension="openExtension"
+          @clear-package="clearPackageFilter()"
+          @import="openImport()"
+          @browse-extensions="selectTab('extensions')"
+        />
+      </div>
+
+      <div v-else id="source-panel-extensions" role="tabpanel" aria-labelledby="source-tab-extensions">
+        <p v-if="extensionActionError" class="mw-error" role="alert" data-testid="extension-action-error">
+          {{ extensionActionError }}
+        </p>
+        <p v-if="extensionNotice" class="mw-muted" role="status" data-testid="extension-notice">
+          {{ extensionNotice }}
+        </p>
+        <SourceCatalog
+          ref="catalog"
+          :views="views"
+          :host="host"
+          :repository="repository"
+          :needs-confirm="needsConfirm"
+          :confirming="confirming"
+          :status-loading="statusLoading"
+          :catalog-loading="catalogLoading"
+          :catalog-loaded="catalogLoaded"
+          :status-error="statusError"
+          :catalog-error="catalogError"
+          :pending="pending"
+          :errors="errors"
+          :selected-package="selectedPackage"
+          @load="loadCatalog()"
+          @install="install"
+          @inspect="inspectExtension"
+          @confirm="confirmRepository()"
+          @retry-status="loadStatus()"
+        />
+      </div>
+
+      <SourceGroupDialog
+        :open="groupOpen"
+        :count="groupTargets.length"
+        :draft="groupDraft"
+        :groups="groupOptions"
+        @update:draft="groupDraft = $event"
+        @close="closeGroupDialog()"
+        @submit="submitGroup()"
+      />
+      <SourceImportDialog
+        :open="importOpen"
+        :draft="batchDraft"
+        :importing="importing"
+        :errors="importErrors"
+        @update:draft="batchDraft = $event"
+        @close="closeImport()"
+        @files="changeBatchFiles"
+        @import="submitImport()"
+      />
+      <SourceRuleDialog
+        :open="ruleOpen"
+        :name="ruleSource?.name ?? ''"
+        :source-id="ruleSource?.id ?? ''"
+        :version="ruleSource?.version ?? ''"
+        :draft="ruleDraft"
+        :loading="ruleLoading"
+        :saving="ruleSaving"
+        :deleting="ruleDeleting"
+        :error="ruleError"
+        @update:draft="ruleDraft = $event"
+        @close="closeRuleEditor()"
+        @save="saveRuleDraft()"
+        @delete="deleteRuleSource()"
+      />
+    </div>
+
+    <template #inspector>
+      <ExtensionInspector
+        v-if="selectedExtension"
+        :extension="selectedExtension"
+        :pending="selectedPending"
+        :can-install="canInstall"
+        :install-hint="installHint"
+        :error="selectedError"
+        :removing="removing === selectedExtension.packageName"
+        @close="closeInspector()"
+        @install="installExtension()"
+        @remove="removeExtension()"
+        @sources="showPackageSources()"
+      />
+    </template>
+  </ManagementShell>
+</template>

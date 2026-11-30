@@ -134,6 +134,14 @@ onBeforeUnmount(() => {
 .mpf-feed {
   position: relative;
 }
+/*
+ * page-mode 走窗口滚动，但库默认仍把 item-wrapper 当内部滚动容器裁切；
+ * 网格封面选中态是外扩 2px 的描边，会被左/右边缘裁掉，看起来像封面框缺了一边。
+ * 与 VirtualGrid 的窗口滚动网格一致：交回页面负责裁切，保留完整描边。
+ */
+.mpf-feed :deep(.vue-recycle-scroller__item-wrapper) {
+  overflow: visible;
+}
 .mpf-page {
   min-width: 0;
 }

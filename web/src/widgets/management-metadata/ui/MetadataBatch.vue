@@ -2,13 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { DynamicScroller, DynamicScrollerItem } from 'vue-virtual-scroller'
 import { AppSearch } from '@/shared/ui/search'
-import { comicCoverUrl } from '@/entities/comic'
+import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
 import type { Task } from '@/entities/task'
-import { ManagementIcon, ManagementImage, formatDate, taskStatusLabels, taskStageLabel } from '@/shared/ui/management'
-import { AppPagination } from '@/shared/ui/pagination'
+import { ManagementIcon, ManagementImage, formatDate, taskStatusLabels } from '@/shared/ui/management'
 import type { MetadataTarget } from '../model/types'
 import { useMetadataBatch } from '../model/use-metadata-batch'
-import MetadataTagPicker from './MetadataTagPicker.vue'
+import MetadataFieldsStage from './MetadataFieldsStage.vue'
+import MetadataReviewStage from './MetadataReviewStage.vue'
 const props = defineProps<{ targets: MetadataTarget[]; previewId: string; writable: boolean }>()
 const emit = defineEmits<{
   state: [value: { busy: boolean; dirty: boolean }]
@@ -16,6 +16,27 @@ const emit = defineEmits<{
   task: [id: string]
 }>()
 const w = reactive(useMetadataBatch(props, (task) => emit('accepted', task)))
+const categoryFilterOptions = computed<AppSelectOption[]>(() => [
+  { value: '', label: '不限分类' },
+  ...w.categories.map((term) => ({ value: term.id, label: term.name })),
+])
+const tagFilterOptions = computed<AppSelectOption[]>(() => [
+  { value: '', label: '不限标签' },
+  ...w.tags.map((term) => ({ value: term.id, label: term.name })),
+])
+const readStatusOptions: AppSelectOption[] = [
+  { value: '', label: '不限阅读状态' },
+  { value: 'unread', label: '未读' },
+  { value: 'read', label: '已有阅读位置' },
+  { value: 'reading', label: '阅读中' },
+  { value: 'completed', label: '已读完' },
+]
+const reactionFilterOptions: AppSelectOption[] = [
+  { value: '', label: '不限标记' },
+  { value: 'any', label: '有标记' },
+  { value: 'like', label: '喜欢' },
+  { value: 'dislike', label: '不喜欢' },
+]
 const steps = [
   { key: 'scope', label: '选择范围' },
   { key: 'fields', label: '修改字段' },
@@ -188,53 +209,11 @@ async function createPreview() {
   await w.create()
   if (w.preview && w.fresh && !w.stale) step.value = 'review'
 }
-const counts = computed(() => {
-  if (!w.preview) return []
-  const value = w.preview
-  return [
-    { label: '本次作品', value: value.selectedCount },
-    { label: value.taskId ? '原可执行' : '可执行', value: value.eligibleCount },
-    { label: '已阻止', value: value.blockedCount },
-    { label: '待执行', value: value.pendingCount },
-    { label: '已修改', value: value.succeededCount },
-    { label: '失败', value: value.failedCount },
-    { label: '已取消', value: value.cancelledCount },
-  ].filter((item, index) => index < 2 || (item.value > 0 && (index !== 3 || !!value.taskId)))
-})
 watch(
   () => [w.busy, w.dirty],
   () => emit('state', { busy: w.busy, dirty: w.dirty }),
   { immediate: true },
 )
-const patchNames: Record<string, string> = {
-  title: '统一标题',
-  author: '作者',
-  description: '简介',
-  categoryId: '分类',
-  clearCategory: '清空分类',
-  addTagIds: '新增标签',
-  removeTagIds: '移除标签',
-}
-const itemLabels: Record<string, string> = {
-  pending: '待执行',
-  eligible: '可执行',
-  blocked: '已阻止',
-  succeeded: '已修改',
-  failed: '修改失败',
-  cancelled: '已取消',
-}
-const errors: Record<string, string> = {
-  METADATA_VERSION_CHANGED: '资料版本已变化，未覆盖',
-  TARGET_NOT_FOUND: '目标不存在或已回收',
-  METADATA_PATCH_REJECTED: '词条引用或资料规则已变化',
-  BATCH_CANCELLED: '未执行项已取消',
-}
-function patchValue(key: string, value: unknown) {
-  if (key === 'categoryId') return w.categories.find((term) => term.id === value)?.name ?? String(value)
-  if (Array.isArray(value)) return value.map((id) => w.tags.find((term) => term.id === id)?.name ?? id).join('、')
-  if (key === 'clearCategory') return '是'
-  return value === '' ? '清空此字段' : String(value)
-}
 </script>
 <template>
   <section ref="root" class="metadata-batch">
@@ -352,39 +331,38 @@ function patchValue(key: string, value: unknown) {
             <label class="mw-field metadata-wide"
               >标题、原题或作者<AppSearch
                 v-model="w.filter.keyword"
-                label="批量资料搜索条件"
+                label="标题、原题或作者，批量资料搜索条件"
                 placeholder="输入标题、原题或作者"
                 :disabled="w.busy || w.loading || w.locked || !writable"
             /></label>
             <label class="mw-field"
-              >范围分类<select v-model="w.filter.categoryId">
-                <option value="">不限分类</option>
-                <option v-for="term in w.categories" :key="term.id" :value="term.id">{{ term.name }}</option>
-              </select></label
-            >
+              >范围分类<AppSelect
+                :model-value="w.filter.categoryId"
+                :options="categoryFilterOptions"
+                label="范围分类"
+                @update:model-value="w.filter.categoryId = String($event ?? '')"
+            /></label>
             <label class="mw-field"
-              >范围标签<select v-model="w.filter.tagId">
-                <option value="">不限标签</option>
-                <option v-for="term in w.tags" :key="term.id" :value="term.id">{{ term.name }}</option>
-              </select></label
-            >
+              >范围标签<AppSelect
+                :model-value="w.filter.tagId"
+                :options="tagFilterOptions"
+                label="范围标签"
+                @update:model-value="w.filter.tagId = String($event ?? '')"
+            /></label>
             <label class="mw-field"
-              >范围阅读状态<select v-model="w.filter.readStatus">
-                <option value="">不限阅读状态</option>
-                <option value="unread">未读</option>
-                <option value="read">已有阅读位置</option>
-                <option value="reading">阅读中</option>
-                <option value="completed">已读完</option>
-              </select></label
-            >
+              >范围阅读状态<AppSelect
+                :model-value="w.filter.readStatus"
+                :options="readStatusOptions"
+                label="范围阅读状态"
+                @update:model-value="w.filter.readStatus = $event as typeof w.filter.readStatus"
+            /></label>
             <label class="mw-field"
-              >范围标记<select v-model="w.filter.reaction">
-                <option value="">不限标记</option>
-                <option value="any">有标记</option>
-                <option value="like">喜欢</option>
-                <option value="dislike">不喜欢</option>
-              </select></label
-            >
+              >范围标记<AppSelect
+                :model-value="w.filter.reaction"
+                :options="reactionFilterOptions"
+                label="范围标记"
+                @update:model-value="w.filter.reaction = $event as typeof w.filter.reaction"
+            /></label>
           </div>
         </div>
         <p v-if="!targets.length" class="metadata-entry-hint">
@@ -403,259 +381,16 @@ function patchValue(key: string, value: unknown) {
           </button>
         </details>
       </fieldset>
-      <fieldset
+      <MetadataFieldsStage
         v-if="!w.history && step === 'fields'"
-        data-step="fields"
-        tabindex="-1"
-        :disabled="w.busy || w.loading || w.locked || !writable"
-      >
-        <legend>选择修改字段</legend>
-        <p class="metadata-stage-note">只修改启用的字段，原题及其他资料保持不变。</p>
-        <div class="metadata-field-list">
-          <div class="metadata-field-row" :class="{ 'is-on': w.field.titleOn }">
-            <div class="metadata-field-head">
-              <label class="metadata-field-toggle"
-                ><input v-model="w.field.titleOn" type="checkbox" aria-label="统一替换标题" /><span>标题</span></label
-              >
-              <small>统一替换所有作品标题</small>
-            </div>
-            <div class="metadata-field-control">
-              <input
-                v-if="w.field.titleOn"
-                v-model="w.field.title"
-                aria-label="统一标题"
-                placeholder="输入新的标题"
-                :aria-invalid="fieldIssues.title ? true : undefined"
-                :aria-describedby="fieldIssues.title ? 'metadata-title-error' : undefined"
-              />
-              <small v-if="fieldIssues.title" id="metadata-title-error" class="metadata-field-hint is-error">{{
-                fieldIssues.title
-              }}</small>
-            </div>
-          </div>
-          <div class="metadata-field-row" :class="{ 'is-on': w.field.authorOn }">
-            <div class="metadata-field-head">
-              <label class="metadata-field-toggle"
-                ><input v-model="w.field.authorOn" type="checkbox" aria-label="统一替换作者" /><span>作者</span></label
-              >
-              <small>统一替换所有作品作者</small>
-            </div>
-            <div class="metadata-field-control">
-              <input
-                v-if="w.field.authorOn"
-                v-model="w.field.author"
-                aria-label="统一作者"
-                placeholder="输入新的作者"
-              />
-              <small v-if="w.field.authorOn" class="metadata-field-hint">启用后留空表示清空作者。</small>
-            </div>
-          </div>
-          <div class="metadata-field-row" :class="{ 'is-on': w.field.descriptionOn }">
-            <div class="metadata-field-head">
-              <label class="metadata-field-toggle"
-                ><input v-model="w.field.descriptionOn" type="checkbox" aria-label="统一替换简介" /><span
-                  >简介</span
-                ></label
-              >
-              <small>统一替换所有作品简介</small>
-            </div>
-            <div class="metadata-field-control">
-              <textarea
-                v-if="w.field.descriptionOn"
-                v-model="w.field.description"
-                aria-label="统一简介"
-                rows="3"
-                placeholder="输入新的简介"
-              />
-              <small v-if="w.field.descriptionOn" class="metadata-field-hint">启用后留空表示清空简介。</small>
-            </div>
-          </div>
-          <div class="metadata-field-row">
-            <div class="metadata-field-head">
-              <span class="metadata-field-toggle">分类</span>
-              <small>不修改则保留原分类</small>
-            </div>
-            <div class="metadata-field-control">
-              <div class="metadata-choice" role="radiogroup" aria-label="分类操作">
-                <label :class="{ 'is-on': w.field.categoryMode === 'keep' }"
-                  ><input v-model="w.field.categoryMode" type="radio" value="keep" /><span>不修改</span></label
-                >
-                <label :class="{ 'is-on': w.field.categoryMode === 'set' }"
-                  ><input v-model="w.field.categoryMode" type="radio" value="set" /><span>设置</span></label
-                >
-                <label :class="{ 'is-on': w.field.categoryMode === 'clear' }"
-                  ><input v-model="w.field.categoryMode" type="radio" value="clear" /><span>清空</span></label
-                >
-              </div>
-              <select
-                v-if="w.field.categoryMode === 'set'"
-                v-model="w.field.category"
-                aria-label="设置为分类"
-                :aria-invalid="fieldIssues.category ? true : undefined"
-                :aria-describedby="fieldIssues.category ? 'metadata-category-error' : undefined"
-              >
-                <option value="">请选择分类</option>
-                <option v-for="term in w.categories" :key="term.id" :value="term.id">{{ term.name }}</option>
-              </select>
-              <small v-if="fieldIssues.category" id="metadata-category-error" class="metadata-field-hint is-error">{{
-                fieldIssues.category
-              }}</small>
-              <small v-if="w.field.categoryMode === 'clear'" class="metadata-field-hint"
-                >本次会清空范围内作品的分类。</small
-              >
-            </div>
-          </div>
-          <details class="metadata-tag-fields" :open="tagsOpen" @toggle="onTagsToggle">
-            <summary>
-              标签<span v-if="w.field.addTags.length || w.field.removeTags.length">
-                · 新增 {{ w.field.addTags.length }}、移除 {{ w.field.removeTags.length }}</span
-              >
-            </summary>
-            <div class="metadata-filter metadata-tag-grid">
-              <div class="mw-field">
-                <span>新增标签</span
-                ><MetadataTagPicker
-                  v-model="w.field.addTags"
-                  :tags="w.tags"
-                  label="新增标签"
-                  search-label="搜索新增标签"
-                  clear-label="清空新增标签选择"
-                />
-              </div>
-              <div class="mw-field">
-                <span>移除标签</span
-                ><MetadataTagPicker
-                  v-model="w.field.removeTags"
-                  :tags="w.tags"
-                  label="移除标签"
-                  search-label="搜索移除标签"
-                  clear-label="清空移除标签选择"
-                />
-              </div>
-            </div>
-          </details>
-        </div>
-      </fieldset>
-      <section v-if="w.preview && step === 'review'" class="metadata-review-stage" data-step="review" tabindex="-1">
-        <div class="metadata-heading">
-          <div>
-            <h3>{{ w.preview.taskId ? '逐本修改结果' : '核对修改' }}</h3>
-            <p class="metadata-stage-note">
-              {{
-                w.history
-                  ? '原筛选条件未在查询接口中返回；下面展示服务端已冻结的范围与补丁。'
-                  : '预览后新增的匹配漫画不属于这次冻结范围。'
-              }}
-            </p>
-          </div>
-          <button class="mw-button" :disabled="w.busy || w.loading" @click="w.refresh()">刷新资料批次</button>
-        </div>
-        <p v-if="w.stale" class="mw-error">范围或修改已变化，当前仅显示旧预览。重新预览后才能确认。</p>
-        <p v-if="w.expired && !w.preview.taskId && !w.receipt" class="mw-error">预览已过期，请重新生成。</p>
-        <dl class="metadata-stats">
-          <div v-for="item in counts" :key="item.label">
-            <dt>{{ item.label }}</dt>
-            <dd>{{ item.value }}</dd>
-          </div>
-        </dl>
-        <section class="metadata-patch" aria-label="修改内容">
-          <h4>修改内容</h4>
-          <dl class="mw-properties">
-            <template v-for="(value, key) in w.preview.patch" :key="key"
-              ><dt>{{ patchNames[key] }}</dt>
-              <dd class="metadata-value">{{ patchValue(key, value) }}</dd></template
-            >
-          </dl>
-        </section>
-        <details class="metadata-batch-details">
-          <summary>版本保护与预览详情</summary>
-          <p class="mw-muted">预览编号</p>
-          <code class="metadata-id">{{ w.preview.id }}</code>
-          <p class="mw-muted">
-            有效期至
-            {{
-              formatDate(w.preview.expiresAt)
-            }}。预览冻结本次作品范围；执行时仍核对逐本版本和词条引用。未启用字段和原题保持不变，任务结束不代表每部作品都成功。
-          </p>
-        </details>
-        <div v-if="w.task || w.receipt" class="metadata-task">
-          <p v-if="w.task">
-            任务 {{ taskStatusLabels[w.task.status] }} · 第 {{ w.task.attempt }} 次 ·
-            {{ taskStageLabel(w.task.stage) }}
-          </p>
-          <p v-if="w.task?.failure" class="mw-error">{{ w.task.failure.message }} {{ w.task.failure.action }}</p>
-          <div v-if="w.task?.canCancel || w.task?.canRetry" class="mw-inline-actions">
-            <button
-              v-if="w.task?.canCancel"
-              class="mw-button"
-              :disabled="w.busy || w.loading || !writable"
-              @click="w.action('cancel')"
-            >
-              取消资料批量任务</button
-            ><button
-              v-if="w.task?.canRetry"
-              class="mw-button"
-              :disabled="w.busy || w.loading || !writable"
-              @click="w.action('retry')"
-            >
-              保护重试资料任务
-            </button>
-          </div>
-          <p v-if="w.receipt" class="mw-notice">
-            未能确认上次是否受理。保留原预览和同一幂等键重试，即使原预览已过期也不开始另一批。
-          </p>
-        </div>
-        <div class="metadata-results">
-          <article v-for="item in w.rows" :key="item.position">
-            <ManagementImage :src="item.status === 'blocked' ? null : comicCoverUrl(item.comicId)" :alt="item.title" />
-            <div>
-              <p class="metadata-result-title">
-                <strong>{{ item.title }}</strong
-                ><span class="metadata-status" :class="'is-' + item.status">{{
-                  itemLabels[item.status] ?? item.status
-                }}</span>
-              </p>
-              <small
-                >冻结 v{{ item.version
-                }}<template v-if="item.updatedVersion !== null"> → v{{ item.updatedVersion }}</template></small
-              >
-              <p v-if="item.errorCode" class="mw-error">{{ errors[item.errorCode] ?? item.errorCode }}</p>
-            </div>
-            <button
-              v-if="!w.locked"
-              class="mw-button"
-              :disabled="w.busy || w.loading"
-              :aria-label="'排除' + item.title"
-              @click="w.exclude(item.comicId)"
-            >
-              {{
-                w.excluded.includes(item.comicId) || (w.selectionMode === 'ids' && !w.chosen.includes(item.comicId))
-                  ? '已排除'
-                  : '排除此作品'
-              }}
-            </button>
-          </article>
-        </div>
-        <p v-if="w.fresh && !w.rows.length" class="mw-muted metadata-results-empty">没有匹配的作品。</p>
-        <footer v-if="w.total > 20" class="mw-pagination">
-          <span>共 {{ w.total }} 部</span
-          ><AppPagination
-            :page="w.page"
-            :pages="Math.ceil(w.total / 20)"
-            :disabled="w.loading || w.busy"
-            label="资料结果分页"
-            @change="w.refresh"
-          />
-        </footer>
-        <button
-          v-if="w.preview.taskId"
-          class="mw-button metadata-new"
-          :disabled="w.busy || w.loading"
-          @click="w.newDraft"
-        >
-          开始另一批（已有任务继续）
-        </button>
-      </section>
+        :model="w"
+        :field="w.field"
+        :field-issues="fieldIssues"
+        :tags-open="tagsOpen"
+        :writable="writable"
+        @toggle-tags="onTagsToggle"
+      />
+      <MetadataReviewStage v-if="w.preview && step === 'review'" :model="w" :writable="writable" />
     </div>
     <footer class="metadata-footer">
       <label

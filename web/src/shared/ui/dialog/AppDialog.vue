@@ -16,9 +16,10 @@ const props = withDefaults(
     scope?: 'reading' | 'management'
     busy?: boolean
     placement?: 'center' | 'right'
+    layout?: 'center' | 'sheet'
     size?: 'compact' | 'form' | 'wide' | 'results'
   }>(),
-  { scope: 'management', busy: false, placement: 'center', size: undefined },
+  { scope: 'management', busy: false, placement: 'center', layout: 'center', size: undefined },
 )
 const emit = defineEmits<{ close: [] }>()
 const element = ref<HTMLDialogElement>()
@@ -38,12 +39,14 @@ function close() {
 function nativeClose() {
   if (props.scope === 'reading') emit('close')
 }
+defineExpose({ element })
 </script>
 <template>
   <dialog
     ref="element"
     :class="[
       scope === 'reading' ? ['ca-scope', 'ca-dialog'] : ['mw-scope', 'mw-dialog'],
+      scope === 'reading' && layout === 'sheet' ? 'ca-dialog-sheet' : '',
       scope === 'management' && placement === 'right' ? 'mw-dialog-drawer' : '',
       scope === 'management' && size ? `mw-dialog-${size}` : '',
     ]"
@@ -61,6 +64,7 @@ function nativeClose() {
         <h2>{{ title }}</h2>
       </div>
       <h2 v-else>{{ title }}</h2>
+      <span v-if="$slots.meta" class="ca-dialog-meta"><slot name="meta" /></span>
       <button
         v-if="scope === 'management'"
         class="mw-icon-button"

@@ -113,7 +113,7 @@ onBeforeUnmount(() => observer?.disconnect())
 .paged-status {
   margin: 18px 0 6px;
   color: var(--atlas-faint);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.12em;
   text-align: center;
 }
@@ -124,9 +124,9 @@ onBeforeUnmount(() => observer?.disconnect())
   text-align: center;
 }
 .paged-retry {
-  min-height: 32px;
+  min-height: 44px;
   margin-left: 8px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 1px solid var(--atlas-control-border);
   background: transparent;
   color: var(--atlas-text);

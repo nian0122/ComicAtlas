@@ -10,8 +10,18 @@ import {
 import { saveReactions } from '@/features/manage-reactions'
 import { getApiErrorMessage } from '@/shared/api/http'
 import { ManagementImage } from '@/shared/ui/management'
+import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
 import { AppDialog } from '@/shared/ui/dialog'
-const props = defineProps<{ open: boolean; items: ReactionTarget[]; scope: 'active' | 'management' }>()
+const choiceOptions: AppSelectOption[] = [
+  { value: '', label: '请选择操作', disabled: true },
+  { value: 'like', label: '标记喜欢' },
+  { value: 'dislike', label: '标记不喜欢' },
+  { value: 'none', label: '清除所选标记' },
+]
+const props = withDefaults(
+  defineProps<{ open: boolean; items: ReactionTarget[]; scope: 'active' | 'management'; mode?: 'edit' | 'clear' }>(),
+  { mode: 'edit' },
+)
 const emit = defineEmits<{ close: []; saved: [result: SavedReaction[]] }>()
 const choice = ref<ReactionValue | ''>(''),
   busy = ref(false),
@@ -20,7 +30,7 @@ watch(
   () => props.open,
   (open) => {
     if (open) {
-      choice.value = ''
+      choice.value = props.mode === 'clear' ? 'none' : ''
       error.value = ''
     }
   },
@@ -40,10 +50,19 @@ async function submit() {
 }
 </script>
 <template>
-  <AppDialog :open="open" title="修改所选标记" :busy="busy" @close="emit('close')">
+  <AppDialog
+    :open="open"
+    :title="mode === 'clear' ? '清除所选标记' : '修改所选标记'"
+    :busy="busy"
+    @close="emit('close')"
+  >
     <p>本次 {{ items.length }} 项。漫画、章节和媒体的标记相互独立，不会向下批量继承。</p>
     <p class="mw-muted">
-      修改或清除只影响标记，不删除文件，也不恢复回收内容。任一对象已不存在或正在变更状态时，整批拒绝。
+      {{
+        mode === 'clear'
+          ? '清除只移除喜欢或不喜欢标记，不删除文件，也不恢复回收内容。任一对象已不存在或正在变更状态时，整批拒绝。'
+          : '修改或清除只影响标记，不删除文件，也不恢复回收内容。任一对象已不存在或正在变更状态时，整批拒绝。'
+      }}
     </p>
     <p v-if="error" class="mw-error" role="alert">{{ error }}</p>
     <ul class="rating-confirm-items">
@@ -62,18 +81,18 @@ async function submit() {
       </li>
     </ul>
     <form @submit.prevent="submit">
-      <label class="mw-field"
-        >标记操作<select v-model="choice" :disabled="busy" required>
-          <option value="" disabled>请选择操作</option>
-          <option value="like">标记喜欢</option>
-          <option value="dislike">标记不喜欢</option>
-          <option value="none">清除所选标记</option>
-        </select></label
-      >
+      <label v-if="mode === 'edit'" class="mw-field"
+        >标记操作<AppSelect
+          :model-value="choice"
+          :options="choiceOptions"
+          label="标记操作"
+          :disabled="busy"
+          @update:model-value="choice = $event as ReactionValue | ''"
+      /></label>
       <footer class="mw-dialog-footer">
         <button type="button" class="mw-button" :disabled="busy" @click="emit('close')">取消</button
         ><button class="mw-button mw-button-primary" :disabled="busy || !choice || items.some((x) => !x.canChange)">
-          {{ busy ? '正在保存…' : '确认修改标记' }}
+          {{ busy ? '正在保存…' : mode === 'clear' ? '确认清除标记' : '确认修改标记' }}
         </button>
       </footer>
     </form>

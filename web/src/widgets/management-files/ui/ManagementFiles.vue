@@ -180,3 +180,47 @@ function activate(row: FileRow) {
     </article>
   </div>
 </template>
+
+<style scoped>
+.mw-files-empty {
+  padding-block: 40px;
+}
+.mw-files-empty h3 {
+  color: var(--atlas-text);
+}
+.mw-image-retry {
+  min-height: var(--atlas-control-compact);
+  margin-top: 8px;
+  font-size: 12px;
+  max-width: 100%;
+}
+.mw-no-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  flex-direction: column;
+  font-size: 11px;
+}
+.mw-video-title > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mw-video-title > span:last-child {
+  flex-shrink: 0;
+}
+.mw-node-mosaic {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  grid-template-columns: 2fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 3px;
+}
+.mw-node-mosaic > :first-child {
+  grid-row: 1/3;
+}
+.mw-node-mosaic.mw-single-image {
+  grid-template-columns: 1fr;
+}
+</style>

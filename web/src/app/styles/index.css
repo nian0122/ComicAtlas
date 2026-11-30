@@ -4,7 +4,6 @@
 @import './menus.css';
 @import './scrollbars.css';
 @import './reading.css';
-@import './management.css';
 * {
   box-sizing: border-box;
 }

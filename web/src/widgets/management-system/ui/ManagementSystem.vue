@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reactive } from 'vue'
 import { mediaTools } from '@/entities/system'
-import { ManagementIcon, formatDate } from '@/shared/ui/management'
+import { formatDate } from '@/shared/ui/management'
 import { useSystem } from '../model/use-system'
 const w = reactive(useSystem())
 const descriptions = {
@@ -19,11 +19,6 @@ defineExpose({ refresh: w.refresh })
         <div>
           <h2>媒体工具</h2>
         </div>
-        <button class="mw-button" :disabled="w.toolsLoading" @click="w.refresh">
-          <ManagementIcon name="refresh" :class="{ 'mw-spin': w.toolsLoading }" />{{
-            w.toolsLoading ? '正在查询' : '重新查询工具'
-          }}
-        </button>
       </div>
       <p class="mw-muted">
         {{ w.identity ? w.identity.name + ' · API ' + w.identity.apiVersion : '系统信息尚未读取'

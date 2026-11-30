@@ -9,6 +9,11 @@ export function readScrollPosition(fullPath: string): number {
   return positions.get(fullPath) ?? 0
 }
 
+/** 清掉目标地址的历史位置；打开来源、作品等需要从顶部开始的目标先清掉旧位置。 */
+export function forgetScrollPosition(fullPath: string) {
+  positions.delete(fullPath)
+}
+
 /**
  * 页块高度或封面网格宽度是实测的，一次 scrollTo 可能落在尚未撑开的布局上。
  * 反复落到目标位置，直到高度足够且连续两帧一致；用户滚动或按键立即停止。

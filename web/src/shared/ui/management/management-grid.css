@@ -1,0 +1,106 @@
+/*
+ * 管理端封面网格：漫画库、收藏墙、在线收藏与标记账本共用同一份列宽、封面与说明排布。
+ * 这里只定义结构；卡片上的动作、勾选与状态由各业务切片补充。
+ */
+.mw-file-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--mw-tile-size, 138px), 100%), 1fr));
+  gap: 24px 14px;
+  padding: 16px 0;
+}
+.mw-file-collection article {
+  position: relative;
+  min-width: 0;
+  border-radius: var(--atlas-radius-control);
+}
+.mw-file-collection article.selected .mw-tile-cover {
+  outline: 2px solid var(--atlas-accent);
+  outline-offset: 3px;
+}
+.mw-tile-cover {
+  border: 0;
+  border-radius: var(--atlas-radius-cover);
+  padding: 0;
+  width: 100%;
+  aspect-ratio: 2/3;
+  background: var(--atlas-bg);
+  display: grid;
+  place-items: center;
+  color: var(--atlas-muted);
+  overflow: hidden;
+  position: relative;
+}
+/* 收藏与标记的封面需要一条账本线；漫画库封面保持无边框。 */
+.mw-tile-cover-line {
+  border: 1px solid var(--atlas-line);
+}
+/* 收藏与标记的封面占位用表面色；漫画库占位仍用更深的 base。 */
+.mw-tile-cover-surface {
+  background: var(--atlas-surface);
+}
+.mw-tile-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 180ms ease;
+}
+.mw-file-caption {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+}
+.mw-file-copy {
+  min-width: 0;
+  flex: 1;
+}
+.mw-file-copy > small {
+  display: block;
+  color: var(--atlas-muted);
+  font-size: 11px;
+  margin: 3px 0;
+  overflow-wrap: anywhere;
+}
+.mw-file-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+.mw-file-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  margin-top: 2px;
+}
+.mw-file-list article {
+  display: flex;
+  gap: 15px;
+  align-items: center;
+  padding: 12px 0 12px 30px;
+  border-bottom: 1px solid var(--atlas-line);
+}
+.mw-file-list .mw-tile-cover {
+  width: 65px;
+  height: 82px;
+  aspect-ratio: auto;
+  flex-shrink: 0;
+  order: 1;
+}
+.mw-file-list .mw-file-caption {
+  flex: 1;
+  min-width: 0;
+  order: 2;
+}
+@media (max-width: 760px) {
+  .mw-file-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px 11px;
+  }
+  .mw-file-copy > small {
+    font-size: 11px;
+  }
+}

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
   Heart,
+  HeartOff,
+  Bookmark,
   LibraryBig,
   Folder,
   FolderOpen,
@@ -38,9 +40,22 @@ import {
   GripVertical,
   PanelRightClose,
   PanelRightOpen,
+  Globe,
+  Compass,
+  Eye,
+  EyeOff,
+  Puzzle,
+  FileCode,
+  Download,
+  ChevronsUpDown,
+  Menu,
+  MoreVertical,
+  MoreHorizontal,
 } from '@lucide/vue'
 const icons = {
   heart: Heart,
+  heartOff: HeartOff,
+  bookmark: Bookmark,
   library: LibraryBig,
   folder: Folder,
   openFolder: FolderOpen,
@@ -78,6 +93,17 @@ const icons = {
   grip: GripVertical,
   hidePanel: PanelRightClose,
   showPanel: PanelRightOpen,
+  globe: Globe,
+  compass: Compass,
+  visible: Eye,
+  hidden: EyeOff,
+  puzzle: Puzzle,
+  rule: FileCode,
+  download: Download,
+  picker: ChevronsUpDown,
+  menu: Menu,
+  more: MoreVertical,
+  moreHorizontal: MoreHorizontal,
 }
 withDefaults(defineProps<{ name: keyof typeof icons; size?: number }>(), { size: 17 })
 </script>

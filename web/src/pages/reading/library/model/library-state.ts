@@ -1,7 +1,9 @@
 import { defineStore, storeToRefs } from 'pinia'
 import { ref, computed } from 'vue'
 import { useReadingCatalog, type ComicListQuery } from '@/entities/comic'
-import { historyApi, type HistoryVO } from '@/entities/history'
+import { historyApi, type HistoryEntry } from '@/entities/history'
+/** 最近阅读展示最近一页；条数不再固定四项，超出宽度由展示架横向滚动。 */
+const RECENT_PAGE_SIZE = 24
 /** 查询、阅读筛选、分页与最近阅读属于页面；实体层只保存作品缓存和数据请求。 */
 export const useLibraryPage = defineStore('library-page', () => {
   const catalog = useReadingCatalog(),
@@ -12,7 +14,7 @@ export const useLibraryPage = defineStore('library-page', () => {
      * 恢复的滚动位置会按没有该区块的高度落点，整页随后下移。
      * 缓存放在页面状态里，返回时首帧即可按原高度渲染。
      */
-    recent = ref<HistoryVO[]>([])
+    recent = ref<HistoryEntry[]>([])
   const key = computed(() =>
     JSON.stringify([
       query.value.keyword,
@@ -40,7 +42,7 @@ export const useLibraryPage = defineStore('library-page', () => {
   }
   async function loadRecent() {
     try {
-      recent.value = (await historyApi.page(1, 8)).items
+      recent.value = (await historyApi.page(1, RECENT_PAGE_SIZE, 'local')).items
     } catch {
       // 读取失败时保留上次的最近阅读，避免列表上方高度突然消失。
     }

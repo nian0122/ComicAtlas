@@ -2,7 +2,6 @@ import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { taskApi, type Task } from '@/entities/task'
 import { importScanApi, archiveImportPaths, type ImportCandidate, type ImportBatch } from '@/entities/import-scan'
 import { importCommands } from '@/features/manage-imports'
-import { managementCommands } from '@/features/manage-items'
 import { getApiErrorMessage } from '@/shared/api/http'
 export function useImportScan(props: { open: boolean; taskId: string }, accepted: (task: Task) => void) {
   const mode = ref<'directory' | 'archives'>('directory')
@@ -236,7 +235,7 @@ export function useImportScan(props: { open: boolean; taskId: string }, accepted
     }
   }
   async function requestAction(id: string, action: 'cancel' | 'retry') {
-    const task = await managementCommands.task(id, action)
+    const task = await (action === 'cancel' ? taskApi.cancel(id) : taskApi.retry(id))
     accepted(task)
     return task
   }

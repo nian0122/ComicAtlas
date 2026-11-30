@@ -178,6 +178,4 @@ export const managementCommands = {
       idempotencyKey: key,
     }),
   refreshStorage: (key: string) => request<Task>('/storage/refresh', { method: 'POST', body: {}, idempotencyKey: key }),
-  task: (id: string, action: 'cancel' | 'retry') =>
-    request<Task>(`/tasks/${encodeURIComponent(id)}/${action}`, { method: 'POST', body: {} }),
 }
