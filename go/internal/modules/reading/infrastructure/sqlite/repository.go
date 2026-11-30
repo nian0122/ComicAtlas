@@ -142,6 +142,32 @@ func reactionPageQuery(kind, order string) string {
 
 const historySource = ` FROM reading_progress p CROSS JOIN active_media m ON m.id=p.media_id CROSS JOIN active_chapters ch ON ch.id=m.chapter_id CROSS JOIN active_comics c ON c.id=ch.comic_id AND c.id=p.comic_id`
 
+const historyLocalSelect = `SELECT 'local' AS kind,c.id AS comic_id,c.title AS title,'' AS cover_url,ch.id AS chapter_id,ch.title AS chapter_title,m.page_number AS page_number,m.id AS media_id,p.updated_at AS updated_at,
+ NOT EXISTS(SELECT 1 FROM active_chapters later WHERE later.comic_id=c.id AND later.global_order>ch.global_order) AS last_chapter,
+ NOT EXISTS(SELECT 1 FROM active_media later WHERE later.chapter_id=ch.id AND later.page_number>m.page_number) AS last_page,
+ '' AS source_id,'' AS work_key,'' AS chapter_key` + historySource
+
+const historyOnlineSelect = `SELECT 'online' AS kind,'' AS comic_id,r.title AS title,r.cover AS cover_url,'' AS chapter_id,r.chapter_title AS chapter_title,r.page_number AS page_number,'' AS media_id,r.updated_at AS updated_at,
+ 0 AS last_chapter,0 AS last_page,r.source_id AS source_id,r.work_key AS work_key,r.chapter_key AS chapter_key
+ FROM online_reading_recent r
+ WHERE r.title<>'' AND NOT EXISTS (
+  SELECT 1 FROM online_work_map w JOIN active_comics c ON c.id=w.comic_id
+  WHERE w.source_id=r.source_id AND w.work_key=r.work_key
+ )`
+
+func historyUnion() string {
+	return "(" + historyLocalSelect + " UNION ALL " + historyOnlineSelect + ")"
+}
+
+func historyCountQuery() string {
+	return "SELECT COUNT(*) FROM " + historyUnion() + " h WHERE (?='' OR h.kind=?)"
+}
+
+func historyPageQuery() string {
+	return "SELECT h.kind,h.comic_id,h.title,h.cover_url,h.chapter_id,h.chapter_title,h.page_number,h.media_id,h.updated_at,h.last_chapter,h.last_page,h.source_id,h.work_key,h.chapter_key FROM " +
+		historyUnion() + " h WHERE (?='' OR h.kind=?) ORDER BY h.updated_at DESC,h.kind,h.comic_id,h.source_id,h.work_key LIMIT ? OFFSET ?"
+}
+
 func (service *sqliteRepository) Reactions(ctx context.Context, kind, value string, page, size int, oldest bool) (readingdomain.ReactionPage, error) {
 	result := readingdomain.ReactionPage{Items: []readingdomain.Favorite{}, Page: page, PageSize: size}
 	tx, err := service.database.Reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -183,32 +209,31 @@ func (service *sqliteRepository) Reactions(ctx context.Context, kind, value stri
 	return result, tx.Commit()
 }
 
-func (service *sqliteRepository) History(ctx context.Context, page, size int) (readingdomain.HistoryPage, error) {
+func (service *sqliteRepository) History(ctx context.Context, kind string, page, size int) (readingdomain.HistoryPage, error) {
 	result := readingdomain.HistoryPage{Items: []readingdomain.HistoryEntry{}, Page: page, PageSize: size}
 	tx, err := service.database.Reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return result, err
 	}
 	defer tx.Rollback()
-	from := historySource
-	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*)"+from).Scan(&result.Total); err != nil {
+	if err = tx.QueryRowContext(ctx, historyCountQuery(), kind, kind).Scan(&result.Total); err != nil {
 		return result, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT c.id,c.title,ch.id,ch.title,m.page_number,m.id,p.updated_at,
- NOT EXISTS(SELECT 1 FROM active_chapters later WHERE later.comic_id=c.id AND later.global_order>ch.global_order),
- NOT EXISTS(SELECT 1 FROM active_media later WHERE later.chapter_id=ch.id AND later.page_number>m.page_number)`+from+" ORDER BY p.updated_at DESC,c.id LIMIT ? OFFSET ?", size, (page-1)*size)
+	rows, err := tx.QueryContext(ctx, historyPageQuery(), kind, kind, size, (page-1)*size)
 	if err != nil {
 		return result, err
 	}
 	for rows.Next() {
 		var item readingdomain.HistoryEntry
-		var lastChapter, lastPage bool
-		if err = rows.Scan(&item.ComicID, &item.Title, &item.ChapterID, &item.ChapterTitle, &item.PageNumber, &item.MediaID, &item.UpdatedAt, &lastChapter, &lastPage); err != nil {
+		var lastChapter, lastPage int
+		if err = rows.Scan(&item.Kind, &item.ComicID, &item.Title, &item.CoverURL, &item.ChapterID, &item.ChapterTitle, &item.PageNumber, &item.MediaID, &item.UpdatedAt, &lastChapter, &lastPage, &item.SourceID, &item.WorkKey, &item.ChapterKey); err != nil {
 			rows.Close()
 			return result, err
 		}
-		item.ContentURL = "/api/v1/media/" + item.MediaID + "/content"
-		item.Completed = readingdomain.ReadingCompleted(lastChapter, lastPage)
+		if item.Kind == "local" {
+			item.ContentURL = "/api/v1/media/" + item.MediaID + "/content"
+			item.Completed = readingdomain.ReadingCompleted(lastChapter == 1, lastPage == 1)
+		}
 		result.Items = append(result.Items, item)
 	}
 	err = rows.Err()
@@ -217,4 +242,57 @@ func (service *sqliteRepository) History(ctx context.Context, page, size int) (r
 		return result, err
 	}
 	return result, tx.Commit()
+}
+
+func onlineProgress(ctx context.Context, tx *sql.Tx, sourceID, workKey, chapterKey string) (readingdomain.OnlineProgress, error) {
+	result := readingdomain.OnlineProgress{SourceID: sourceID, WorkKey: workKey, ChapterKey: chapterKey}
+	err := tx.QueryRowContext(ctx, "SELECT page_number,updated_at FROM online_reading_progress WHERE source_id=? AND work_key=? AND chapter_key=?", sourceID, workKey, chapterKey).
+		Scan(&result.PageNumber, &result.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return result, librarydomain.ErrNotFound
+	}
+	return result, err
+}
+
+func (service *sqliteRepository) OnlineProgress(ctx context.Context, sourceID, workKey, chapterKey string) (readingdomain.OnlineProgress, error) {
+	tx, err := service.database.Reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return readingdomain.OnlineProgress{}, err
+	}
+	defer tx.Rollback()
+	progress, err := onlineProgress(ctx, tx, sourceID, workKey, chapterKey)
+	if err != nil {
+		return progress, err
+	}
+	return progress, tx.Commit()
+}
+
+const onlineRecentUpsert = `INSERT INTO online_reading_recent(source_id,work_key,title,cover,chapter_key,chapter_title,page_number,updated_at)
+ VALUES(?,?,?,?,?,?,?,?)
+ ON CONFLICT(source_id,work_key) DO UPDATE SET
+  title=COALESCE(NULLIF(excluded.title,''),online_reading_recent.title),
+  cover=COALESCE(NULLIF(excluded.cover,''),online_reading_recent.cover),
+  chapter_key=excluded.chapter_key,
+  chapter_title=COALESCE(NULLIF(excluded.chapter_title,''),online_reading_recent.chapter_title),
+  page_number=excluded.page_number,
+  updated_at=excluded.updated_at`
+
+func (service *sqliteRepository) SaveOnlineProgress(ctx context.Context, sourceID, workKey, chapterKey string, page int, snapshot readingdomain.OnlineProgressSnapshot) (readingdomain.OnlineProgress, error) {
+	tx, err := service.database.Writer.BeginTx(ctx, nil)
+	if err != nil {
+		return readingdomain.OnlineProgress{}, err
+	}
+	defer tx.Rollback()
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z")
+	if _, err = tx.ExecContext(ctx, "INSERT INTO online_reading_progress(source_id,work_key,chapter_key,page_number,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(source_id,work_key,chapter_key) DO UPDATE SET page_number=excluded.page_number,updated_at=excluded.updated_at", sourceID, workKey, chapterKey, page, now); err != nil {
+		return readingdomain.OnlineProgress{}, err
+	}
+	if _, err = tx.ExecContext(ctx, onlineRecentUpsert, sourceID, workKey, snapshot.Title, snapshot.Cover, chapterKey, snapshot.ChapterTitle, page, now); err != nil {
+		return readingdomain.OnlineProgress{}, err
+	}
+	progress, err := onlineProgress(ctx, tx, sourceID, workKey, chapterKey)
+	if err != nil {
+		return progress, err
+	}
+	return progress, tx.Commit()
 }

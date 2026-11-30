@@ -20,10 +20,13 @@ func readingAllowed(request *http.Request) bool {
 		return false
 	}
 	resource := parts[3:]
+	method := request.Method
+	if resource[0] == "online-sources" {
+		return onlineReadingAllowed(resource, method, request.URL.RawQuery)
+	}
 	if !readingQueryAllowed(resource, request.URL.RawQuery) {
 		return false
 	}
-	method := request.Method
 	if len(resource) == 1 && method == "GET" {
 		switch resource[0] {
 		case "comics", "categories", "tags", "history", "favorites":
@@ -66,6 +69,123 @@ func readingAllowed(request *http.Request) bool {
 	}
 	return false
 }
+func onlineReadingAllowed(resource []string, method, rawQuery string) bool {
+	if len(resource) == 1 {
+		return method == http.MethodGet && rawQuery == ""
+	}
+	if resource[1] == "favorites" {
+		switch {
+		case len(resource) == 2:
+			return (method == http.MethodGet || method == http.MethodPut) && rawQuery == ""
+		case len(resource) == 4 && onlineReadingKeys(resource[2], resource[3]):
+			return method == http.MethodDelete && rawQuery == ""
+		case len(resource) == 5 && resource[4] == "seen" && onlineReadingKeys(resource[2], resource[3]):
+			return method == http.MethodPost && rawQuery == ""
+		}
+		return false
+	}
+	if !onlineReadingKeys(resource[1]) {
+		return false
+	}
+	if len(resource) == 3 {
+		switch resource[2] {
+		case "sections", "categories", "filters":
+			return method == http.MethodGet && rawQuery == ""
+		case "search":
+			return method == http.MethodPost && rawQuery == ""
+		case "browse":
+			return method == http.MethodGet && onlineBrowseQuery(rawQuery)
+		case "image":
+			_, ok := onlineImageQuery(rawQuery)
+			return method == http.MethodGet && ok
+		}
+		return false
+	}
+	if len(resource) < 4 || resource[2] != "works" || !onlineReadingKeys(resource[3]) {
+		return false
+	}
+	if len(resource) == 4 {
+		return method == http.MethodGet && rawQuery == ""
+	}
+	if len(resource) == 5 {
+		switch resource[4] {
+		case "chapters", "states", "binding":
+			return method == http.MethodGet && rawQuery == ""
+		}
+		return false
+	}
+	if len(resource) < 7 || resource[4] != "chapters" || !onlineReadingKeys(resource[5]) {
+		return false
+	}
+	// 阅读端直接以同源地址取章节图片，因此页图片与页清单同属阅读接口。
+	if len(resource) == 8 {
+		return resource[6] == "pages" && method == http.MethodGet && rawQuery == "" && onlinePageIndex(resource[7])
+	}
+	if len(resource) != 7 {
+		return false
+	}
+	switch resource[6] {
+	case "pages":
+		return method == http.MethodGet && rawQuery == ""
+	case "progress":
+		return (method == http.MethodGet || method == http.MethodPut) && rawQuery == ""
+	case "read", "bookmark":
+		return method == http.MethodPut && rawQuery == ""
+	}
+	return false
+}
+
+// onlinePageIndex 只接受十进制页序号，页序号是否在范围内由路由处理。
+func onlinePageIndex(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, current := range value {
+		if current < '0' || current > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func onlineBrowseQuery(raw string) bool {
+	parameters, err := url.ParseQuery(raw)
+	if err != nil {
+		return false
+	}
+	allowed := map[string]bool{"section": true, "category": true, "page": true, "pageSize": true}
+	for key, values := range parameters {
+		if !allowed[key] || len(values) != 1 {
+			return false
+		}
+	}
+	return true
+}
+
+// onlineImageQuery 只接受单个非空 url 查询值；地址协议与长度由书源服务校验。
+func onlineImageQuery(raw string) (string, bool) {
+	parameters, err := url.ParseQuery(raw)
+	if err != nil || len(parameters) != 1 {
+		return "", false
+	}
+	values, ok := parameters["url"]
+	if !ok || len(values) != 1 {
+		return "", false
+	}
+	target := strings.TrimSpace(values[0])
+	return target, target != ""
+}
+
+// onlineReadingKeys 复用在线路由的不透明键校验，不复制长度与控制字符规则。
+func onlineReadingKeys(values ...string) bool {
+	for _, value := range values {
+		if _, ok := onlineKey(value); !ok {
+			return false
+		}
+	}
+	return true
+}
+
 func readingID(kind, id string) bool {
 	prefix := ""
 	switch kind {
@@ -110,7 +230,7 @@ func readingQueryAllowed(resource []string, raw string) bool {
 		case "categories", "tags":
 			keys = " page pageSize keyword "
 		case "history":
-			keys = " page pageSize "
+			keys = " page pageSize kind "
 		case "favorites":
 			keys = " page pageSize targetType value oldest "
 		}

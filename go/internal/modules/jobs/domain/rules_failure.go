@@ -81,6 +81,14 @@ var failures = map[string]Failure{
 	FailureInternal:                {Message: "任务处理器异常", Action: "报告任务编号，修复程序后重试"},
 	FailureCommit:                  {Message: "任务结果未能提交", Action: "检查数据库和存储状态后重试"},
 	FailureInterrupted:             {Message: "任务执行意外中断", Action: "检查运行状态后重试"},
+	FailureOnlineSource:            {Message: "在线书源请求失败", Action: "检查书源站点与网络后重试"},
+	FailureOnlineRateLimited:       {Message: "在线书源限流", Action: "降低下载并发并稍后重试"},
+	FailureOnlinePageTooLarge:      {Message: "页面图片超过上限", Action: "检查书源图片尺寸或提高图片上限"},
+	FailureOnlinePageInvalid:       {Message: "页面图片无效", Action: "检查书源返回内容"},
+	FailureOnlineChapterTooLarge:   {Message: "章节体积超过上限", Action: "检查章节页数或提高章节上限"},
+	FailureOnlineTargetResidue:     {Message: "下载目标存在残留文件", Action: "清理残留目录后重试"},
+	FailureOnlinePageMismatch:      {Message: "章节页数发生变化", Action: "重新获取章节页列表后重试"},
+	FailureMihonInstall:            {Message: "扩展安装失败", Action: "检查扩展仓库、签名指纹与宿主状态后重试"},
 }
 
 func failureCode(code string) string {

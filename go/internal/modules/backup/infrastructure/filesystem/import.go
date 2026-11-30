@@ -38,7 +38,9 @@ func (work *workspace) ImportMedia(ctx context.Context, name string, consume fun
 	if err := consume(entry); err != nil {
 		return err
 	}
-	return walk(ctx, root, ".", 0, func(relative string, info os.FileInfo) error {
+	return walkFiltered(ctx, root, ".", 0, func(relative string) bool {
+		return relative == "online-cache"
+	}, func(relative string, info os.FileInfo) error {
 		entry := domain.Entry{Path: path.Join("media", relative), Kind: domain.Directory}
 		if info.IsDir() {
 			if _, err := work.Directory(ctx, entry.Path); err != nil {

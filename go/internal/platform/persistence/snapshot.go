@@ -134,7 +134,7 @@ func snapshotReader(ctx context.Context, filename string) (*sql.DB, error) {
 			return nil, ErrSnapshotInvalid
 		}
 	}
-	reader, err := sql.Open("comicatlas_sqlite", connectionURI(filename, 100*time.Millisecond, true))
+	reader, err := sql.Open("comicatlas_sqlite", connectionURI(filename, 100*time.Millisecond, accessReadOnly))
 	if err != nil {
 		return nil, ErrSnapshotInvalid
 	}

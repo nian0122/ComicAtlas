@@ -1,11 +1,19 @@
 package domain
 
 const MaxActiveTasks = 32
+const MaxDownloadTasks = 200
 const MaxAnalysisTasks = 4
 
 func AnalysisQueueFull(active int) bool { return active >= MaxAnalysisTasks }
 
 func QueueFull(active int) bool         { return active >= MaxActiveTasks }
+func DownloadQueueFull(active int) bool { return active >= MaxDownloadTasks }
+func QueueFullFor(kind string, active int) bool {
+	if kind == "online_download" {
+		return DownloadQueueFull(active)
+	}
+	return QueueFull(active)
+}
 func BatchParentsFull(active int) bool  { return active >= MaxBatchParents }
 func BatchChildrenFull(active int) bool { return active >= MaxBatchChildren }
 

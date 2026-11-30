@@ -73,7 +73,7 @@ func Open(ctx context.Context, directory string, busyTimeout time.Duration) (_ *
 	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
 		return nil, statErr
 	}
-	database.Writer, err = sql.Open("comicatlas_sqlite", connectionURI(path, busyTimeout, false))
+	database.Writer, err = sql.Open("comicatlas_sqlite", connectionURI(path, busyTimeout, accessWriter))
 	if err != nil {
 		return nil, err
 	}
@@ -92,14 +92,14 @@ func Open(ctx context.Context, directory string, busyTimeout time.Duration) (_ *
 	if err = migrate(ctx, database.Writer); err != nil {
 		return nil, err
 	}
-	database.Reader, err = sql.Open("comicatlas_sqlite", connectionURI(path, busyTimeout, true))
+	database.Reader, err = sql.Open("comicatlas_sqlite", connectionURI(path, busyTimeout, accessReader))
 	if err != nil {
 		return nil, err
 	}
 	database.Reader.SetMaxOpenConns(4)
 	database.Reader.SetMaxIdleConns(2)
 	if err = database.Reader.PingContext(ctx); err != nil {
-		return nil, fmt.Errorf("打开只读连接: %w", err)
+		return nil, fmt.Errorf("打开查询连接: %w", err)
 	}
 	return database, nil
 }
@@ -107,7 +107,21 @@ func Open(ctx context.Context, directory string, busyTimeout time.Duration) (_ *
 // pageCacheKiB 是每个 SQLite 连接的页缓存（KiB）；媒体表与 LQ 状态合计约 32 MB。
 const pageCacheKiB = 32768
 
-func connectionURI(path string, timeout time.Duration, readOnly bool) string {
+// connectionAccess 决定连接能否写数据库文件及是否允许 SQL 写入。
+type connectionAccess int
+
+const (
+	// accessWriter 是唯一写连接：WAL、FULL 同步、立即事务。
+	accessWriter connectionAccess = iota
+	// accessReader 是查询池连接：允许 SQLite 重建缺失的 WAL/SHM 旁路文件，
+	// SQL 写入由 query_only 拒绝。运行期旁路文件被检查点或外部清理移除后，
+	// 严格只读连接无法重新打开数据库，新增读连接会直接失败。
+	accessReader
+	// accessReadOnly 是离线快照校验连接：不允许修改任何数据库文件。
+	accessReadOnly
+)
+
+func connectionURI(path string, timeout time.Duration, access connectionAccess) string {
 	path, _ = filepath.Abs(path)
 	path = filepath.ToSlash(path)
 	if !strings.HasPrefix(path, "/") {
@@ -118,14 +132,18 @@ func connectionURI(path string, timeout time.Duration, readOnly bool) string {
 		"_busy_timeout": {strconv.FormatInt(timeout.Milliseconds(), 10)},
 		"_cache_size":   {strconv.Itoa(-pageCacheKiB)},
 	}
-	if readOnly {
-		parameters.Set("mode", "ro")
-		parameters.Set("_query_only", "true")
-	} else {
+	switch access {
+	case accessWriter:
 		parameters.Set("mode", "rwc")
 		parameters.Set("_journal_mode", "WAL")
 		parameters.Set("_synchronous", "FULL")
 		parameters.Set("_txlock", "immediate")
+	case accessReader:
+		parameters.Set("mode", "rw")
+		parameters.Set("_query_only", "true")
+	default:
+		parameters.Set("mode", "ro")
+		parameters.Set("_query_only", "true")
 	}
 	return (&url.URL{Scheme: "file", Path: path, RawQuery: parameters.Encode()}).String()
 }

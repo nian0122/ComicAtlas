@@ -84,4 +84,12 @@ const (
 	FailureInternal                = "TASK_INTERNAL_ERROR"
 	FailureCommit                  = "TASK_COMMIT_FAILED"
 	FailureInterrupted             = "TASK_INTERRUPTED"
+	FailureOnlineSource            = "ONLINE_SOURCE_UNAVAILABLE"
+	FailureOnlineRateLimited       = "ONLINE_SOURCE_RATE_LIMITED"
+	FailureOnlinePageTooLarge      = "ONLINE_PAGE_TOO_LARGE"
+	FailureOnlinePageInvalid       = "ONLINE_PAGE_INVALID"
+	FailureOnlineChapterTooLarge   = "ONLINE_CHAPTER_TOO_LARGE"
+	FailureOnlineTargetResidue     = "ONLINE_TARGET_RESIDUE"
+	FailureOnlinePageMismatch      = "ONLINE_PAGE_MISMATCH"
+	FailureMihonInstall            = "MIHON_INSTALL_FAILED"
 )

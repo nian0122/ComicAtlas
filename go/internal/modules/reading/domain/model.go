@@ -41,16 +41,20 @@ type ReactionPage struct {
 }
 
 type HistoryEntry struct {
+	Kind         string `json:"kind"`
 	Completed    bool   `json:"completed"`
 	CoverURL     string `json:"coverUrl"`
-	ComicID      string `json:"comicId"`
+	ComicID      string `json:"comicId,omitempty"`
 	Title        string `json:"title"`
-	ChapterID    string `json:"chapterId"`
+	ChapterID    string `json:"chapterId,omitempty"`
 	ChapterTitle string `json:"chapterTitle"`
 	PageNumber   int    `json:"pageNumber"`
-	MediaID      string `json:"mediaId"`
-	ContentURL   string `json:"contentUrl"`
+	MediaID      string `json:"mediaId,omitempty"`
+	ContentURL   string `json:"contentUrl,omitempty"`
 	UpdatedAt    string `json:"updatedAt"`
+	SourceID     string `json:"sourceId,omitempty"`
+	WorkKey      string `json:"workKey,omitempty"`
+	ChapterKey   string `json:"chapterKey,omitempty"`
 }
 
 type HistoryPage struct {
@@ -58,4 +62,20 @@ type HistoryPage struct {
 	Page     int            `json:"page"`
 	PageSize int            `json:"pageSize"`
 	Total    int            `json:"total"`
+}
+
+// OnlineProgress 是在线试读进度；(sourceID, workKey, chapterKey) 唯一确定一份记录。
+type OnlineProgress struct {
+	SourceID   string `json:"sourceId"`
+	WorkKey    string `json:"workKey"`
+	ChapterKey string `json:"chapterKey"`
+	PageNumber int    `json:"pageNumber"`
+	UpdatedAt  string `json:"updatedAt"`
+}
+
+// OnlineProgressSnapshot 是在线阅读器随页码提交的展示快照；只用于历史投影，不代表来源身份。
+type OnlineProgressSnapshot struct {
+	Title        string
+	Cover        string
+	ChapterTitle string
 }

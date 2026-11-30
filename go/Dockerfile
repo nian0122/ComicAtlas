@@ -87,7 +87,24 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/comicatlas ./cmd/comicatlas
 
+# 扩展宿主在构建阶段用 JDK 产出单一 JAR；运行阶段只安装 JRE。
+# 依赖下载需要外网，构建机通过 --build-arg 注入代理，未设置时不走代理。
+FROM gradle:8.14.3-jdk21@sha256:21bd311ed01360c189b8870c6b6e988199ff10f72d445d02fb39d3cff9da91d7 AS mihon-build
+ARG HTTP_PROXY=""
+ARG HTTPS_PROXY=""
+ARG GRADLE_OPTS=""
+ENV HTTP_PROXY=$HTTP_PROXY HTTPS_PROXY=$HTTPS_PROXY GRADLE_OPTS=$GRADLE_OPTS
+WORKDIR /source
+COPY services/mihon-host/settings.gradle.kts services/mihon-host/build.gradle.kts services/mihon-host/gradle.properties ./
+COPY services/mihon-host/src/main/ src/main/
+RUN --mount=type=cache,id=comicatlas-mihon-gradle,target=/var/cache/mihon-gradle,sharing=locked \
+    gradle --gradle-user-home /var/cache/mihon-gradle --no-daemon --console=plain shadowJar
+COPY services/mihon-host/licenses/ licenses/
+
 FROM debian:bookworm-slim@sha256:7ff6ba31527b9e336162fa061746c366c4b2032f4d2cff2078bea43f78efe3f8 AS runtime
+RUN apt-get -o Acquire::Retries=3 update && apt-get install -y --no-install-recommends openjdk-17-jre-headless=17.0.21.1+2-1~deb12u1 && rm -rf /var/lib/apt/lists/*
+COPY --from=mihon-build /source/build/libs/mihon-host-all.jar /opt/mihon-host.jar
+COPY --from=mihon-build /source/licenses /opt/mihon-host-licenses
 COPY --from=image-tools-build /opt/image-tools/bin /opt/image-tools/bin
 COPY --from=image-tools-build /opt/image-tools/share/licenses /opt/image-tools/share/licenses
 COPY --from=tools-build /opt/media-tools/bin /opt/media-tools/bin
@@ -102,5 +119,6 @@ ENV COMICATLAS_IMPORT_DIR=/volume/imports COMICATLAS_MEDIA_DIR=/volume/media
 ENV COMICATLAS_FFPROBE_PATH=/opt/media-tools/bin/ffprobe
 ENV COMICATLAS_FFMPEG_PATH=/opt/media-tools/bin/ffmpeg
 ENV COMICATLAS_CWEBP_PATH=/opt/image-tools/bin/cwebp COMICATLAS_DJPEG_PATH=/opt/image-tools/bin/djpeg
+ENV COMICATLAS_MIHON_HOST_JAR=/opt/mihon-host.jar COMICATLAS_MIHON_DATA_DIR=/data/mihon
 EXPOSE 8080 8081
 ENTRYPOINT ["/app/comicatlas"]

@@ -22,3 +22,8 @@ func Sequence(actions ...WriteAction) WriteAction {
 		return nil
 	}
 }
+
+// NoopAction 是无需写业务数据的空事务动作，用于只更新任务状态的完成提交。
+func NoopAction() WriteAction {
+	return func(context.Context, *sql.Tx) error { return nil }
+}

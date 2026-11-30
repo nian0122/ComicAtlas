@@ -14,26 +14,56 @@ import (
 type Handler func(context.Context, jobsdomain.Task) (jobsports.Completion, error)
 
 type Engine struct {
-	Store        *Store
-	handler      Handler
-	ctx          context.Context
-	stop         context.CancelFunc
-	wake         chan struct{}
-	done         chan struct{}
-	mutex        sync.Mutex
-	activeID     string
-	activeCancel context.CancelFunc
-	settled      func()
-	OnError      func(error)
+	Store   *Store
+	handler Handler
+	ctx     context.Context
+	stop    context.CancelFunc
+	wake    chan struct{}
+	done    chan struct{}
+	mutex   sync.Mutex
+	lane    string
+	active  map[string]context.CancelFunc
+	running sync.WaitGroup
+	settled func()
+	OnError func(error)
 }
 
 func Start(ctx context.Context, store *Store, handler Handler, onError func(error)) (*Engine, error) {
 	if err := store.Recover(ctx); err != nil {
 		return nil, err
 	}
+	return startLane(ctx, store, jobsdomain.LaneMain, 1, handler, onError)
+}
+
+func StartAnalysis(ctx context.Context, store *Store, handler Handler, onError func(error)) (*Engine, error) {
+	if err := store.Recover(ctx); err != nil {
+		return nil, err
+	}
+	return startLane(ctx, store, jobsdomain.LaneAnalysis, 1, handler, onError)
+}
+
+func StartDownload(ctx context.Context, store *Store, handler Handler, onError func(error), workers int) (*Engine, error) {
+	if workers < 1 {
+		workers = 1
+	}
+	return startLane(ctx, store, jobsdomain.LaneDownload, workers, handler, onError)
+}
+
+func startLane(ctx context.Context, store *Store, lane string, workers int, handler Handler, onError func(error)) (*Engine, error) {
 	workerCtx, cancel := context.WithCancel(ctx)
-	engine := &Engine{Store: store, handler: handler, ctx: workerCtx, stop: cancel, wake: make(chan struct{}, 1), done: make(chan struct{}), OnError: onError}
-	go engine.loop()
+	engine := &Engine{
+		Store: store, handler: handler, ctx: workerCtx, stop: cancel,
+		wake: make(chan struct{}, 1), done: make(chan struct{}), OnError: onError,
+		lane: lane, active: make(map[string]context.CancelFunc),
+	}
+	engine.running.Add(workers)
+	for index := 0; index < workers; index++ {
+		go engine.loop()
+	}
+	go func() {
+		engine.running.Wait()
+		close(engine.done)
+	}()
 	return engine, nil
 }
 
@@ -89,20 +119,21 @@ func (engine *Engine) Cancel(ctx context.Context, id string) error {
 		return err
 	}
 	engine.mutex.Lock()
-	if engine.activeID == id && engine.activeCancel != nil {
-		engine.activeCancel()
-	}
+	cancel := engine.active[id]
 	engine.mutex.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	engine.notifySettled()
 	return nil
 }
 
 func (engine *Engine) loop() {
-	defer close(engine.done)
+	defer engine.running.Done()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for engine.ctx.Err() == nil {
-		task, err := engine.Store.claim(engine.ctx)
+		task, err := engine.Store.claim(engine.ctx, engine.lane)
 		if err == nil {
 			engine.execute(task)
 			continue
@@ -123,8 +154,10 @@ func (engine *Engine) execute(task jobsdomain.Task) {
 	defer engine.notifySettled()
 	ctx, cancel := context.WithCancel(engine.ctx)
 	engine.mutex.Lock()
-	engine.activeID = task.ID
-	engine.activeCancel = cancel
+	if engine.active == nil {
+		engine.active = make(map[string]context.CancelFunc)
+	}
+	engine.active[task.ID] = cancel
 	engine.mutex.Unlock()
 
 	// 取消可能在领取之后、注册 activeCancel 之前到达，以持久状态补足这个窗口。
@@ -142,19 +175,18 @@ func (engine *Engine) execute(task jobsdomain.Task) {
 			err = jobsdomain.NewFailure(jobsdomain.FailureCommit, err)
 		}
 	}
+	// 先读取任务上下文状态，再取消；否则单次请求超时会一律被当作中断。
+	taskContextErr := ctx.Err()
 	cancel()
 	engine.mutex.Lock()
-	engine.activeCancel = nil
-	engine.activeID = ""
+	delete(engine.active, task.ID)
 	engine.mutex.Unlock()
 	if err == nil {
 		return
 	}
 	code := jobsdomain.CodeOf(err)
 	failure := err
-	if code == jobsdomain.FailureUnknown && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
-		code = jobsdomain.FailureInterrupted
-	}
+	code = executionFailureCode(code, taskContextErr)
 	cleanup, release := context.WithTimeout(context.Background(), 5*time.Second)
 	defer release()
 	var terminal jobsdomain.Task
@@ -170,6 +202,14 @@ func (engine *Engine) execute(task jobsdomain.Task) {
 			engine.OnError(fmt.Errorf("任务 %s 第 %d 次执行失败（%s）: %w", task.ID, terminal.Attempt, *terminal.ErrorCode, jobsdomain.NewFailure(*terminal.ErrorCode, failure)))
 		}
 	}
+}
+
+// executionFailureCode 仅在任务上下文已结束时判定中断；单次请求超时不等于任务中断。
+func executionFailureCode(code string, contextErr error) string {
+	if code == jobsdomain.FailureUnknown && contextErr != nil {
+		return jobsdomain.FailureInterrupted
+	}
+	return code
 }
 
 func invoke(ctx context.Context, task jobsdomain.Task, handler Handler) (completion jobsports.Completion, err error) {
