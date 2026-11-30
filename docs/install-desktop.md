@@ -1,6 +1,6 @@
 # ComicAtlas 桌面安装指南（Windows / Linux）
 
-本指南说明 Windows 和 Linux 桌面安装包的使用方法。安装包发布在 [GitHub Releases](https://github.com/nian0122/ComicAtlas/releases)，tag 为 `desktop-v<version>`，资产包括 Windows `.exe`、Linux `.run`/`.tar.gz`、`SHA256SUMS` 与 `build-info.json`。安装包的 `build-info.json` 记录发布仓库提交、工具/JRE/Mihon 宿主来源和构建时间；对应的 Go/Web 源提交见发布说明与仓库内 `scripts/release/desktop/release-manifest.json`。
+本指南说明 Windows 和 Linux 桌面安装包的使用方法。桌面安装包通过 [GitHub Releases](https://github.com/nian0122/ComicAtlas/releases) 分发（tag `desktop-v<version>`），资产包括 Windows `.exe`、Linux `.run`/`.tar.gz`、`SHA256SUMS` 与 `build-info.json`。安装包的 `build-info.json` 记录发布仓库提交、工具/JRE/Mihon 宿主来源和构建时间；对应的 Go/Web 源提交见发布说明与仓库内 `scripts/release/desktop/release-manifest.json`。
 
 ## 定位与边界
 
@@ -31,7 +31,7 @@
 
 ### SmartScreen 提示
 
-安装包首版未做代码签名，Windows 可能显示“已保护你的电脑”。确认文件来自上面的 Releases 页面后，点击“更多信息” → “仍要运行”。请勿为此关闭系统安全功能。
+如果安装包未签名（首版默认未签名），Windows 可能显示“已保护你的电脑”；如果发布包已签名，通常不会出现该提示。遇到提示时，确认文件来自上面的 Releases 页面后，点击“更多信息” → “仍要运行”。请勿为此关闭系统安全功能。
 
 ### 首次启动与入口
 
@@ -46,9 +46,12 @@
 ```text
 %LOCALAPPDATA%\ComicAtlas\
   config.json       # 托盘配置，包含 dataRoot
+  install.json      # 安装版本/程序目录记录
   logs\             # 后端与托盘日志
   runtime\          # 托盘锁与运行状态
 ```
+
+`install.json` 记录安装版本、程序目录和安装时的默认数据根；如果之后修改了数据根，以 `config.json` 为准。
 
 默认数据根为 `%LOCALAPPDATA%\ComicAtlas\library`：
 
@@ -67,7 +70,7 @@
 
 ### 端口
 
-默认阅读端 `18078`、管理端 `18079`，都只绑定 `127.0.0.1`。端口被占用时托盘会自动尝试后续端口对并把结果写回 `config.json`；也可以手动修改 `config.json` 的 `readingPort`/`managementPort` 后重启。若占用者已是运行中的 ComicAtlas，托盘会直接打开已有实例，不再启动第二个后台。
+默认阅读端 `18078`、管理端 `18079`，都只绑定 `127.0.0.1`。端口被占用时托盘会自动从 `readingPort` 起尝试后续端口对并把结果写回 `config.json`。手动修改端口时只改 `config.json` 的 `readingPort`（管理端固定为阅读端 +1，单独改 `managementPort` 会被覆盖）后重启；若占用者已是运行中的 ComicAtlas，托盘会直接打开已有实例，不再启动第二个后台。
 
 ### 备份
 
@@ -82,7 +85,7 @@
 
 ### 卸载
 
-在“设置 → 应用”或开始菜单卸载 ComicAtlas。卸载默认保留 `%LOCALAPPDATA%\ComicAtlas` 中的配置与数据，重新安装后可继续使用；只有在卸载向导中明确选择删除数据并二次确认后才会删除，删除后无法恢复。
+在“设置 → 应用”或开始菜单卸载 ComicAtlas。卸载默认保留 `%LOCALAPPDATA%\ComicAtlas` 中的配置与数据，重新安装后可继续使用；只有在卸载向导中明确选择删除数据并二次确认后才会删除，删除后无法恢复。如果曾把数据根改到 `%LOCALAPPDATA%\ComicAtlas` 之外的自定义目录，卸载器不会删除该目录；选择删除数据后仍需自行手动删除这个自定义数据根。
 
 ### 日志
 
@@ -114,7 +117,7 @@ chmod +x ComicAtlas-<version>-linux-x64.run
 - 桌面项：`~/.local/share/applications/comicatlas.desktop`
 - 登录自启：`~/.config/autostart/comicatlas.desktop`（安装时可选）
 
-配置根保存 `config.json`、`logs/` 和 `runtime/`；修改数据根或端口的方式与 Windows 相同。
+配置根保存 `config.json`、`install.json`（安装版本/程序目录记录）、`logs/` 和 `runtime/`；`install.json` 记录安装时的默认数据根，修改数据根后以 `config.json` 为准。修改数据根或端口的方式与 Windows 相同。
 
 ### 托盘与回退
 
@@ -124,7 +127,7 @@ chmod +x ComicAtlas-<version>-linux-x64.run
 ### 升级、卸载与日志
 
 - 升级：再次运行新版本 `.run`。安装器检测到旧托盘后先 `--stop`，有配置时先 `--backup-sqlite`，快照失败会中止安装；配置根与数据根保留。
-- 卸载：执行 `~/.local/opt/comicatlas/uninstall.sh`。默认保留配置和数据；加 `--delete-data` 删除，交互模式下仍会二次确认。
+- 卸载：执行 `~/.local/opt/comicatlas/uninstall.sh`。默认保留配置和数据；加 `--delete-data` 删除，交互模式下仍会二次确认。若曾在 `config.json` 把数据根改到默认配置根/数据根之外的自定义目录，卸载器不会删除该目录；选择删除数据后仍需自行手动删除这个自定义数据根。
 - 日志位于 `<配置根>/logs/`，备份默认写入 `<数据根>/backups/`，端口与 Windows 相同。
 
 ## 通用操作
@@ -138,7 +141,7 @@ chmod +x ComicAtlas-<version>-linux-x64.run
   - `--stop` 停止托盘与后台
   - `--backup-sqlite [绝对路径]` 生成 SQLite 快照
   - `--version` 显示版本
-- 端口冲突、托盘不显示或启动失败时，先查看 `<配置根>/logs/` 下的日志；后端启动失败会给出日志路径。
+- 端口冲突、托盘不显示或启动失败时，查看 `<配置根>/logs/` 下最新日志；用 `comicatlas --status` 查看状态。
 
 ## 第三方许可
 

@@ -116,11 +116,50 @@ begin
   end;
 end;
 
+function JsonEscape(const Value: String): String;
+var
+  Escaped: String;
+begin
+  Escaped := Value;
+  StringChangeEx(Escaped, '\', '\\', True);
+  StringChangeEx(Escaped, '"', '\"', True);
+  Result := Escaped;
+end;
+
+procedure WriteInstallRecord;
+var
+  ConfigRoot, RecordPath, DataRoot, Content: String;
+begin
+  // 安装记录放在固定配置根，记录安装版本、程序目录和安装时的默认数据根。
+  // dataRoot 只是安装时的默认快照；用户修改数据根后以 config.json 为准。
+  ConfigRoot := ExpandConstant('{localappdata}\ComicAtlas');
+  RecordPath := ConfigRoot + '\install.json';
+  DataRoot := ExpandConstant('{localappdata}\ComicAtlas\library');
+  Content :=
+    '{' + #13#10 +
+    '  "version": "' + JsonEscape('{#Version}') + '",' + #13#10 +
+    '  "installDir": "' + JsonEscape(ExpandConstant('{app}')) + '",' + #13#10 +
+    '  "dataRoot": "' + JsonEscape(DataRoot) + '"' + #13#10 +
+    '}' + #13#10;
+  ForceDirectories(ConfigRoot);
+  if not SaveStringToFile(RecordPath, Content, False) then
+  begin
+    // 记录写入失败不中止安装，只提示。
+    MsgBox('无法写入安装记录：' + RecordPath + #13#10 +
+      '安装已完成，但该记录可能缺失。', mbInformation, MB_OK);
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   TrayPath, ConfigPath: String;
   ResultCode: Integer;
 begin
+  if CurStep = ssPostInstall then
+  begin
+    WriteInstallRecord;
+  end;
+
   if CurStep = ssInstall then
   begin
     TrayPath := ExpandConstant('{app}\comicatlas-tray.exe');

@@ -139,7 +139,7 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
   echo '==> 构建托盘 comicatlas-tray'
   (
     cd "$RELEASE_ROOT/go/cmd/desktop-tray"
-    CGO_ENABLED=1 go build -trimpath -o "$STAGING_DIR/comicatlas-tray" .
+    CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "$STAGING_DIR/comicatlas-tray" .
   ) || fail "托盘构建失败：go build ./cmd/desktop-tray 返回非零退出码"
 else
   echo '==> 复用已构建的二进制（--skip-build）'

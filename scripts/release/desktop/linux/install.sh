@@ -19,6 +19,13 @@ usage() {
 EOF
 }
 
+json_escape() {
+  local value="$1"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  printf '%s' "$value"
+}
+
 if [[ "$(id -u)" -eq 0 ]]; then
   fail "不能以 root 运行。请使用普通用户安装；本安装器不会调用 sudo。"
 fi
@@ -103,6 +110,21 @@ chmod 0755 "$INSTALL_DIR/tools/ffmpeg" "$INSTALL_DIR/tools/ffprobe" \
 echo "==> 创建命令链接 $BIN_DIR/comicatlas"
 mkdir -p "$BIN_DIR"
 ln -sfn "$INSTALL_DIR/comicatlas-tray" "$BIN_DIR/comicatlas"
+
+echo '==> 写入安装记录'
+INSTALL_VERSION="$(cat "$SOURCE_DIR/VERSION")"
+mkdir -p "$CONFIG_ROOT"
+# install.json 记录安装版本、程序目录和安装时默认数据根；数据根以 config.json 为准。
+if ! cat > "$CONFIG_ROOT/install.json" <<EOF
+{
+  "version": "$(json_escape "$INSTALL_VERSION")",
+  "installDir": "$(json_escape "$INSTALL_DIR")",
+  "dataRoot": "$(json_escape "$DATA_ROOT")"
+}
+EOF
+then
+  echo '警告：写入安装记录失败，安装继续。' >&2
+fi
 
 echo '==> 写入桌面项与自启项'
 mkdir -p "$APPLICATIONS_DIR"
