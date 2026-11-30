@@ -1,0 +1,132 @@
+{
+  "description": "ComicAtlas 桌面版固定媒体工具、Temurin 17 JRE 与 Mihon 宿主构建输入。Linux 媒体工具复用 go/Dockerfile 的 tools-build/image-tools-build 阶段；Windows 媒体工具由 CI media-tools-windows job 使用 MSYS2 按相同固定源码构建。",
+  "sourceDockerfile": "go/Dockerfile",
+  "mediaToolSources": {
+    "x264": {
+      "version": "x264_0.164.3095+gitbaee400",
+      "url": "https://deb.debian.org/debian/pool/main/x/x264/x264_0.164.3095+gitbaee400.orig.tar.gz",
+      "sha256": "8b237e94b08c196a1da22f2f25875f10be4cff3648df4eeff21e00da8f683fc2"
+    },
+    "nvCodecHeaders": {
+      "version": "11.1.5.3",
+      "url": "https://github.com/FFmpeg/nv-codec-headers/releases/download/n11.1.5.3/nv-codec-headers-11.1.5.3.tar.gz",
+      "sha256": "2974b91062197e0527dffa3aadd8fe3bfa6681ae45f5ff9181bc0ca6479abd59"
+    },
+    "ffmpeg": {
+      "version": "5.1.9",
+      "url": "https://deb.debian.org/debian/pool/main/f/ffmpeg/ffmpeg_5.1.9.orig.tar.xz",
+      "sha256": "d9b593bb2ba93d4b50f74177e0cdcd41747e708596367deed0c30348a71dd176"
+    },
+    "libjpegTurbo": {
+      "version": "3.2.0",
+      "url": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.0/libjpeg-turbo-3.2.0.tar.gz",
+      "sha256": "6f30092cef9fb839779646608f4ee14ae3cbac989c47fa05e841b0841f09878e"
+    },
+    "libwebp": {
+      "version": "1.6.0",
+      "url": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz",
+      "sha256": "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564"
+    }
+  },
+  "linux": {
+    "jre": {
+      "vendor": "Eclipse Temurin",
+      "version": "17.0.21.1+2",
+      "javaVersion": "17.0.21.1",
+      "implementorVersion": "Temurin-17.0.21.1+2",
+      "osName": "Linux",
+      "release": "jdk-17.0.21.1+2",
+      "archiveType": "tar.gz",
+      "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jre_x64_linux_hotspot_17.0.21.1_2.tar.gz",
+      "sha256": "5a092a0bc21de4c3d855480edd7945be9cfe157b38cdb84dac280511893bb009"
+    },
+    "mediaTools": {
+      "strategy": "go-dockerfile",
+      "build": "go-dockerfile",
+      "dockerfile": "go/Dockerfile",
+      "context": "go",
+      "stages": {
+        "media": "tools-build",
+        "image": "image-tools-build"
+      },
+      "outputs": {
+        "ffmpeg": {
+          "stage": "tools-build",
+          "path": "/opt/media-tools/bin/ffmpeg"
+        },
+        "ffprobe": {
+          "stage": "tools-build",
+          "path": "/opt/media-tools/bin/ffprobe"
+        },
+        "cwebp": {
+          "stage": "image-tools-build",
+          "path": "/opt/image-tools/bin/cwebp"
+        },
+        "dwebp": {
+          "stage": "image-tools-build",
+          "path": "/opt/image-tools/bin/dwebp"
+        },
+        "djpeg": {
+          "stage": "image-tools-build",
+          "path": "/opt/image-tools/bin/djpeg"
+        }
+      }
+    }
+  },
+  "windows": {
+    "jre": {
+      "vendor": "Eclipse Temurin",
+      "version": "17.0.21.1+2",
+      "javaVersion": "17.0.21.1",
+      "implementorVersion": "Temurin-17.0.21.1+2",
+      "osName": "Windows",
+      "release": "jdk-17.0.21.1+2",
+      "archiveType": "zip",
+      "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jre_x64_windows_hotspot_17.0.21.1_2.zip",
+      "sha256": "739d8f2fd286dc2736d55cc8c9260980baefd275ad48cda242335bb0f08e0795"
+    },
+    "mediaTools": {
+      "strategy": "msys2",
+      "build": "msys2",
+      "buildJob": "media-tools-windows",
+      "outputs": [
+        "ffmpeg.exe",
+        "ffprobe.exe",
+        "cwebp.exe",
+        "dwebp.exe",
+        "djpeg.exe"
+      ],
+      "toolchain": "MSYS2 UCRT64 或 MINGW64",
+      "notes": "CI media-tools-windows job 在 windows-2022 + MSYS2 下按 mediaToolSources 的固定源码构建。本仓库不下载未固定校验和的预编译件；fetch-tools.ps1 在缺少这些产物时会明确失败并提示使用该 job 的产物。",
+      "ffmpeg": {
+        "enableGpl": true,
+        "enableLibx264": true,
+        "note": "Windows FFmpeg 必须使用与 Linux 相同的 FFmpeg 5.1.9 与 x264 0.164.3095+gitbaee400 源码；首版不要求 NVENC。"
+      },
+      "djpeg": {
+        "patch": "go/tools/djpeg/backing_store.c",
+        "configureFlags": [
+          "-DENABLE_SHARED=FALSE",
+          "-DENABLE_STATIC=TRUE",
+          "-DWITH_TURBOJPEG=FALSE",
+          "-DWITH_TOOLS=TRUE",
+          "-DWITH_TESTS=FALSE"
+        ],
+        "linkFlags": [
+          "-Wl,--wrap=jpeg_open_backing_store"
+        ],
+        "note": "Windows djpeg 必须与 Linux 静态 djpeg 功能等价：编译并链接 backing_store.c，使用 --wrap=jpeg_open_backing_store。"
+      }
+    }
+  },
+  "mihonHost": {
+    "source": "go/services/mihon-host",
+    "sourceRef": "desktop-v0.1.0",
+    "buildJdk": "21",
+    "runtimeJre": "17",
+    "buildCommand": "gradle --no-daemon --console=plain shadowJar",
+    "artifact": "build/libs/mihon-host-all.jar",
+    "stagedName": "mihon-host.jar",
+    "note": "由 CI mihon-host job 从发布仓库 go/services/mihon-host 构建并作为 artifact 传入；锁文件只记录源码路径、ref 与构建命令，不下载 jar。"
+  }
+}
