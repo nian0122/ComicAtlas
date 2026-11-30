@@ -88,14 +88,17 @@ echo "==> 复制程序文件到 $INSTALL_DIR"
 mkdir -p "$INSTALL_DIR"
 rm -rf "$INSTALL_DIR/tools" "$INSTALL_DIR/jre" "$INSTALL_DIR/licenses"
 mkdir -p "$INSTALL_DIR/tools" "$INSTALL_DIR/jre" "$INSTALL_DIR/licenses"
-cp -R "$SOURCE_DIR/tools/." "$INSTALL_DIR/tools/"
-cp -R "$SOURCE_DIR/jre/." "$INSTALL_DIR/jre/"
-cp -R "$SOURCE_DIR/licenses/." "$INSTALL_DIR/licenses/"
+cp -pR "$SOURCE_DIR/tools/." "$INSTALL_DIR/tools/"
+cp -pR "$SOURCE_DIR/jre/." "$INSTALL_DIR/jre/"
+cp -pR "$SOURCE_DIR/licenses/." "$INSTALL_DIR/licenses/"
 for program in comicatlas comicatlas-tray mihon-host.jar comicatlas.png \
   VERSION build-info.json uninstall.sh; do
   cp -f "$SOURCE_DIR/$program" "$INSTALL_DIR/$program"
 done
 chmod 0755 "$INSTALL_DIR/comicatlas" "$INSTALL_DIR/comicatlas-tray" "$INSTALL_DIR/uninstall.sh"
+chmod 0755 "$INSTALL_DIR/tools/ffmpeg" "$INSTALL_DIR/tools/ffprobe" \
+  "$INSTALL_DIR/tools/cwebp" "$INSTALL_DIR/tools/dwebp" "$INSTALL_DIR/tools/djpeg" \
+  "$INSTALL_DIR/jre/bin/java"
 
 echo "==> 创建命令链接 $BIN_DIR/comicatlas"
 mkdir -p "$BIN_DIR"

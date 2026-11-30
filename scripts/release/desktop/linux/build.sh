@@ -169,7 +169,7 @@ cp -f "$UNINSTALL_PATH" "$STAGING_DIR/uninstall.sh"
 mkdir -p "$STAGING_DIR/licenses/mihon-host"
 cp -f "$ROOT_LICENSE" "$STAGING_DIR/licenses/LICENSE"
 cp -R "$MIHON_LICENSE_DIR/." "$STAGING_DIR/licenses/mihon-host/"
-cp -f "$LINUX_LICENSE_DIR/README.md" "$STAGING_DIR/licenses/README.md"
+cp -R "$LINUX_LICENSE_DIR/." "$STAGING_DIR/licenses/"
 
 echo '==> 写入 VERSION 与 build-info.json'
 printf '%s' "$VERSION" > "$STAGING_DIR/VERSION"
