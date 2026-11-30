@@ -23,7 +23,7 @@
 ### 安装
 
 1. 从 Releases 下载 `ComicAtlas-Setup-<version>-windows-x64.exe`。
-2. 双击运行安装向导。安装为当前用户安装，默认目录是 `%LOCALAPPDATA%\Programs\ComicAtlas`，不会弹出 UAC 提权。
+2. 双击运行安装向导。安装为当前用户安装，默认目录是 `%LOCALAPPDATA%\Programs\ComicAtlas`，可在向导中选择其他当前用户可写目录；不会弹出 UAC 提权。
 3. 安装向导的附加任务：
    - “登录 Windows 时启动 ComicAtlas”（默认勾选）。
    - “创建桌面快捷方式”（默认不勾选）。
@@ -41,32 +41,30 @@
 
 ### 目录
 
-配置根固定为 `%LOCALAPPDATA%\ComicAtlas`：
+配置、日志和数据都在安装目录（`<安装目录>`，默认 `%LOCALAPPDATA%\Programs\ComicAtlas`）下：
 
 ```text
-%LOCALAPPDATA%\ComicAtlas\
+<安装目录>\
+  comicatlas.exe
+  comicatlas-tray.exe
+  tools\  jre\  licenses\  mihon-host.jar
   config.json       # 托盘配置，包含 dataRoot
   install.json      # 安装版本/程序目录记录
   logs\             # 后端与托盘日志
   runtime\          # 托盘锁与运行状态
+  library\          # 默认数据根
+    data\           # SQLite、WAL/SHM、mihon 数据
+    media\          # 媒体、封面、元数据与导出
+    import\         # 导入暂存
+    backups\        # SQLite 备份与升级前快照
+    scratch\        # 图片/转码临时文件
 ```
 
-`install.json` 记录安装版本、程序目录和安装时的默认数据根；如果之后修改了数据根，以 `config.json` 为准。
-
-默认数据根为 `%LOCALAPPDATA%\ComicAtlas\library`：
-
-```text
-%LOCALAPPDATA%\ComicAtlas\library\
-  data\        # SQLite、WAL/SHM、mihon 数据
-  media\       # 媒体、封面、元数据与导出
-  import\      # 导入暂存
-  backups\     # SQLite 备份与升级前快照
-  scratch\     # 图片/转码临时文件
-```
+`install.json` 记录安装版本、程序目录和安装时的默认数据根；如果之后修改了数据根，以 `config.json` 为准。默认数据根为 `<安装目录>\library`。
 
 ### 修改数据根
 
-编辑 `<配置根>\config.json` 中的 `dataRoot`，保存后通过托盘菜单“重启”生效。数据根必须位于本地文件系统、与配置根相互独立，不要使用网络盘、FAT32 或需要管理员权限的目录；数据根变更不会自动搬移已有数据。
+编辑 `<安装目录>\config.json` 中的 `dataRoot`，保存后通过托盘菜单“重启”生效。数据根必须位于本地文件系统、由当前用户可写，不要使用网络盘、FAT32 或需要管理员权限的目录；数据根变更不会自动搬移已有数据。
 
 ### 端口
 
@@ -75,21 +73,21 @@
 ### 备份
 
 - 托盘菜单可打开数据目录；SQLite 快照也可通过命令生成：
-  `%LOCALAPPDATA%\Programs\ComicAtlas\comicatlas-tray.exe --backup-sqlite`
+  `<安装目录>\comicatlas-tray.exe --backup-sqlite`
 - 默认写入 `<数据根>\backups\upgrade-<version>-<时间戳>.db`；也可以传入一个绝对路径参数指定目标。
 - 升级时安装器会用旧托盘先做一次 SQLite 快照，快照失败会中止安装。
 
 ### 升级
 
-直接运行新版本的 `ComicAtlas-Setup-<version>-windows-x64.exe`：安装器会先停止旧托盘、生成升级前 SQLite 快照，再覆盖程序文件。配置根与数据根保留，升级后由新版本执行数据库迁移。保留数据重装不会丢失数据。
+直接运行新版本的 `ComicAtlas-Setup-<version>-windows-x64.exe`：安装器会先停止旧托盘、生成升级前 SQLite 快照，再覆盖程序文件。安装目录内的配置与数据保留，升级后由新版本执行数据库迁移。保留数据重装不会丢失数据。
 
 ### 卸载
 
-在“设置 → 应用”或开始菜单卸载 ComicAtlas。卸载默认保留 `%LOCALAPPDATA%\ComicAtlas` 中的配置与数据，重新安装后可继续使用；只有在卸载向导中明确选择删除数据并二次确认后才会删除，删除后无法恢复。如果曾把数据根改到 `%LOCALAPPDATA%\ComicAtlas` 之外的自定义目录，卸载器不会删除该目录；选择删除数据后仍需自行手动删除这个自定义数据根。
+在“设置 → 应用”或开始菜单卸载 ComicAtlas。卸载默认保留安装目录内的 `config.json`、`install.json`、`logs\`、`runtime\` 与 `library\`，重新安装后可继续使用；只有在卸载向导中明确选择删除数据并二次确认后才会删除 `library\`、`config.json`、`install.json`、`logs\` 与 `runtime\`，删除后无法恢复。如果曾把数据根改到安装目录之外的自定义目录，卸载器不会删除该目录；选择删除数据后仍需自行手动删除这个自定义数据根。
 
 ### 日志
 
-日志位于 `%LOCALAPPDATA%\ComicAtlas\logs\`：后端为 `backend-*.log`，托盘为 `tray.log`。日志只保存在本机，不会自动上传。
+日志位于 `<安装目录>\logs\`：后端为 `backend-*.log`，托盘为 `tray.log`。日志只保存在本机，不会自动上传。
 
 ## Linux 安装
 
@@ -103,21 +101,21 @@ chmod +x ComicAtlas-<version>-linux-x64.run
 ./ComicAtlas-<version>-linux-x64.run --yes    # 自动确认默认值
 ```
 
-`--yes` 外还可附加 `--no-autostart`（不创建登录自启项）和 `--no-launch`（安装后不立即启动）。
+`--yes` 外还可附加 `--no-autostart`（不创建登录自启项）、`--no-launch`（安装后不立即启动）和 `--install-dir <绝对路径>`（自定义安装目录，默认 `~/.local/opt/comicatlas`）。
 
-安装器禁止以 root 或 sudo 运行，默认安装到 `~/.local/opt/comicatlas`，并创建命令软链 `~/.local/bin/comicatlas`。
+安装器禁止以 root 或 sudo 运行，默认安装到 `~/.local/opt/comicatlas`（可用 `--install-dir` 改），并创建命令软链 `~/.local/bin/comicatlas`。
 
-也可以下载 `.tar.gz`：解压后进入 `ComicAtlas/` 目录执行 `./install.sh` 完成桌面集成，或直接运行其中的托盘程序。
+也可以下载 `.tar.gz`：解压后进入 `ComicAtlas/` 目录执行 `./install.sh`（同样支持 `--install-dir`）完成桌面集成，或直接运行其中的托盘程序。
 
 ### 目录与桌面集成
 
-- 程序目录：`~/.local/opt/comicatlas`
-- 配置根：`${XDG_CONFIG_HOME:-~/.config}/comicatlas`
-- 数据根：`${XDG_DATA_HOME:-~/.local/share}/comicatlas`（子目录与 Windows 相同：`data/`、`media/`、`import/`、`backups/`、`scratch/`）
+- 程序目录：`<安装目录>`（默认 `~/.local/opt/comicatlas`）
+- 配置根：`<安装目录>`，保存 `config.json`、`install.json`、`logs/` 和 `runtime/`
+- 数据根：`<安装目录>/library`（子目录与 Windows 相同：`data/`、`media/`、`import/`、`backups/`、`scratch/`）
 - 桌面项：`~/.local/share/applications/comicatlas.desktop`
 - 登录自启：`~/.config/autostart/comicatlas.desktop`（安装时可选）
 
-配置根保存 `config.json`、`install.json`（安装版本/程序目录记录）、`logs/` 和 `runtime/`；`install.json` 记录安装时的默认数据根，修改数据根后以 `config.json` 为准。修改数据根或端口的方式与 Windows 相同。
+`install.json` 记录安装版本、程序目录和安装时的默认数据根，修改数据根后以 `config.json` 为准；默认数据根为 `<安装目录>/library`。修改数据根或端口的方式与 Windows 相同。
 
 ### 托盘与回退
 
@@ -126,9 +124,9 @@ chmod +x ComicAtlas-<version>-linux-x64.run
 
 ### 升级、卸载与日志
 
-- 升级：再次运行新版本 `.run`。安装器检测到旧托盘后先 `--stop`，有配置时先 `--backup-sqlite`，快照失败会中止安装；配置根与数据根保留。
-- 卸载：执行 `~/.local/opt/comicatlas/uninstall.sh`。默认保留配置和数据；加 `--delete-data` 删除，交互模式下仍会二次确认。若曾在 `config.json` 把数据根改到默认配置根/数据根之外的自定义目录，卸载器不会删除该目录；选择删除数据后仍需自行手动删除这个自定义数据根。
-- 日志位于 `<配置根>/logs/`，备份默认写入 `<数据根>/backups/`，端口与 Windows 相同。
+- 升级：再次运行新版本 `.run`（安装目录不变，或再次传 `--install-dir`）。安装器检测到旧托盘后先 `--stop`，有配置时先 `--backup-sqlite`，快照失败会中止安装；安装目录内的配置与数据保留。
+- 卸载：执行 `<安装目录>/uninstall.sh`。默认保留安装目录内的配置和数据；加 `--delete-data` 删除整个安装目录（程序文件已先移除），交互模式下仍会二次确认。若曾把数据根改到安装目录之外的自定义目录，卸载器不会删除该目录；选择删除数据后仍需自行手动删除这个自定义数据根。
+- 日志位于 `<安装目录>/logs/`，备份默认写入 `<安装目录>/library/backups/`，端口与 Windows 相同。
 
 ## 通用操作
 

@@ -17,6 +17,7 @@ AppVersion={#Version}
 DefaultDirName={localappdata}\Programs\ComicAtlas
 DefaultGroupName=ComicAtlas
 DisableProgramGroupPage=yes
+DisableDirPage=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -130,11 +131,11 @@ procedure WriteInstallRecord;
 var
   ConfigRoot, RecordPath, DataRoot, Content: String;
 begin
-  // 安装记录放在固定配置根，记录安装版本、程序目录和安装时的默认数据根。
+  // 安装记录放在安装目录，记录安装版本、程序目录和安装时的默认数据根。
   // dataRoot 只是安装时的默认快照；用户修改数据根后以 config.json 为准。
-  ConfigRoot := ExpandConstant('{localappdata}\ComicAtlas');
+  ConfigRoot := ExpandConstant('{app}');
   RecordPath := ConfigRoot + '\install.json';
-  DataRoot := ExpandConstant('{localappdata}\ComicAtlas\library');
+  DataRoot := ExpandConstant('{app}\library');
   Content :=
     '{' + #13#10 +
     '  "version": "' + JsonEscape('{#Version}') + '",' + #13#10 +
@@ -163,7 +164,7 @@ begin
   if CurStep = ssInstall then
   begin
     TrayPath := ExpandConstant('{app}\comicatlas-tray.exe');
-    ConfigPath := ExpandConstant('{localappdata}\ComicAtlas\config.json');
+    ConfigPath := ExpandConstant('{app}\config.json');
 
     // 仅升级时处理旧托盘。全新安装或保留数据后重装时没有旧托盘，
     // 此时不停止、不快照、不中止，由新程序接管现有配置与数据。
@@ -199,7 +200,7 @@ begin
       Exec(TrayPath, '--stop', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode);
     end;
 
-    DataRoot := ExpandConstant('{localappdata}\ComicAtlas');
+    DataRoot := ExpandConstant('{app}\library');
     if DirExists(DataRoot) then
     begin
       // 默认保留数据：按钮 1（是）表示保留，避免误删。
@@ -213,6 +214,10 @@ begin
           begin
             MsgBox('删除数据目录失败：' + DataRoot, mbError, MB_OK);
           end;
+          DelTree(ExpandConstant('{app}\logs'), True, True, True);
+          DelTree(ExpandConstant('{app}\runtime'), True, True, True);
+          DeleteFile(ExpandConstant('{app}\config.json'));
+          DeleteFile(ExpandConstant('{app}\install.json'));
         end;
       end;
     end;

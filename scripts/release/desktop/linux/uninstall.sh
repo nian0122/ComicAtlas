@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ComicAtlas Linux 按用户卸载器。默认保留配置根与数据根。
+# ComicAtlas Linux 按用户卸载器。默认保留安装目录内的配置与数据。
 # 用法：uninstall.sh [--yes] [--delete-data]
 
 fail() {
@@ -14,7 +14,7 @@ usage() {
 用法：uninstall.sh [--yes] [--delete-data]
 
   --yes          非交互卸载；默认保留配置和数据
-  --delete-data  显式删除配置根和数据根；交互模式下仍会二次确认
+  --delete-data  显式删除安装目录内的配置和数据；交互模式下仍会二次确认
 EOF
 }
 
@@ -44,10 +44,11 @@ for arg in "$@"; do
 done
 
 [[ -n "${HOME:-}" ]] || fail "HOME 未设置，无法确定用户目录"
-INSTALL_DIR="$HOME/.local/opt/comicatlas"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+INSTALL_DIR="$SCRIPT_DIR"
 BIN_DIR="$HOME/.local/bin"
-DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/comicatlas"
-CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/comicatlas"
+CONFIG_ROOT="$INSTALL_DIR"
+DATA_ROOT="$INSTALL_DIR/library"
 APPLICATIONS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 
@@ -61,25 +62,11 @@ else
   echo '==> 未找到托盘可执行文件，跳过停止'
 fi
 
-echo '==> 移除命令链接、桌面项、自启项与程序目录'
-if [[ -L "$BIN_DIR/comicatlas" ]]; then
-  rm -f -- "$BIN_DIR/comicatlas"
-elif [[ -e "$BIN_DIR/comicatlas" ]]; then
-  echo "警告：$BIN_DIR/comicatlas 不是符号链接，保留不动。" >&2
-fi
-rm -f -- "$APPLICATIONS_DIR/comicatlas.desktop"
-rm -f -- "$AUTOSTART_DIR/comicatlas.desktop"
-rm -rf -- "$INSTALL_DIR"
-
-if command -v update-desktop-database >/dev/null 2>&1; then
-  update-desktop-database "$APPLICATIONS_DIR" >/dev/null 2>&1 || true
-fi
-
 DELETE_DECISION=0
 if [[ "$DELETE_DATA" -eq 1 ]]; then
   DELETE_DECISION=1
   if [[ "$ASSUME_YES" -eq 0 && -t 0 ]]; then
-    read -r -p "删除后无法恢复，确认删除 $CONFIG_ROOT 和 $DATA_ROOT？[y/N] " answer
+    read -r -p "删除后无法恢复，确认删除 $INSTALL_DIR 中的配置和数据？[y/N] " answer
     case "$answer" in
       [yY]*) DELETE_DECISION=1 ;;
       *) DELETE_DECISION=0 ;;
@@ -91,7 +78,7 @@ elif [[ -t 0 ]]; then
   read -r -p '是否保留 ComicAtlas 配置和数据？[Y/n] ' answer
   case "$answer" in
     [nN]*)
-      read -r -p "删除后无法恢复，确认删除 $CONFIG_ROOT 和 $DATA_ROOT？[y/N] " confirm
+      read -r -p "删除后无法恢复，确认删除 $INSTALL_DIR 中的配置和数据？[y/N] " confirm
       case "$confirm" in
         [yY]*) DELETE_DECISION=1 ;;
         *) DELETE_DECISION=0 ;;
@@ -103,17 +90,35 @@ elif [[ -t 0 ]]; then
   esac
 fi
 
+echo '==> 移除命令链接、桌面项、自启项与程序文件'
+if [[ -L "$BIN_DIR/comicatlas" ]]; then
+  rm -f -- "$BIN_DIR/comicatlas"
+elif [[ -e "$BIN_DIR/comicatlas" ]]; then
+  echo "警告：$BIN_DIR/comicatlas 不是符号链接，保留不动。" >&2
+fi
+rm -f -- "$APPLICATIONS_DIR/comicatlas.desktop"
+rm -f -- "$AUTOSTART_DIR/comicatlas.desktop"
+
+rm -rf -- "$INSTALL_DIR/tools" "$INSTALL_DIR/jre" "$INSTALL_DIR/licenses"
+rm -f -- "$INSTALL_DIR/comicatlas" "$INSTALL_DIR/comicatlas-tray" \
+  "$INSTALL_DIR/mihon-host.jar" "$INSTALL_DIR/comicatlas.png" \
+  "$INSTALL_DIR/VERSION" "$INSTALL_DIR/build-info.json" \
+  "$INSTALL_DIR/install.sh" "$INSTALL_DIR/uninstall.sh" \
+  "$INSTALL_DIR/comicatlas.desktop.template"
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database "$APPLICATIONS_DIR" >/dev/null 2>&1 || true
+fi
+
 if [[ "$DELETE_DECISION" -eq 1 ]]; then
   remove_tree() {
     local path="$1"
     [[ -n "$path" && "$path" != '/' ]] || fail "拒绝删除非法路径：$path"
     rm -rf -- "$path"
   }
-  echo "==> 删除配置根与数据根"
-  echo "    $CONFIG_ROOT"
-  echo "    $DATA_ROOT"
-  remove_tree "$CONFIG_ROOT"
-  remove_tree "$DATA_ROOT"
+  echo "==> 删除安装目录（含配置与数据）"
+  echo "    $INSTALL_DIR"
+  remove_tree "$INSTALL_DIR"
   echo '配置和数据已删除。'
 else
   echo "未删除配置根：$CONFIG_ROOT"
