@@ -181,7 +181,7 @@ Write-Output '==> 构建托盘 comicatlas-tray.exe'
 $trayExe = Join-Path $StagingDir 'comicatlas-tray.exe'
 Push-Location -LiteralPath (Join-Path $ReleaseRoot 'go\cmd\desktop-tray')
 try {
-    & go build -trimpath -ldflags "-s -w -X main.version=$Version" -o $trayExe .
+    & go build -trimpath -ldflags "-s -w -H=windowsgui -X main.version=$Version" -o $trayExe .
     if ($LASTEXITCODE -ne 0) {
         Fail "托盘构建失败：go build ./cmd/desktop-tray 返回退出码 $LASTEXITCODE。"
     }
