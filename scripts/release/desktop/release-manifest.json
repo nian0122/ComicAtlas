@@ -2,12 +2,26 @@
   "desktopVersion": "0.1.0",
   "source": {
     "releaseRef": "desktop-v0.1.0",
-    "goCommit": "",
-    "webCommit": ""
+    "goCommit": "b6d91373c9499569efde18188f1c380dc69c1ce2",
+    "webCommit": "e35fd853cabd20a8640556a91300f58d12182563"
   },
-  "tools": {},
-  "jre": {},
-  "mihonHost": {},
+  "tools": {
+    "ffmpeg": "5.1.9",
+    "x264": "0.164.3095+gitbaee400",
+    "nvCodecHeaders": "11.1.5.3",
+    "libwebp": "1.6.0",
+    "libjpegTurbo": "3.2.0"
+  },
+  "jre": {
+    "vendor": "Eclipse Temurin",
+    "version": "17.0.21.1+2"
+  },
+  "mihonHost": {
+    "source": "go/services/mihon-host",
+    "sourceRef": "desktop-v0.1.0",
+    "buildJdk": "21",
+    "runtimeJre": "17"
+  },
   "windows": {
     "version": "0.1.0",
     "installer": "ComicAtlas-Setup-0.1.0-windows-x64.exe",

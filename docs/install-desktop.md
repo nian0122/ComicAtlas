@@ -1,0 +1,151 @@
+# ComicAtlas 桌面安装指南（Windows / Linux）
+
+本指南说明 Windows 和 Linux 桌面安装包的使用方法。安装包发布在 [GitHub Releases](https://github.com/nian0122/ComicAtlas/releases)，tag 为 `desktop-v<version>`，资产包括 Windows `.exe`、Linux `.run`/`.tar.gz`、`SHA256SUMS` 与 `build-info.json`。安装包的 `build-info.json` 记录发布仓库提交、工具/JRE/Mihon 宿主来源和构建时间；对应的 Go/Web 源提交见发布说明与仓库内 `scripts/release/desktop/release-manifest.json`。
+
+## 定位与边界
+
+- 桌面版是 Docker Compose 之外的第二安装方式：下载安装包，按向导或一条命令安装，本机直接运行。
+- 仅本机单人使用。阅读端和管理端都只监听回环地址 `127.0.0.1`，不添加防火墙规则，不做端口转发，不开放局域网或公网访问。
+- 面向**全新安装**；不读取、不迁移 Docker 命名卷或任何旧 Docker 数据。
+- 安装和运行都不需要管理员权限或 root，也不需要 Docker、Node 或 Java。
+- 桌面版不包含 AI 分析配置。
+- 桌面版不是 Docker 部署的替代运维入口；生产环境的 Docker、Nginx 和公网入口不受影响。
+
+## 系统要求
+
+- Windows 10 22H2 或 Windows 11（x64）。
+- Linux x64（glibc）：Ubuntu 22.04/24.04、Debian 12、Fedora 40 及以上。GNOME 桌面需要启用 AppIndicator 扩展才能显示托盘图标。
+- 安装包自带 JRE 17 与媒体工具，无需另装 Docker、Node、Java、ffmpeg。
+- 安装包体积较大（含完整媒体工具与 JRE）；漫画库占用的磁盘空间取决于导入内容。
+
+## Windows 安装
+
+### 安装
+
+1. 从 Releases 下载 `ComicAtlas-Setup-<version>-windows-x64.exe`。
+2. 双击运行安装向导。安装为当前用户安装，默认目录是 `%LOCALAPPDATA%\Programs\ComicAtlas`，不会弹出 UAC 提权。
+3. 安装向导的附加任务：
+   - “登录 Windows 时启动 ComicAtlas”（默认勾选）。
+   - “创建桌面快捷方式”（默认不勾选）。
+4. 安装完成后默认启动托盘。
+
+### SmartScreen 提示
+
+安装包首版未做代码签名，Windows 可能显示“已保护你的电脑”。确认文件来自上面的 Releases 页面后，点击“更多信息” → “仍要运行”。请勿为此关闭系统安全功能。
+
+### 首次启动与入口
+
+- 托盘启动后台服务并等待健康检查，成功后打开阅读端 `http://127.0.0.1:18078/`。
+- 管理端为 `http://127.0.0.1:18079/manage`。
+- 托盘菜单：打开 ComicAtlas、打开管理、打开数据目录、查看日志、重启、退出。
+
+### 目录
+
+配置根固定为 `%LOCALAPPDATA%\ComicAtlas`：
+
+```text
+%LOCALAPPDATA%\ComicAtlas\
+  config.json       # 托盘配置，包含 dataRoot
+  logs\             # 后端与托盘日志
+  runtime\          # 托盘锁与运行状态
+```
+
+默认数据根为 `%LOCALAPPDATA%\ComicAtlas\library`：
+
+```text
+%LOCALAPPDATA%\ComicAtlas\library\
+  data\        # SQLite、WAL/SHM、mihon 数据
+  media\       # 媒体、封面、元数据与导出
+  import\      # 导入暂存
+  backups\     # SQLite 备份与升级前快照
+  scratch\     # 图片/转码临时文件
+```
+
+### 修改数据根
+
+编辑 `<配置根>\config.json` 中的 `dataRoot`，保存后通过托盘菜单“重启”生效。数据根必须位于本地文件系统、与配置根相互独立，不要使用网络盘、FAT32 或需要管理员权限的目录；数据根变更不会自动搬移已有数据。
+
+### 端口
+
+默认阅读端 `18078`、管理端 `18079`，都只绑定 `127.0.0.1`。端口被占用时托盘会自动尝试后续端口对并把结果写回 `config.json`；也可以手动修改 `config.json` 的 `readingPort`/`managementPort` 后重启。若占用者已是运行中的 ComicAtlas，托盘会直接打开已有实例，不再启动第二个后台。
+
+### 备份
+
+- 托盘菜单可打开数据目录；SQLite 快照也可通过命令生成：
+  `%LOCALAPPDATA%\Programs\ComicAtlas\comicatlas-tray.exe --backup-sqlite`
+- 默认写入 `<数据根>\backups\upgrade-<version>-<时间戳>.db`；也可以传入一个绝对路径参数指定目标。
+- 升级时安装器会用旧托盘先做一次 SQLite 快照，快照失败会中止安装。
+
+### 升级
+
+直接运行新版本的 `ComicAtlas-Setup-<version>-windows-x64.exe`：安装器会先停止旧托盘、生成升级前 SQLite 快照，再覆盖程序文件。配置根与数据根保留，升级后由新版本执行数据库迁移。保留数据重装不会丢失数据。
+
+### 卸载
+
+在“设置 → 应用”或开始菜单卸载 ComicAtlas。卸载默认保留 `%LOCALAPPDATA%\ComicAtlas` 中的配置与数据，重新安装后可继续使用；只有在卸载向导中明确选择删除数据并二次确认后才会删除，删除后无法恢复。
+
+### 日志
+
+日志位于 `%LOCALAPPDATA%\ComicAtlas\logs\`：后端为 `backend-*.log`，托盘为 `tray.log`。日志只保存在本机，不会自动上传。
+
+## Linux 安装
+
+### 下载与安装
+
+推荐下载并运行自解压安装包 `ComicAtlas-<version>-linux-x64.run`：
+
+```sh
+chmod +x ComicAtlas-<version>-linux-x64.run
+./ComicAtlas-<version>-linux-x64.run          # 交互式
+./ComicAtlas-<version>-linux-x64.run --yes    # 自动确认默认值
+```
+
+`--yes` 外还可附加 `--no-autostart`（不创建登录自启项）和 `--no-launch`（安装后不立即启动）。
+
+安装器禁止以 root 或 sudo 运行，默认安装到 `~/.local/opt/comicatlas`，并创建命令软链 `~/.local/bin/comicatlas`。
+
+也可以下载 `.tar.gz`：解压后进入 `ComicAtlas/` 目录执行 `./install.sh` 完成桌面集成，或直接运行其中的托盘程序。
+
+### 目录与桌面集成
+
+- 程序目录：`~/.local/opt/comicatlas`
+- 配置根：`${XDG_CONFIG_HOME:-~/.config}/comicatlas`
+- 数据根：`${XDG_DATA_HOME:-~/.local/share}/comicatlas`（子目录与 Windows 相同：`data/`、`media/`、`import/`、`backups/`、`scratch/`）
+- 桌面项：`~/.local/share/applications/comicatlas.desktop`
+- 登录自启：`~/.config/autostart/comicatlas.desktop`（安装时可选）
+
+配置根保存 `config.json`、`logs/` 和 `runtime/`；修改数据根或端口的方式与 Windows 相同。
+
+### 托盘与回退
+
+- 托盘依赖 GTK3 与 AppIndicator。GNOME 桌面请启用 AppIndicator 扩展以显示托盘图标。
+- 若桌面没有托盘支持（例如无图形会话），程序退化为“后台启动 + 桌面图标”模式：阅读端仍为 `http://127.0.0.1:18078/`，管理端仍为 `http://127.0.0.1:18079/manage`，可用 `comicatlas --stop` 停止、`comicatlas --status` 查看状态。
+
+### 升级、卸载与日志
+
+- 升级：再次运行新版本 `.run`。安装器检测到旧托盘后先 `--stop`，有配置时先 `--backup-sqlite`，快照失败会中止安装；配置根与数据根保留。
+- 卸载：执行 `~/.local/opt/comicatlas/uninstall.sh`。默认保留配置和数据；加 `--delete-data` 删除，交互模式下仍会二次确认。
+- 日志位于 `<配置根>/logs/`，备份默认写入 `<数据根>/backups/`，端口与 Windows 相同。
+
+## 通用操作
+
+- 首次启动后浏览器入口为 `http://127.0.0.1:18078/`，管理端为 `http://127.0.0.1:18079/manage`。
+- 托盘为单实例；重复启动会打开已有实例，不会再起第二个后台。
+- 退出托盘会优雅停止后台，不遗留 `comicatlas` 或 `java` 进程。
+- 命令行（Windows 用 `comicatlas-tray.exe`，Linux 用软链 `comicatlas`）：
+  - `--status` 查看运行状态
+  - `--open` 打开阅读端
+  - `--stop` 停止托盘与后台
+  - `--backup-sqlite [绝对路径]` 生成 SQLite 快照
+  - `--version` 显示版本
+- 端口冲突、托盘不显示或启动失败时，先查看 `<配置根>/logs/` 下的日志；后端启动失败会给出日志路径。
+
+## 第三方许可
+
+- 本项目采用 MIT 许可证。
+- 安装包随附第三方组件：FFmpeg（GPL 构建，含 x264）、libwebp、libjpeg-turbo、Eclipse Temurin 17 JRE，以及 Mihon 宿主。
+- 许可文本随安装目录/安装包内的 `licenses/` 提供；GPL 组件的源码获取方式参见发布仓库及各组件上游。分发安装包时需同时遵守对应组件的许可条件。
+
+## 本机使用边界
+
+桌面版只用于本机个人使用。请勿将 `18078`/`18079` 通过反向代理、FRP 或其他方式暴露到公网；管理端没有登录和权限体系。
