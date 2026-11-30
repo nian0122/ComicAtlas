@@ -1,0 +1,11 @@
+{
+  "desktopVersion": "0.1.0",
+  "source": {
+    "releaseRef": "desktop-v0.1.0",
+    "goCommit": "",
+    "webCommit": ""
+  },
+  "tools": {},
+  "jre": {},
+  "mihonHost": {}
+}
