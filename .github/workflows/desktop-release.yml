@@ -1,0 +1,774 @@
+name: 桌面安装包构建与发布
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '桌面版本号，例如 0.1.0'
+        required: true
+        type: string
+      publish:
+        description: '创建或更新 GitHub Release'
+        required: false
+        default: false
+        type: boolean
+      prerelease:
+        description: '标记为预发布'
+        required: false
+        default: false
+        type: boolean
+  push:
+    tags:
+      - 'desktop-v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  frontend:
+    name: 前端构建
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: 安装 Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: 构建前端
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+          pnpm --version
+          cd web
+          pnpm install --frozen-lockfile
+          pnpm build
+          test -f dist/index.html
+      - name: 上传前端产物
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+
+  mihon-host:
+    name: Mihon 宿主构建
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: 安装 JDK 21
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: 安装 Gradle 8.14.3
+        uses: gradle/actions/setup-gradle@8379f6a1328ee0e06e2bb424dadb7b159856a326
+        with:
+          gradle-version: '8.14.3'
+      - name: 构建并检查 Mihon 宿主
+        shell: bash
+        working-directory: go/services/mihon-host
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --console=plain shadowJar
+          mkdir -p "$GITHUB_WORKSPACE/dist/desktop/mihon"
+          mapfile -t jars < <(find build/libs -maxdepth 1 -type f -name '*-all.jar')
+          if [ "${#jars[@]}" -ne 1 ]; then
+            echo "期望 build/libs 下恰好一个 *-all.jar，实际 ${#jars[@]} 个" >&2
+            exit 1
+          fi
+          dest="$GITHUB_WORKSPACE/dist/desktop/mihon/mihon-host-all.jar"
+          cp "${jars[0]}" "$dest"
+          listing="$RUNNER_TEMP/mihon-host-contents.txt"
+          jar tf "$dest" > "$listing"
+          grep -qx 'comicatlas/host/MainKt.class' "$listing"
+          rm -f "$listing"
+      - name: 上传 Mihon 宿主
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mihon-host
+          path: dist/desktop/mihon
+          if-no-files-found: error
+
+  media-tools-linux:
+    name: Linux 媒体工具
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: 缓存 Linux 媒体工具
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: dist/desktop/tools
+          key: desktop-tools-linux-v1-${{ hashFiles('scripts/release/desktop/tools.lock.json') }}
+      - name: 构建 Linux 媒体工具
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/release/desktop/fetch-tools.sh --skip-jre
+          for tool in ffmpeg ffprobe cwebp dwebp djpeg; do
+            test -x "dist/desktop/tools/$tool" || {
+              echo "缺少可执行文件 dist/desktop/tools/$tool" >&2
+              exit 1
+            }
+          done
+      - name: 上传 Linux 媒体工具
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-tools
+          path: dist/desktop/tools
+          if-no-files-found: error
+
+  media-tools-windows:
+    name: Windows 媒体工具
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: 安装 MSYS2 UCRT64 工具链
+        uses: msys2/setup-msys2@fb197b72ce45fb24f17bf3f807a388985654d1f2
+        with:
+          msystem: UCRT64
+          update: true
+          path-type: inherit
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-cmake
+            make
+            nasm
+            tar
+            xz
+            diffutils
+            curl
+            jq
+      - name: 缓存 Windows 媒体工具
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: dist/desktop/tools
+          key: desktop-tools-windows-v1-${{ hashFiles('scripts/release/desktop/tools.lock.json') }}
+      - name: 构建 Windows 媒体工具（MSYS2 固定源码）
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          export PATH="/ucrt64/bin:/usr/bin:/bin"
+
+          ROOT="$(pwd)"
+          TOOLS="$ROOT/dist/desktop/tools"
+          WORK="$ROOT/dist/desktop/.build/windows-tools"
+          PREFIX="$WORK/prefix"
+          LOCK="$ROOT/scripts/release/desktop/tools.lock.json"
+          NPROC="$(nproc)"
+          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
+          export LDFLAGS="-static"
+
+          lock_get() {
+            jq -r ".mediaToolSources.\"$1\".$2" "$LOCK"
+          }
+
+          download_verified() {
+            local key="$1" dest="$2" url expected actual
+            url="$(lock_get "$key" url)"
+            expected="$(lock_get "$key" sha256)"
+            if [ -z "$url" ] || [ "$url" = "null" ] || [ -z "$expected" ] || [ "$expected" = "null" ]; then
+              echo "锁文件缺少 $key 的 url 或 sha256" >&2
+              exit 1
+            fi
+            mkdir -p "$(dirname "$dest")"
+            echo "下载 $key: $url"
+            curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$dest" "$url"
+            actual="$(sha256sum "$dest" | awk '{print $1}')"
+            if [ "$actual" != "$expected" ]; then
+              echo "$key SHA-256 校验失败：期望 $expected，实际 $actual" >&2
+              exit 1
+            fi
+            echo "SHA-256 通过：$key"
+          }
+
+          verify_tool() {
+            local exe="$1" expected="$2" out first
+            out="$("$exe" -version 2>&1 || true)"
+            first="${out%%$'\n'*}"
+            printf '%s: %s\n' "$(basename "$exe")" "$first"
+            if [[ "$out" != *"$expected"* ]]; then
+              echo "$(basename "$exe") 版本未报告 $expected" >&2
+              return 1
+            fi
+          }
+
+          deny_dlls=(
+            libgcc_s_seh-1.dll
+            libgcc_s_dw2-1.dll
+            libstdc++-6.dll
+            libwinpthread-1.dll
+            libpng16-16.dll
+            libpng16.dll
+            zlib1.dll
+            libjpeg-8.dll
+            libjpeg-62.dll
+            jpeg62.dll
+            libwebp-7.dll
+            libsharpyuv-0.dll
+          )
+
+          verify_all() {
+            local tool deps bad
+            for tool in ffmpeg.exe ffprobe.exe cwebp.exe dwebp.exe djpeg.exe; do
+              [ -f "$TOOLS/$tool" ] || return 1
+            done
+            if [ -n "$(find "$TOOLS" -maxdepth 1 -type f -iname '*.dll' -print -quit)" ]; then
+              echo "工具目录混入了 DLL：$TOOLS" >&2
+              return 1
+            fi
+            verify_tool "$TOOLS/ffmpeg.exe" '5.1.9' || return 1
+            verify_tool "$TOOLS/ffprobe.exe" '5.1.9' || return 1
+            verify_tool "$TOOLS/cwebp.exe" '1.6.0' || return 1
+            verify_tool "$TOOLS/dwebp.exe" '1.6.0' || return 1
+            verify_tool "$TOOLS/djpeg.exe" '3.2.0' || return 1
+            for tool in ffmpeg.exe ffprobe.exe cwebp.exe dwebp.exe djpeg.exe; do
+              deps="$(objdump -p "$TOOLS/$tool" | sed -n 's/^[[:space:]]*DLL Name: //p' | tr '[:upper:]' '[:lower:]')"
+              for bad in "${deny_dlls[@]}"; do
+                if [[ $'\n'"$deps"$'\n' == *$'\n'"$bad"$'\n'* ]]; then
+                  echo "$tool 依赖非系统 DLL：$bad" >&2
+                  return 1
+                fi
+              done
+              echo "$tool 导入的 DLL："
+              printf '%s\n' "$deps" | sed 's/^/  /'
+            done
+            return 0
+          }
+
+          if verify_all; then
+            echo "缓存命中：Windows 媒体工具已存在且版本与静态依赖校验通过，跳过构建。"
+            exit 0
+          fi
+
+          rm -rf "$WORK" "$TOOLS"
+          mkdir -p "$WORK/src" "$PREFIX" "$TOOLS"
+
+          echo '==> 构建 x264'
+          download_verified x264 "$WORK/x264.tar.gz"
+          mkdir -p "$WORK/src/x264"
+          tar -xzf "$WORK/x264.tar.gz" -C "$WORK/src/x264" --strip-components=1
+          (
+            cd "$WORK/src/x264"
+            ./configure --prefix="$PREFIX" --enable-static --disable-cli --disable-opencl --bit-depth=8 --chroma-format=420
+            make -j"$NPROC"
+            make install
+          )
+
+          echo '==> 构建 FFmpeg 5.1.9'
+          download_verified ffmpeg "$WORK/ffmpeg.tar.xz"
+          mkdir -p "$WORK/src/ffmpeg"
+          tar -xJf "$WORK/ffmpeg.tar.xz" -C "$WORK/src/ffmpeg" --strip-components=1
+          (
+            cd "$WORK/src/ffmpeg"
+            ./configure --prefix="$PREFIX" \
+              --disable-autodetect --disable-everything \
+              --enable-gpl --enable-libx264 --pkg-config-flags=--static \
+              --disable-network --disable-doc --disable-debug --enable-small \
+              --enable-ffmpeg --enable-ffprobe --enable-protocol=file \
+              --enable-demuxer=mov,matroska,avi --enable-muxer=mp4,matroska,webm,image2 \
+              --enable-decoder=h264,hevc,vp8,vp9,mpeg4,mjpeg,aac,mp3,opus,vorbis,rawvideo,pcm_s16le \
+              --enable-parser=h264,hevc,vp8,vp9,mpeg4video,aac,mpegaudio,opus,vorbis \
+              --enable-encoder=mpeg4,libx264,aac,mjpeg --enable-indev=lavfi \
+              --enable-filter=color,format,scale,pad,aresample,anull,sine
+            make -j"$NPROC"
+            make install
+          )
+          cp "$PREFIX/bin/ffmpeg.exe" "$PREFIX/bin/ffprobe.exe" "$TOOLS/"
+
+          echo '==> 构建 libjpeg-turbo 3.2.0 djpeg'
+          download_verified libjpegTurbo "$WORK/jpeg.tar.gz"
+          mkdir -p "$WORK/src/jpeg"
+          tar -xzf "$WORK/jpeg.tar.gz" -C "$WORK/src/jpeg" --strip-components=1
+          {
+            echo '#if defined(_WIN32)'
+            echo '#include <errno.h>'
+            echo '#include <sys/types.h>'
+            echo '/* MSYS2 UCRT64 不提供 fallocate；返回 ENOSYS 触发零字节写入回退。 */'
+            echo 'static int fallocate(int fd, int mode, long offset, long len) {'
+            echo '  (void)fd; (void)mode; (void)offset; (void)len;'
+            echo '  errno = ENOSYS;'
+            echo '  return -1;'
+            echo '}'
+            echo '#endif'
+            cat "$ROOT/go/tools/djpeg/backing_store.c"
+          } > "$WORK/src/jpeg/src/backing_store.c"
+          printf '\ntarget_sources(djpeg-static PRIVATE src/backing_store.c)\ntarget_link_options(djpeg-static PRIVATE -Wl,--wrap=jpeg_open_backing_store)\n' >> "$WORK/src/jpeg/CMakeLists.txt"
+          cmake -S "$(cygpath -w "$WORK/src/jpeg")" -B "$(cygpath -w "$WORK/jpeg-build")" -G 'MSYS Makefiles' \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$(cygpath -w "$PREFIX")" \
+            -DCMAKE_EXE_LINKER_FLAGS='-static' \
+            -DENABLE_SHARED=FALSE -DENABLE_STATIC=TRUE -DWITH_TURBOJPEG=FALSE -DWITH_TOOLS=TRUE -DWITH_TESTS=FALSE
+          cmake --build "$(cygpath -w "$WORK/jpeg-build")" --target djpeg-static --parallel "$NPROC"
+          djpeg_bin="$(find "$WORK/jpeg-build" -maxdepth 1 -type f \( -name 'djpeg-static' -o -name 'djpeg-static.exe' \) -print -quit)"
+          if [ -z "$djpeg_bin" ]; then
+            echo '未生成 djpeg-static' >&2
+            exit 1
+          fi
+          cp "$djpeg_bin" "$TOOLS/djpeg.exe"
+
+          echo '==> 构建 libwebp 1.6.0'
+          download_verified libwebp "$WORK/webp.tar.gz"
+          mkdir -p "$WORK/src/webp"
+          tar -xzf "$WORK/webp.tar.gz" -C "$WORK/src/webp" --strip-components=1
+          (
+            cd "$WORK/src/webp"
+            ./configure --prefix="$PREFIX" --disable-shared --enable-static \
+              --disable-gl --disable-sdl --disable-tiff --disable-gif --disable-jpeg --disable-wic \
+              LDFLAGS='-static' LIBS='-lz -lm'
+            make -j"$NPROC" LDFLAGS=-all-static
+            grep -q '#define WEBP_HAVE_PNG 1' src/webp/config.h
+            cp examples/cwebp.exe examples/dwebp.exe "$TOOLS/"
+          )
+
+          echo '==> 校验版本与静态依赖'
+          verify_all
+      - name: 上传 Windows 媒体工具
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-tools
+          path: dist/desktop/tools
+          if-no-files-found: error
+
+  package-windows:
+    name: Windows 安装包
+    needs: [frontend, mihon-host, media-tools-windows]
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      INPUT_VERSION: ${{ github.event.inputs.version }}
+      INPUT_PUBLISH: ${{ github.event.inputs.publish }}
+      INPUT_PRERELEASE: ${{ github.event.inputs.prerelease }}
+      HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' && secrets.WINDOWS_CERT_PASSWORD != '' }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: 解析版本与发布开关
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
+            VERSION="$INPUT_VERSION"
+            PUBLISH="$INPUT_PUBLISH"
+            PRERELEASE="$INPUT_PRERELEASE"
+          else
+            VERSION="${GITHUB_REF_NAME#desktop-v}"
+            PUBLISH='true'
+            if [[ "$VERSION" == *-* ]]; then PRERELEASE='true'; else PRERELEASE='false'; fi
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.+-]+)?$ ]]; then
+            echo "版本号格式无效：$VERSION" >&2
+            exit 1
+          fi
+          if [ "$EVENT_NAME" != 'workflow_dispatch' ] && [ "$GITHUB_REF_NAME" != "desktop-v$VERSION" ]; then
+            echo "标签 $GITHUB_REF_NAME 与解析版本 $VERSION 不一致" >&2
+            exit 1
+          fi
+          {
+            echo "VERSION=$VERSION"
+            echo "PUBLISH=$PUBLISH"
+            echo "PRERELEASE=$PRERELEASE"
+          } >> "$GITHUB_ENV"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "版本：$VERSION，发布：$PUBLISH，预发布：$PRERELEASE"
+      - name: 安装 Go 1.27.3
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version: '1.27.3'
+          cache-dependency-path: go/go.sum
+      - name: 安装 MinGW 与 Inno Setup
+        shell: pwsh
+        run: |
+          choco install mingw --no-progress -y
+          choco install innosetup --no-progress -y
+      - name: 下载前端产物
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: web-dist
+          path: web/dist
+      - name: 下载 Mihon 宿主
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: mihon-host
+          path: dist/desktop/mihon
+      - name: 下载 Windows 媒体工具
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: windows-tools
+          path: dist/desktop/tools
+      - name: 获取 Windows JRE
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/release/desktop/fetch-tools.ps1 -SkipTools
+      - name: 构建 Windows 安装包
+        shell: pwsh
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pwsh -NoProfile -File scripts/release/desktop/windows/build.ps1 `
+            -Version $env:VERSION `
+            -ToolsDir dist/desktop/tools `
+            -JreDir dist/desktop/jre `
+            -MihonJar dist/desktop/mihon/mihon-host-all.jar `
+            -InnoSetup ISCC.exe `
+            -BashPath "C:\Program Files\Git\bin\bash.exe"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Windows 安装包构建失败，退出码 $LASTEXITCODE"
+          }
+          Copy-Item -LiteralPath 'dist/desktop/windows/ComicAtlas/build-info.json' -Destination 'dist/desktop/windows/build-info.json' -Force
+      - name: 签名 Windows 安装包（可选）
+        if: env.HAS_WINDOWS_CERT == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pfx = Join-Path $env:RUNNER_TEMP 'comicatlas-signing.pfx'
+          [System.IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+          $setup = Get-ChildItem -Path 'dist/desktop/windows' -Filter 'ComicAtlas-Setup-*-windows-x64.exe' | Select-Object -First 1
+          if ($null -eq $setup) {
+            throw '找不到待签名的 Windows 安装包'
+          }
+          $signtool = Get-ChildItem -Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Recurse -Filter 'signtool.exe' -ErrorAction Stop |
+            Where-Object { $_.FullName -match '\\x64\\' } |
+            Select-Object -First 1
+          if ($null -eq $signtool) {
+            throw '找不到 Windows SDK signtool.exe'
+          }
+          & $signtool.FullName sign /fd SHA256 /td SHA256 /tr 'http://timestamp.digicert.com' /f $pfx /p $env:WINDOWS_CERT_PASSWORD $setup.FullName
+          if ($LASTEXITCODE -ne 0) {
+            throw "signtool 签名失败，退出码 $LASTEXITCODE"
+          }
+          Write-Output "已签名：$($setup.FullName)"
+      - name: 清理临时签名证书
+        if: always()
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'comicatlas-signing.pfx'
+          if (Test-Path -LiteralPath $pfx) {
+            Remove-Item -LiteralPath $pfx -Force
+          }
+      - name: 记录未签名
+        if: env.HAS_WINDOWS_CERT != 'true'
+        shell: pwsh
+        run: Write-Output '未提供 Windows 代码签名证书，安装包保持未签名。'
+      - name: 上传 Windows 安装包
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-package
+          path: |
+            dist/desktop/windows/ComicAtlas-Setup-*-windows-x64.exe
+            dist/desktop/windows/build-info.json
+          if-no-files-found: error
+
+  package-linux:
+    name: Linux 安装包
+    needs: [frontend, mihon-host, media-tools-linux]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      INPUT_VERSION: ${{ github.event.inputs.version }}
+      INPUT_PUBLISH: ${{ github.event.inputs.publish }}
+      INPUT_PRERELEASE: ${{ github.event.inputs.prerelease }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: 解析版本与发布开关
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
+            VERSION="$INPUT_VERSION"
+            PUBLISH="$INPUT_PUBLISH"
+            PRERELEASE="$INPUT_PRERELEASE"
+          else
+            VERSION="${GITHUB_REF_NAME#desktop-v}"
+            PUBLISH='true'
+            if [[ "$VERSION" == *-* ]]; then PRERELEASE='true'; else PRERELEASE='false'; fi
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.+-]+)?$ ]]; then
+            echo "版本号格式无效：$VERSION" >&2
+            exit 1
+          fi
+          if [ "$EVENT_NAME" != 'workflow_dispatch' ] && [ "$GITHUB_REF_NAME" != "desktop-v$VERSION" ]; then
+            echo "标签 $GITHUB_REF_NAME 与解析版本 $VERSION 不一致" >&2
+            exit 1
+          fi
+          {
+            echo "VERSION=$VERSION"
+            echo "PUBLISH=$PUBLISH"
+            echo "PRERELEASE=$PRERELEASE"
+          } >> "$GITHUB_ENV"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "版本：$VERSION，发布：$PUBLISH，预发布：$PRERELEASE"
+      - name: 安装 Go 1.27.3
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version: '1.27.3'
+          cache-dependency-path: go/go.sum
+      - name: 安装 Linux 构建依赖
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libayatana-appindicator3-dev build-essential pkg-config \
+            makeself file ca-certificates xz-utils
+      - name: 下载前端产物
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: web-dist
+          path: web/dist
+      - name: 下载 Mihon 宿主
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: mihon-host
+          path: dist/desktop/mihon
+      - name: 下载 Linux 媒体工具
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: linux-tools
+          path: dist/desktop/tools
+      - name: 恢复 Linux 工具可执行权限
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod 0755 \
+            dist/desktop/tools/ffmpeg \
+            dist/desktop/tools/ffprobe \
+            dist/desktop/tools/cwebp \
+            dist/desktop/tools/dwebp \
+            dist/desktop/tools/djpeg
+      - name: 获取 Linux JRE
+        shell: bash
+        run: bash scripts/release/desktop/fetch-tools.sh --skip-tools
+      - name: 构建 Linux 安装包
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/release/desktop/linux/build.sh "$VERSION" \
+            "$PWD/dist/desktop/tools" \
+            "$PWD/dist/desktop/jre" \
+            "$PWD/dist/desktop/mihon/mihon-host-all.jar"
+          cp dist/desktop/linux/ComicAtlas/build-info.json dist/desktop/linux/build-info.json
+      - name: 上传 Linux 安装包
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-package
+          path: |
+            dist/desktop/linux/ComicAtlas-*-linux-x64.run
+            dist/desktop/linux/ComicAtlas-*-linux-x64.tar.gz
+            dist/desktop/linux/build-info.json
+          if-no-files-found: error
+
+  release:
+    name: 发布
+    needs: [package-windows, package-linux]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    environment: desktop-release
+    permissions:
+      contents: write
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      INPUT_VERSION: ${{ github.event.inputs.version }}
+      INPUT_PUBLISH: ${{ github.event.inputs.publish }}
+      INPUT_PRERELEASE: ${{ github.event.inputs.prerelease }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: 解析版本与发布开关
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
+            VERSION="$INPUT_VERSION"
+            PUBLISH="$INPUT_PUBLISH"
+            PRERELEASE="$INPUT_PRERELEASE"
+          else
+            VERSION="${GITHUB_REF_NAME#desktop-v}"
+            PUBLISH='true'
+            if [[ "$VERSION" == *-* ]]; then PRERELEASE='true'; else PRERELEASE='false'; fi
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.+-]+)?$ ]]; then
+            echo "版本号格式无效：$VERSION" >&2
+            exit 1
+          fi
+          if [ "$EVENT_NAME" != 'workflow_dispatch' ] && [ "$GITHUB_REF_NAME" != "desktop-v$VERSION" ]; then
+            echo "标签 $GITHUB_REF_NAME 与解析版本 $VERSION 不一致" >&2
+            exit 1
+          fi
+          {
+            echo "VERSION=$VERSION"
+            echo "PUBLISH=$PUBLISH"
+            echo "PRERELEASE=$PRERELEASE"
+          } >> "$GITHUB_ENV"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "版本：$VERSION，发布：$PUBLISH，预发布：$PRERELEASE"
+      - name: 下载 Windows 安装包
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: windows-package
+          path: release-assets/windows
+      - name: 下载 Linux 安装包
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: linux-package
+          path: release-assets/linux
+      - name: 合并 build-info 并生成校验和
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - "$VERSION" <<'PY'
+          import json
+          import os
+          import sys
+          from datetime import datetime, timezone
+
+          version = sys.argv[1]
+          with open('release-assets/windows/build-info.json', encoding='utf-8') as handle:
+              windows = json.load(handle)
+          with open('release-assets/linux/build-info.json', encoding='utf-8') as handle:
+              linux = json.load(handle)
+
+          for name, info in (('windows', windows), ('linux', linux)):
+              if info.get('version') != version:
+                  raise SystemExit(f"{name} build-info 版本 {info.get('version')} 与 {version} 不一致")
+
+          commits = {windows.get('releaseCommit'), linux.get('releaseCommit')}
+          if len(commits) != 1 or not next(iter(commits)):
+              raise SystemExit(f"两个平台的 build-info releaseCommit 不一致或为空：{sorted(commits)}")
+          release_commit = next(iter(commits))
+
+          source = {}
+          manifest_path = 'scripts/release/desktop/release-manifest.json'
+          if os.path.exists(manifest_path):
+              with open(manifest_path, encoding='utf-8') as handle:
+                  manifest = json.load(handle)
+              source = manifest.get('source') or {}
+
+          built = sorted(value for value in (windows.get('builtAt'), linux.get('builtAt')) if value)
+          built_at = built[-1] if built else datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+          merged = {
+              'version': version,
+              'releaseCommit': release_commit,
+              'builtAt': built_at,
+              'source': {
+                  'goCommit': source.get('goCommit', ''),
+                  'webCommit': source.get('webCommit', ''),
+              },
+              'windows': windows,
+              'linux': linux,
+          }
+          with open('release-assets/build-info.json', 'w', encoding='utf-8') as handle:
+              json.dump(merged, handle, ensure_ascii=False, indent=2)
+              handle.write('\n')
+          PY
+
+          cp release-assets/windows/ComicAtlas-Setup-*-windows-x64.exe release-assets/
+          cp release-assets/linux/ComicAtlas-*-linux-x64.run release-assets/
+          cp release-assets/linux/ComicAtlas-*-linux-x64.tar.gz release-assets/
+
+          win_asset="$(basename "$(ls release-assets/ComicAtlas-Setup-*-windows-x64.exe)")"
+          run_asset="$(basename "$(ls release-assets/ComicAtlas-*-linux-x64.run)")"
+          tar_asset="$(basename "$(ls release-assets/ComicAtlas-*-linux-x64.tar.gz)")"
+          printf '%s\n' "$win_asset" "$run_asset" "$tar_asset" 'build-info.json' | LC_ALL=C sort > release-assets/.asset-order
+          while IFS= read -r asset; do
+            ( cd release-assets && sha256sum "$asset" )
+          done < release-assets/.asset-order > release-assets/SHA256SUMS
+          rm -f release-assets/.asset-order
+          cat release-assets/SHA256SUMS
+      - name: 上传发布元数据
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-metadata
+          path: |
+            release-assets/SHA256SUMS
+            release-assets/build-info.json
+          if-no-files-found: error
+      - name: 创建或更新 GitHub Release
+        if: steps.resolve.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="desktop-v$VERSION"
+          win_asset="$(basename "$(ls release-assets/ComicAtlas-Setup-*-windows-x64.exe)")"
+          run_asset="$(basename "$(ls release-assets/ComicAtlas-*-linux-x64.run)")"
+          tar_asset="$(basename "$(ls release-assets/ComicAtlas-*-linux-x64.tar.gz)")"
+          assets=(
+            "release-assets/$win_asset"
+            "release-assets/$run_asset"
+            "release-assets/$tar_asset"
+            'release-assets/SHA256SUMS'
+            'release-assets/build-info.json'
+          )
+          notes_file="docs/releases/$tag.md"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag 已存在，更新标题、预发布标记与资产（--clobber）"
+            gh release edit "$tag" --title "ComicAtlas Desktop $VERSION"
+            if [ "$PRERELEASE" = 'true' ]; then
+              gh release edit "$tag" --prerelease
+            else
+              gh release edit "$tag" --prerelease=false
+            fi
+            if [ -f "$notes_file" ]; then
+              gh release edit "$tag" --notes-file "$notes_file"
+            fi
+            gh release upload "$tag" "${assets[@]}" --clobber
+          else
+            echo "创建 Release $tag"
+            create_args=(--title "ComicAtlas Desktop $VERSION")
+            if [ "$PRERELEASE" = 'true' ]; then
+              create_args+=(--prerelease)
+            fi
+            if [ -f "$notes_file" ]; then
+              create_args+=(--notes-file "$notes_file")
+            else
+              create_args+=(--generate-notes)
+            fi
+            if [ "$EVENT_NAME" = 'push' ]; then
+              gh release create "$tag" "${create_args[@]}" --verify-tag "${assets[@]}"
+            else
+              gh release create "$tag" "${create_args[@]}" --target "$GITHUB_SHA" "${assets[@]}"
+            fi
+          fi
