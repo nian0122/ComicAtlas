@@ -16,6 +16,7 @@ usage() {
   --yes           非交互安装，自动启动项与启动行为使用默认值（均为是）
   --no-autostart  不创建登录自启项，并移除已有自启项
   --no-launch     安装完成后不启动托盘
+  --install-dir <path>  安装到指定绝对路径（默认 ~/.local/opt/comicatlas）
 EOF
 }
 
@@ -34,23 +35,36 @@ ASSUME_YES=0
 WANT_AUTOSTART=''
 WANT_LAUNCH=''
 
-for arg in "$@"; do
-  case "$arg" in
+INSTALL_DIR=''
+while [[ $# -gt 0 ]]; do
+  case "$1" in
     --yes|-y)
       ASSUME_YES=1
+      shift
       ;;
     --no-autostart)
       WANT_AUTOSTART=0
+      shift
       ;;
     --no-launch)
       WANT_LAUNCH=0
+      shift
+      ;;
+    --install-dir)
+      [[ $# -ge 2 ]] || fail '--install-dir 需要一个绝对路径'
+      INSTALL_DIR="$2"
+      shift 2
+      ;;
+    --install-dir=*)
+      INSTALL_DIR="${1#*=}"
+      shift
       ;;
     -h|--help)
       usage
       exit 0
       ;;
     *)
-      fail "未知参数：$arg"
+      fail "未知参数：$1"
       ;;
   esac
 done
@@ -58,10 +72,19 @@ done
 SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 [[ -n "${HOME:-}" ]] || fail "HOME 未设置，无法确定用户目录"
-INSTALL_DIR="$HOME/.local/opt/comicatlas"
+if [[ -z "$INSTALL_DIR" ]]; then
+  INSTALL_DIR="$HOME/.local/opt/comicatlas"
+fi
+case "$INSTALL_DIR" in
+  /*) ;;
+  *) fail "安装目录必须是绝对路径：$INSTALL_DIR" ;;
+esac
+if [[ "$INSTALL_DIR" == '/' ]]; then
+  fail '安装目录不能是 /'
+fi
 BIN_DIR="$HOME/.local/bin"
-DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/comicatlas"
-CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/comicatlas"
+CONFIG_ROOT="$INSTALL_DIR"
+DATA_ROOT="$INSTALL_DIR/library"
 APPLICATIONS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 
