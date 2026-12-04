@@ -1,9 +1,9 @@
 {
-  "desktopVersion": "0.1.0",
+  "desktopVersion": "0.1.1",
   "source": {
-    "releaseRef": "desktop-v0.1.0",
-    "goCommit": "b61f33b8d90190e610e083ccdb119ca9668c6aa9",
-    "webCommit": "e35fd853cabd20a8640556a91300f58d12182563"
+    "releaseRef": "desktop-v0.1.1",
+    "goCommit": "ead56ce28316e17d3b1d4f9c417a01103ec7304f",
+    "webCommit": "3199364c2365dde816ee5723f39d7d86b1291205"
   },
   "tools": {
     "ffmpeg": "5.1.9",
@@ -18,13 +18,13 @@
   },
   "mihonHost": {
     "source": "go/services/mihon-host",
-    "sourceRef": "desktop-v0.1.0",
+    "sourceRef": "desktop-v0.1.1",
     "buildJdk": "21",
     "runtimeJre": "17"
   },
   "windows": {
-    "version": "0.1.0",
-    "installer": "ComicAtlas-Setup-0.1.0-windows-x64.exe",
+    "version": "0.1.1",
+    "installer": "ComicAtlas-Setup-0.1.1-windows-x64.exe",
     "binaries": [
       "comicatlas.exe",
       "comicatlas-tray.exe"
