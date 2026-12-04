@@ -5,7 +5,8 @@
 ## 定位与边界
 
 - 桌面版是 Docker Compose 之外的第二安装方式：下载安装包，按向导或一条命令安装，本机直接运行。
-- 仅本机单人使用。阅读端和管理端都只监听回环地址 `127.0.0.1`，不添加防火墙规则，不做端口转发，不开放局域网或公网访问。
+- 默认仅本机单人使用：阅读端和管理端都只监听回环地址 `127.0.0.1`。如需在同一局域网访问，可在 `config.json` 把 `readingBind` / `managementBind` 改为 `0.0.0.0` 或具体局域网 IPv4，并自行用防火墙限制来源；管理端没有登录认证。
+- 安装包内置在线书源与 Mihon 扩展宿主；使用在线来源需要能访问来源站点，Cloudflare 求解器需另行常驻，见 [在线书源](online-sources.md)。
 - 面向**全新安装**；不读取、不迁移 Docker 命名卷或任何旧 Docker 数据。
 - 安装和运行都不需要管理员权限或 root，也不需要 Docker、Node 或 Java。
 - 桌面版不包含 AI 分析配置。
@@ -16,6 +17,7 @@
 - Windows 10 22H2 或 Windows 11（x64）。
 - Linux x64（glibc）：Ubuntu 22.04/24.04、Debian 12、Fedora 40 及以上。GNOME 桌面需要启用 AppIndicator 扩展才能显示托盘图标。
 - 安装包自带 JRE 17 与媒体工具，无需另装 Docker、Node、Java、ffmpeg。
+- 使用在线书源需要能访问来源站点；Cloudflare 挑战求解器（FlareSolverr/Byparr）可选，不随安装包提供。
 - 安装包体积较大（含完整媒体工具与 JRE）；漫画库占用的磁盘空间取决于导入内容。
 
 ## Windows 安装
@@ -35,7 +37,7 @@
 
 ### 首次启动与入口
 
-- 托盘启动后台服务并等待健康检查，成功后打开阅读端 `http://127.0.0.1:18078/`。
+- 托盘启动后台服务并等待健康检查；`openBrowserOnStart` 为 `true`（默认）时打开阅读端 `http://127.0.0.1:18078/`。
 - 管理端为 `http://127.0.0.1:18079/manage`。
 - 托盘菜单：打开 ComicAtlas、打开管理、打开数据目录、查看日志、重启、退出。
 
@@ -62,13 +64,56 @@
 
 `install.json` 记录安装版本、程序目录和安装时的默认数据根；如果之后修改了数据根，以 `config.json` 为准。默认数据根为 `<安装目录>\library`。
 
+### 配置
+
+`<安装目录>/config.json` 是托盘配置，`dataRoot` 是数据根的唯一权威来源。默认值：
+
+| 字段 | 默认 | 说明 |
+| --- | --- | --- |
+| `schema` | `1` | 配置结构版本，保持 1 |
+| `readingPort` | `18078` | 阅读端端口 |
+| `managementPort` | `18079` | 管理端端口 |
+| `readingBind` | `127.0.0.1` | 阅读端监听 IPv4；`0.0.0.0` 表示所有接口 |
+| `managementBind` | `127.0.0.1` | 管理端监听 IPv4；`0.0.0.0` 表示所有接口 |
+| `strictPorts` | `false` | `true` 时端口被占用直接失败；`false` 时按端口对递延 |
+| `dataRoot` | `<安装目录>/library` | 数据根绝对路径 |
+| `logLevel` | `INFO` | 后端日志级别 |
+| `autostart` | `true` | 登录时启动托盘 |
+| `openBrowserOnStart` | `true` | 启动后打开阅读端 |
+| `challengeSolver` | 空 | Cloudflare 求解器地址，空表示禁用 |
+| `challengeTimeout` | `60s` | 单次求解超时，`5s`..`180s` |
+| `challengeFallback` | `true` | 求解器已取到正文时直接返回 |
+
+修改后通过托盘菜单「重启」生效。`config.json` 损坏或字段非法时托盘会报告错误，不会静默覆盖；数据根变更不会自动搬移已有数据。
+
 ### 修改数据根
 
 编辑 `<安装目录>\config.json` 中的 `dataRoot`，保存后通过托盘菜单“重启”生效。数据根必须位于本地文件系统、由当前用户可写，不要使用网络盘、FAT32 或需要管理员权限的目录；数据根变更不会自动搬移已有数据。
 
 ### 端口
 
-默认阅读端 `18078`、管理端 `18079`，都只绑定 `127.0.0.1`。端口被占用时托盘会自动从 `readingPort` 起尝试后续端口对并把结果写回 `config.json`。手动修改端口时只改 `config.json` 的 `readingPort`（管理端固定为阅读端 +1，单独改 `managementPort` 会被覆盖）后重启；若占用者已是运行中的 ComicAtlas，托盘会直接打开已有实例，不再启动第二个后台。
+默认阅读端 `18078`、管理端 `18079`，分别读取 `readingPort` 和 `managementPort`，都默认绑定 `127.0.0.1`。
+
+- `strictPorts` 为 `false`（默认）：从配置的端口对开始，阅读/管理端口同时加 2 递延，找到可用端口后写回 `config.json`。
+- `strictPorts` 为 `true`：只使用配置端口，任一被占用直接失败，不自动改写配置。
+- 绑定地址只接受 IPv4 字面量；`0.0.0.0` 表示所有接口。改为局域网绑定后，管理端没有登录认证，必须用防火墙限制来源。
+- 若占用端口的是已运行的 ComicAtlas，托盘会直接打开已有实例，不再启动第二个后台。
+
+### 在线书源
+
+安装包内置 E-Hentai 与 Mihon 扩展宿主。管理端「来源」页可安装扩展、启停/分组来源、导入需要登录的站点 Cookie；阅读端 `/online` 浏览和搜索，`/favorites` 查看在线收藏与更新。
+
+使用 Cloudflare 托管挑战的来源时，在 `config.json` 设置：
+
+```json
+{
+  "challengeSolver": "http://127.0.0.1:8191",
+  "challengeTimeout": "60s",
+  "challengeFallback": true
+}
+```
+
+保存后通过托盘菜单「重启」生效。求解器进程（FlareSolverr/Byparr）不随安装包提供，需要手动常驻；`challengeSolver` 留空表示禁用。详细说明见 [在线书源](online-sources.md)。
 
 ### 备份
 
@@ -149,4 +194,4 @@ chmod +x ComicAtlas-<version>-linux-x64.run
 
 ## 本机使用边界
 
-桌面版只用于本机个人使用。请勿将 `18078`/`18079` 通过反向代理、FRP 或其他方式暴露到公网；管理端没有登录和权限体系。
+桌面版默认只用于本机个人使用。如需在同一局域网访问，可在 `config.json` 把 `readingBind` / `managementBind` 设为 `0.0.0.0` 或具体局域网 IPv4，并用防火墙限制来源；管理端没有登录和权限体系，不要通过反向代理、FRP 或其他方式暴露到公网。

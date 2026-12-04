@@ -1,6 +1,6 @@
 # ComicAtlas
 
-ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地目录后，在浏览器里阅读图片和视频，管理章节、进度、收藏与评价。3.0 使用 Go + SQLite 后端和 Vue 前端，通过 Docker Compose 一键部署。
+ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地目录，或接入在线书源，在浏览器里阅读图片和视频，管理章节、进度、收藏与评价。3.0 使用 Go + SQLite 后端和 Vue 前端，支持 Docker Compose 和 Windows/Linux 桌面安装。
 
 **当前版本**：v3.0.0（正式版）。变更与升级说明见 [3.0.0 发布说明](docs/releases/v3.0.0.md)，历史版本见 [Releases](https://github.com/nian0122/ComicAtlas/releases)。
 
@@ -8,16 +8,33 @@ ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地�
 
 ## 桌面安装（Windows/Linux）
 
-除 Docker Compose 外，Windows 和 Linux 桌面安装包通过 GitHub Releases 分发（tag `desktop-v<version>`）：从 [Releases](https://github.com/nian0122/ComicAtlas/releases) 获取后按向导或一条命令安装，本机回环运行，无需 Docker、Node 或 Java。安装、目录、端口、备份、升级与卸载步骤见 [桌面安装指南](docs/install-desktop.md)。桌面安装只是 Docker 之外的替代方式，下面的 Docker 使用方式不变。
+除 Docker Compose 外，Windows 和 Linux 桌面安装包通过 GitHub Releases 分发（tag `desktop-v<version>`）：从 [Releases](https://github.com/nian0122/ComicAtlas/releases) 获取后按向导或一条命令安装，默认本机回环运行，无需 Docker、Node 或 Java。`config.json` 可把阅读/管理绑定到局域网地址（管理端没有登录认证，需自行限制来源）。安装、目录、配置、端口、备份、升级与卸载步骤见 [桌面安装指南](docs/install-desktop.md)。桌面安装只是 Docker 之外的替代方式，下面的 Docker 使用方式不变。
 
 ## 功能
 
 - 导入：ZIP、CBZ（含 `.z01` 起的分卷）和本地目录。
-- 阅读：影院式图片阅读、视频连续播放、阅读进度、收藏、评价和阅读标记，支持续读。
+- 在线书源：内置 E-Hentai 与 Mihon 扩展源，支持来源浏览、多源搜索、分组/筛选/偏好、登录 Cookie、Cloudflare 挑战求解、在线收藏/追更/下载。
+- 阅读：影院式图片阅读、视频连续播放与按需控制层、移动端布局、阅读进度、收藏、评价和阅读标记，支持本地与在线续读。
 - 整理：分类、标签、元数据与封面编辑、章节排序、批量编辑和目录移动。
+- 在线工作台：管理端来源与扩展管理、作品详情、章节预览、下载与追更。
 - 媒体：轻量副本生成、高清副本释放、视频转码、存储统计与存储浏览。
 - 维护：任务中心、回收站与恢复、永久清理、定时 SQLite 快照、ZIP/CBZ 导出。
+- 桌面：Windows/Linux 安装包与托盘，配置与数据在安装目录，支持严格端口、监听地址与 Cloudflare 求解器配置。
 - 可选 AI：对接 OpenAI 兼容的视觉模型，按需生成元数据候选，默认关闭。
+
+## 在线书源
+
+管理端「来源」页（`http://127.0.0.1:18079/manage/sources`）可安装和启用 Mihon 扩展、管理来源、导入需要登录的站点 Cookie；阅读端 `/online` 浏览和搜索，收藏与更新在 `/favorites` 和在线工作台查看。在线来源需要访问第三方站点，来源改版或限流时可能失效。
+
+使用 Cloudflare 托管挑战的来源时，可另跑 FlareSolverr 或 Byparr 并在 `.env` 设置：
+
+```dotenv
+COMICATLAS_MIHON_CHALLENGE_SOLVER=http://host.docker.internal:8191
+COMICATLAS_MIHON_CHALLENGE_TIMEOUT=60s
+COMICATLAS_MIHON_CHALLENGE_FALLBACK=true
+```
+
+求解器进程不随镜像或安装包提供，需要手动常驻；留空表示禁用。详细说明见 [在线书源](docs/online-sources.md)。
 
 ## 系统要求
 
@@ -25,6 +42,7 @@ ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地�
 - Docker Compose v2.17 或更高版本（一键脚本会检查 `--wait` 支持）。
 - 首次构建会从源码编译 FFmpeg、x264、libjpeg-turbo 和 libwebp，需要访问 GitHub、Debian 软件源和 Google 存储；构建时间取决于机器和网络，通常需要十几分钟到更久，并占用数 GB 磁盘。也可以使用预构建镜像跳过首次编译。
 - 两个入口默认只绑定 `127.0.0.1`。同一个 Docker 主机只运行一个实例。
+- 在线书源需要能访问来源站点；使用 Cloudflare 托管挑战的来源时，可另跑 FlareSolverr/Byparr（可选）。
 
 ## 快速开始
 
@@ -174,6 +192,7 @@ AI 只在管理端手动触发时分析采样页面，结果作为整理候选�
 - 两个入口默认只绑定 `127.0.0.1`。管理接口没有登录和权限系统，请勿通过反向代理、FRP 或其他方式暴露到公网。
 - 使用专用导入目录；目录导入可能移动或重命名原始文件。
 - 不要用不同源码目录在同一 Docker 主机上启动多个实例，它们会共用 `comicatlas_database` 卷。
+- 在线来源内容由第三方站点提供，Mihon 扩展属于第三方代码；只安装可信来源的扩展，并遵守来源站点条款。
 
 ## 常用命令
 
@@ -194,6 +213,7 @@ rm -rf storage
 ## 文档与反馈
 
 - [发布说明](docs/releases/v3.0.0.md) · [历史版本](https://github.com/nian0122/ComicAtlas/releases)
+- [在线书源](docs/online-sources.md)
 - [OpenAPI 定义](go/docs/openapi.json)
 - 问题反馈请提交 [Issues](https://github.com/nian0122/ComicAtlas/issues)。这是个人项目，不承诺响应时间。
 
