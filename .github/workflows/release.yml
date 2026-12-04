@@ -237,8 +237,8 @@ jobs:
             args+=(--prerelease=false)
           fi
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag 已存在，更新标题、预发布标记与发布说明"
-            gh release edit "$tag" "${args[@]}" --notes-file "$notes"
+            echo "Release $tag 已存在，更新标题、预发布标记、发布状态与发布说明"
+            gh release edit "$tag" "${args[@]}" --draft=false --notes-file "$notes"
           else
             echo "创建 Release $tag"
             gh release create "$tag" "${args[@]}" --notes-file "$notes" --verify-tag
