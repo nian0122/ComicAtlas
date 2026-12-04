@@ -8,9 +8,15 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: '额外推送的镜像版本（可选，例如 3.0.0）'
+        required: false
+        type: string
 
 permissions:
   contents: read
+  packages: write
 
 concurrency:
   group: source-release-${{ github.ref }}
@@ -82,14 +88,22 @@ jobs:
           test -f dist/index.html
 
   image:
-    name: 发布源码镜像构建
+    name: 发布镜像构建与推送
     if: github.event_name != 'pull_request'
+    needs: [verify-tree, build-go, build-web]
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
         component: [go, web, ai]
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      REF_TYPE: ${{ github.ref_type }}
+      REF_NAME: ${{ github.ref_name }}
+      INPUT_VERSION: ${{ inputs.version }}
     steps:
       - name: 检出代码
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -108,12 +122,69 @@ jobs:
           $errors = $null
           [System.Management.Automation.Language.Parser]::ParseFile((Join-Path (Get-Location) 'start.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count) { throw $errors[0].Message }
-      - name: 构建发布源码镜像
+      - name: 解析镜像标签
+        id: meta
         shell: bash
         run: |
-          context=./${{ matrix.component }}
-          if [ '${{ matrix.component }}' = ai ]; then context=./go/services/ai; fi
-          docker build --target runtime --tag comicatlas-${{ matrix.component }}:release "$context"
+          set -euo pipefail
+          version=''
+          if [ "$REF_TYPE" = 'tag' ] && [[ "$REF_NAME" == v* ]]; then
+            version="${REF_NAME#v}"
+          elif [ "$REF_TYPE" = 'branch' ] && [[ "$REF_NAME" == release/v* ]]; then
+            version="${REF_NAME#release/v}"
+          elif [ -n "${INPUT_VERSION:-}" ]; then
+            version="$INPUT_VERSION"
+          fi
+          if [ -n "$version" ] && ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.+-]+)?$ ]]; then
+            echo "版本号格式无效：$version" >&2
+            exit 1
+          fi
+          tags=("sha-${GITHUB_SHA:0:12}")
+          if [ "$REF_TYPE" = 'branch' ] && [ "$REF_NAME" = 'main' ]; then
+            tags+=('edge')
+          fi
+          if [ -n "$version" ]; then
+            tags+=("$version")
+            if [[ "$version" != *-* ]]; then
+              tags+=('latest')
+            fi
+          fi
+          joined="$(IFS=,; echo "${tags[*]}")"
+          {
+            echo "tags=$joined"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+          echo "镜像标签：$joined"
+      - name: 登录 GHCR
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: 构建并推送镜像
+        shell: bash
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          context="./${{ matrix.component }}"
+          if [ '${{ matrix.component }}' = 'ai' ]; then
+            context=./go/services/ai
+          fi
+          image="ghcr.io/${OWNER}/comicatlas-${{ matrix.component }}"
+          args=(--target runtime --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}")
+          if [ -n "$VERSION" ]; then
+            args+=(--label "org.opencontainers.image.version=${VERSION}")
+          fi
+          IFS=',' read -ra taglist <<< "$TAGS"
+          for tag in "${taglist[@]}"; do
+            args+=(-t "${image}:${tag}")
+          done
+          docker build "${args[@]}" "$context"
+          for tag in "${taglist[@]}"; do
+            docker push "${image}:${tag}"
+          done
 
   publish:
     name: 发布源码版本
@@ -140,7 +211,7 @@ jobs:
             exit 1
           fi
           for component in go web ai; do
-            if ! grep -Fq "image: comicatlas-${component}:${version}" compose.yaml; then
+            if ! grep -Fq "image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/comicatlas-${component}:${version}" compose.yaml; then
               echo "compose.yaml 的 ${component} 镜像版本不是 ${version}" >&2
               exit 1
             fi

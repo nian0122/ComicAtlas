@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
 准备并启动 ComicAtlas（Docker Compose）。
@@ -8,12 +8,15 @@
 .EXAMPLE
 .\start.ps1
 .EXAMPLE
+.\start.ps1 -Pull
+.EXAMPLE
 .\start.ps1 -NoBuild
 .EXAMPLE
 .\start.ps1 -StorageRoot D:\ComicAtlas-storage
 #>
 [CmdletBinding()]
 param(
+    [switch]$Pull,
     [switch]$NoBuild,
     [switch]$PrepareOnly,
     [string]$StorageRoot
@@ -126,6 +129,13 @@ if ($LASTEXITCODE -ne 0) { Fail '无法连接 Docker daemon；请先启动 Docke
 $upHelp = (& docker @compose 'up' '--help' 2>&1 | Out-String)
 if ($upHelp -notmatch '--wait') { Fail '当前 docker compose 不支持 --wait；请升级到 Compose v2.17 或更高版本。' }
 
+if ($NoBuild -and $Pull) { Fail '-Pull 与 -NoBuild 不能同时使用' }
+if ($Pull) {
+    Write-Host '拉取预构建镜像（GitHub Packages）...'
+    & docker @compose 'pull'
+    if ($LASTEXITCODE -ne 0) { Fail '拉取预构建镜像失败；请检查网络，或先执行 docker login ghcr.io。' }
+}
+
 if ($NoBuild) {
     $images = & docker @compose 'config' '--images' 2>$null
     if ($LASTEXITCODE -ne 0) { Fail '无法读取 Compose 镜像列表。' }
@@ -136,13 +146,15 @@ if ($NoBuild) {
     }
 }
 
-if ($NoBuild) {
+if ($Pull) {
+    Write-Host '启动 ComicAtlas（预构建镜像）...'
+} elseif ($NoBuild) {
     Write-Host '启动 ComicAtlas...'
 } else {
     Write-Host '构建并启动 ComicAtlas（首次构建需要网络）...'
 }
 $upArgs = @('up', '-d', '--wait', '--wait-timeout', '180')
-if ($NoBuild) { $upArgs += '--no-build' } else { $upArgs += '--build' }
+if ($NoBuild -or $Pull) { $upArgs += '--no-build' } else { $upArgs += '--build' }
 & docker @compose @upArgs
 if ($LASTEXITCODE -ne 0) {
     Write-Host '启动失败。查看日志：' -ForegroundColor Red

@@ -13,6 +13,7 @@ COMPOSE_FILE="$SCRIPT_DIR/compose.yaml"
 usage() {
     cat <<'EOF'
 用法：sh start.sh [选项]
+  --pull            拉取 GitHub Packages 预构建镜像后启动，不本地构建
   --no-build        不重新构建镜像，直接启动
   --prepare-only    只生成 .env 和存储目录，并校验 Compose 配置
   --storage-root P  指定存储目录（默认 <项目>/storage）
@@ -26,10 +27,12 @@ fail() {
 }
 
 NO_BUILD=0
+PULL=0
 PREPARE_ONLY=0
 STORAGE_ROOT=''
 while [ $# -gt 0 ]; do
     case "$1" in
+        --pull) PULL=1 ;;
         --no-build) NO_BUILD=1 ;;
         --prepare-only) PREPARE_ONLY=1 ;;
         --storage-root)
@@ -43,6 +46,10 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+if [ "$PULL" -eq 1 ] && [ "$NO_BUILD" -eq 1 ]; then
+    fail '--pull 与 --no-build 不能同时使用'
+fi
 
 [ -f "$COMPOSE_FILE" ] || fail '缺少 compose.yaml'
 [ -f "$EXAMPLE_FILE" ] || fail '缺少 .env.example'
@@ -151,6 +158,11 @@ if ! compose up --help 2>&1 | grep -q -- '--wait'; then
     fail '当前 docker compose 不支持 --wait；请升级到 Compose v2.17 或更高版本。'
 fi
 
+if [ "$PULL" -eq 1 ]; then
+    printf '拉取预构建镜像（GitHub Packages）...\n'
+    compose pull || fail '拉取预构建镜像失败；请检查网络，或先执行 docker login ghcr.io。'
+fi
+
 if [ "$NO_BUILD" -eq 1 ]; then
     if ! images=$(compose config --images); then
         fail '无法读取 Compose 镜像列表。'
@@ -178,14 +190,16 @@ if [ "$(uname -s)" = 'Linux' ]; then
 fi
 
 start_compose() {
-    if [ "$NO_BUILD" -eq 1 ]; then
+    if [ "$NO_BUILD" -eq 1 ] || [ "$PULL" -eq 1 ]; then
         compose up -d --wait --wait-timeout 180 --no-build
     else
         compose up -d --wait --wait-timeout 180 --build
     fi
 }
 
-if [ "$NO_BUILD" -eq 1 ]; then
+if [ "$PULL" -eq 1 ]; then
+    printf '启动 ComicAtlas（预构建镜像）...\n'
+elif [ "$NO_BUILD" -eq 1 ]; then
     printf '启动 ComicAtlas...\n'
 else
     printf '构建并启动 ComicAtlas（首次构建需要网络）...\n'

@@ -23,7 +23,7 @@ ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地�
 
 - Docker Desktop（Windows/macOS）或 Docker Engine + Compose 插件。
 - Docker Compose v2.17 或更高版本（一键脚本会检查 `--wait` 支持）。
-- 首次构建会从源码编译 FFmpeg、x264、libjpeg-turbo 和 libwebp，需要访问 GitHub、Debian 软件源和 Google 存储；构建时间取决于机器和网络，通常需要十几分钟到更久，并占用数 GB 磁盘。
+- 首次构建会从源码编译 FFmpeg、x264、libjpeg-turbo 和 libwebp，需要访问 GitHub、Debian 软件源和 Google 存储；构建时间取决于机器和网络，通常需要十几分钟到更久，并占用数 GB 磁盘。也可以使用预构建镜像跳过首次编译。
 - 两个入口默认只绑定 `127.0.0.1`。同一个 Docker 主机只运行一个实例。
 
 ## 快速开始
@@ -41,6 +41,26 @@ ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地�
 3. 打开[漫画库](http://127.0.0.1:18078/)或[管理后台](http://127.0.0.1:18079/manage)。
 
 首次运行会创建 `.env`、`storage/imports` 和 `storage/media`，然后构建并启动。已有 `.env` 不会被覆盖；升级时保留 `.env`、存储目录和数据库卷。
+
+### 使用预构建镜像
+
+发布镜像由 GitHub Actions 构建并推送到 GitHub Packages：
+
+- `ghcr.io/nian0122/comicatlas-go:<version>`
+- `ghcr.io/nian0122/comicatlas-web:<version>`
+- `ghcr.io/nian0122/comicatlas-ai:<version>`
+
+不本地编译 FFmpeg 时，直接拉取镜像启动：
+
+```powershell
+.\start.cmd -Pull
+```
+
+```sh
+sh start.sh --pull
+```
+
+镜像若尚未公开，先执行 `docker login ghcr.io`；也可以手动执行 `docker compose pull`，再执行 `docker compose up -d --wait --no-build`。
 
 ### 自定义存储目录
 
