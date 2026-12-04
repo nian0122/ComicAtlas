@@ -81,7 +81,7 @@ const emit = defineEmits<{
       </ul>
       <p v-else-if="!error" class="mw-muted">输入作品名后搜索，确认后本次保存会追加到该作品的末尾。</p>
     </template>
-    <p v-else class="mw-muted">按来源作品标题新建一本本地作品，之后再次保存会沿用这个绑定。</p>
+    <p v-else class="mw-muted">按来源作品标题新建一本本地作品，之后再次保存会沿用这个保存目标。</p>
 
     <div class="target-actions">
       <button class="mw-button" @click="emit('cancel')">取消</button>

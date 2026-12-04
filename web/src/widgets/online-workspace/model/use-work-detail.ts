@@ -9,6 +9,9 @@ import {
 import { getApiErrorMessage } from '@/shared/api/http'
 import { useWorkDownloads } from './use-work-downloads'
 
+/** 一次批量下载/操作的选集上限，与管理端账本保持一致。 */
+export const MAX_SELECTED_CHAPTERS = 100
+
 /** 在线作品详情：详情、章节导入状态、已读与书签；下载与目标绑定由 useWorkDownloads 承担。 */
 export function useWorkDetail(options: { downloads?: boolean } = {}) {
   const downloads = options.downloads ?? true
@@ -19,6 +22,8 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
   const detailLoading = ref(false)
   const detailError = ref('')
   const selectedChapters = ref<string[]>([])
+  /** 右侧详情面板当前检查的章节；空值表示面板显示作品资料。 */
+  const inspectedChapterKey = ref('')
   const chapterImports = ref<Record<string, string | null>>({})
   const pendingImports = ref<Set<string>>(new Set())
   const chapterStates = ref<Record<string, OnlineChapterState>>({})
@@ -58,6 +63,7 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
   const bookmarkedCount = computed(
     () => chapters.value.filter((chapter) => Boolean(chapterStates.value[chapter.key]?.bookmarked)).length,
   )
+  const pendingMarkRead = ref<{ chapterKey: string; count: number } | null>(null)
 
   function closeWork() {
     detailGeneration += 1
@@ -68,6 +74,7 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
     chapterImports.value = {}
     pendingImports.value = new Set()
     chapterStates.value = {}
+    pendingMarkRead.value = null
     importLoading.value = {}
     importsLoading.value = false
     importsLoaded.value = false
@@ -80,6 +87,15 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
     chapters.value = []
     detailLoading.value = false
     detailError.value = ''
+    inspectedChapterKey.value = ''
+  }
+
+  function inspectChapter(chapterKey: string) {
+    inspectedChapterKey.value = chapterKey
+  }
+
+  function clearInspection() {
+    inspectedChapterKey.value = ''
   }
 
   async function loadImports(sourceId: string, workKey: string, generation: number) {
@@ -108,6 +124,11 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
     detailController?.abort()
     const controller = new AbortController()
     detailController = controller
+    // 刷新同一部作品时保留正在检查的章节；切换到另一部作品才收起检查器。
+    if (workSourceId.value !== sourceId || selectedWork.value?.workKey !== item.workKey) {
+      inspectedChapterKey.value = ''
+      pendingMarkRead.value = null
+    }
     workSourceId.value = sourceId
     selectedWork.value = item
     detail.value = null
@@ -206,9 +227,15 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
   }
 
   function toggleChapter(key: string) {
-    selectedChapters.value = selectedChapters.value.includes(key)
-      ? selectedChapters.value.filter((current) => current !== key)
-      : [...selectedChapters.value, key]
+    if (selectedChapters.value.includes(key)) {
+      selectedChapters.value = selectedChapters.value.filter((current) => current !== key)
+      return
+    }
+    if (selectedChapters.value.length >= MAX_SELECTED_CHAPTERS) {
+      stateNotice.value = `一次最多选择 ${MAX_SELECTED_CHAPTERS} 章`
+      return
+    }
+    selectedChapters.value = [...selectedChapters.value, key]
   }
 
   async function loadChapterStatus(chapterKey: string) {
@@ -275,6 +302,29 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
     }
   }
 
+  /** 批量已读前先确认范围；真正提交仍复用 markPreviousRead。 */
+  function requestMarkPreviousRead(chapterKey: string) {
+    if (!downloads) return
+    const index = chapters.value.findIndex((chapter) => chapter.key === chapterKey)
+    if (index < 0) return
+    const count = chapters.value.slice(0, index).filter((chapter) => !chapterStates.value[chapter.key]?.read).length
+    if (!count) {
+      stateNotice.value = '之前的章节都已是已读'
+      return
+    }
+    pendingMarkRead.value = { chapterKey, count }
+  }
+
+  async function confirmMarkPreviousRead() {
+    const pending = pendingMarkRead.value
+    pendingMarkRead.value = null
+    if (pending) await markPreviousRead(pending.chapterKey)
+  }
+
+  function cancelMarkPreviousRead() {
+    pendingMarkRead.value = null
+  }
+
   async function markPreviousRead(chapterKey: string) {
     if (!downloads) return
     const work = selectedWork.value
@@ -320,6 +370,7 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
     detailLoading,
     detailError,
     selectedChapters,
+    inspectedChapterKey,
     chapterImports,
     pendingImports,
     chapterStates,
@@ -340,10 +391,18 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
     retryImports,
     retryStates,
     toggleChapter,
+    inspectChapter,
+    clearInspection,
     loadChapterStatus,
     toggleRead,
     toggleBookmarked,
+    pendingMarkRead,
+    requestMarkPreviousRead,
+    confirmMarkPreviousRead,
+    cancelMarkPreviousRead,
     markPreviousRead,
     ...downloadsState,
   }
 }
+
+export type WorkDetailModel = ReturnType<typeof useWorkDetail>

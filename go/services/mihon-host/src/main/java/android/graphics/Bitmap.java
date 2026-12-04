@@ -14,8 +14,8 @@ import javax.imageio.stream.ImageOutputStream;
 /**
  * 最小 android.graphics.Bitmap 桩：以 {@link BufferedImage} 承载像素。
  *
- * 扩展的取图拦截器会在 JVM 上做横幅检测与裁剪（getPixels、createBitmap、compress）；
- * 这里只实现这些操作的 Android 语义，不伪造成功，也不处理未经扩展使用的画布能力。
+ * 扩展的取图拦截器会在 JVM 上做横幅检测、切片重排与压缩（getPixels、createBitmap、
+ * Canvas、compress）；这里按 Android 语义提供这些操作，不伪造成功，未实现的成员显式抛错。
  */
 public final class Bitmap {
 
@@ -72,6 +72,17 @@ public final class Bitmap {
         }
     }
 
+    /** 新建可绘制的空白位图；画布只向可写像素写入，不支持 HARDWARE。 */
+    public static Bitmap createBitmap(int width, int height, Config config) {
+        if (width <= 0 || height <= 0) {
+            throw new IllegalArgumentException("位图宽高必须大于 0");
+        }
+        if (config == null || config == Config.HARDWARE) {
+            throw new IllegalArgumentException("不支持的位图配置: " + config);
+        }
+        return new Bitmap(new BufferedImage(width, height, bufferedImageType(config)));
+    }
+
     public static Bitmap createBitmap(Bitmap source, int x, int y, int width, int height) {
         if (source == null) {
             throw new IllegalArgumentException("来源位图不能为空");
@@ -124,11 +135,25 @@ public final class Bitmap {
         image = null;
     }
 
+    /** 供同包的 Canvas 取得承载像素，不向扩展暴露 JVM 类型。 */
+    BufferedImage getImage() {
+        return image();
+    }
+
     private BufferedImage image() {
         if (recycled || image == null) {
             throw new IllegalStateException("位图已回收");
         }
         return image;
+    }
+
+    private static int bufferedImageType(Config config) {
+        return switch (config) {
+            case ARGB_8888 -> BufferedImage.TYPE_INT_ARGB;
+            case RGB_565 -> BufferedImage.TYPE_USHORT_565_RGB;
+            case ALPHA_8 -> BufferedImage.TYPE_BYTE_GRAY;
+            case HARDWARE -> throw new IllegalArgumentException("不支持硬件位图");
+        };
     }
 
     private static BufferedImage withoutAlpha(BufferedImage source) {

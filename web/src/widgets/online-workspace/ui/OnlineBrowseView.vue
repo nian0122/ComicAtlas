@@ -14,7 +14,7 @@ import { ReadingToolbar } from '@/shared/ui/reading'
 import { AppSearch } from '@/shared/ui/search'
 import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
 import { AppButton } from '@/shared/ui/button'
-import type { OnlineSurface } from '../model/surface'
+import { onlineSurfaceConfig, type OnlineSurface } from '../model/surface'
 import OnlineIcon from './OnlineIcon.vue'
 import type { MultiSourceGroup } from '../model/use-multi-source-search'
 import GlobalSearchResults from './GlobalSearchResults.vue'
@@ -49,6 +49,7 @@ const groupOptions = computed<AppSelectOption[]>(() => [
   ...groupChoices.value.map((choice) => ({ value: choice.name, label: `${choice.name} · ${choice.count}` })),
 ])
 const reader = () => props.surface === 'reader'
+const managementLinks = computed(() => onlineSurfaceConfig(props.surface ?? 'management').managementLinks)
 const activeGroup = computed(() =>
   props.group && groupChoices.value.some((group) => group.name === props.group) ? props.group : '',
 )
@@ -105,17 +106,17 @@ function onInput() {
           {{ choice.name }}<span>{{ choice.count }}</span>
         </button>
       </div>
-      <template v-if="reader() && groupChoices.length" #actions>
-        <AppSelect
-          :model-value="activeGroup"
-          :options="groupOptions"
-          label="搜索范围"
-          variant="inline"
-          @update:model-value="selectGroup(String($event ?? ''))"
-        />
-      </template>
       <template #search>
         <div class="online-search">
+          <AppSelect
+            v-if="reader() && groupChoices.length"
+            :model-value="activeGroup"
+            :options="groupOptions"
+            class="online-scope-inline"
+            label="搜索范围"
+            variant="inline"
+            @update:model-value="selectGroup(String($event ?? ''))"
+          />
           <AppSearch
             v-model="input"
             :label="searchPlaceholder"
@@ -175,9 +176,8 @@ function onInput() {
         @open="emit('openSource', $event)"
         @retry="emit('retrySources')"
       />
-      <p class="online-manage">
-        <template v-if="!reader()">需要安装扩展或调整来源？</template
-        ><RouterLink to="/manage/sources">去书源管理</RouterLink>
+      <p v-if="managementLinks" class="online-manage">
+        需要安装扩展或调整来源？<RouterLink to="/manage/sources">去书源管理</RouterLink>
       </p>
     </template>
   </section>
@@ -237,7 +237,16 @@ function onInput() {
   max-width: 640px;
 }
 .online-browse--reader .online-search {
-  max-width: 540px;
+  max-width: 780px;
+}
+.online-scope-inline {
+  flex: none;
+  max-width: 120px;
+}
+@media (min-width: 900px) {
+  .online-scope-inline {
+    max-width: 240px;
+  }
 }
 .online-scope--reader .app-select-trigger {
   min-height: 44px;
@@ -257,14 +266,6 @@ function onInput() {
   color: var(--atlas-muted);
   font: inherit;
   font-size: 11.5px;
-}
-.online-browse--reader .online-manage {
-  margin-top: 22px;
-  color: var(--atlas-faint);
-  font-size: 11px;
-}
-.online-browse--reader .online-manage a {
-  color: var(--atlas-muted);
 }
 .online-search :deep(.atlas-search) {
   flex: 1;

@@ -85,6 +85,11 @@ const rows = computed(() =>
   }),
 )
 const expiresLabel = computed(() => (props.preview ? formatDate(props.preview.expiresAt) : ''))
+const danger = computed(() =>
+  ['comic_trash', 'chapter_trash', 'media_trash', 'trash_purge', 'video_transcode'].includes(
+    props.preview?.operation ?? '',
+  ),
+)
 </script>
 
 <template>
@@ -95,6 +100,7 @@ const expiresLabel = computed(() => (props.preview ? formatDate(props.preview.ex
     :error="error"
     :submit-label="submitLabel"
     :disabled="disabled"
+    :danger="danger"
     @close="emit('close')"
     @submit="emit('submit')"
   >

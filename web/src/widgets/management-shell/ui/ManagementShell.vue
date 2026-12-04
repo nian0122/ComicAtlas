@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ManagementIcon } from '@/shared/ui/management'
-withDefaults(
+const props = withDefaults(
   defineProps<{
     section: string
     title: string
@@ -17,9 +17,92 @@ withDefaults(
   }>(),
   { meta: '', works: false, refreshing: false, refreshable: true },
 )
-const emit = defineEmits<{ section: [value: string]; refresh: [] }>()
+const emit = defineEmits<{ section: [value: string]; refresh: []; 'inspector-close': [] }>()
 const collapsed = ref(localStorage.getItem('comicatlas.management.sidebar') === 'closed')
 watch(collapsed, (value) => localStorage.setItem('comicatlas.management.sidebar', value ? 'closed' : 'open'))
+
+/** 检查器在窄屏是覆盖抽屉；用模态语义、遮罩、焦点圈和滚动锁兜住它。 */
+const inspectorPanel = ref<HTMLElement>()
+const inspectorNarrow = ref(false)
+let inspectorReturn: HTMLElement | null = null
+let inspectorMedia: MediaQueryList | undefined
+function syncInspectorNarrow(event?: MediaQueryListEvent) {
+  inspectorNarrow.value = event?.matches ?? inspectorMedia?.matches ?? false
+}
+function onInspectorKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    // 检查器里打开的嵌套对话框自己处理 Esc，不在这里连带关闭抽屉。
+    if ((event.target as Element | null)?.closest?.('dialog')) return
+    event.preventDefault()
+    emit('inspector-close')
+    return
+  }
+  if (!inspectorNarrow.value) return
+  if (event.key !== 'Tab') return
+  const panel = inspectorPanel.value
+  if (!panel) return
+  const items = [
+    ...panel.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
+    ),
+  ].filter(
+    (element) =>
+      element.getClientRects().length > 0 && (element.tagName === 'SUMMARY' || !element.closest('details:not([open])')),
+  )
+  if (!items.length) return
+  const first = items[0]!
+  const last = items[items.length - 1]!
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+watch(
+  () => props.inspector,
+  async (open) => {
+    if (open) {
+      inspectorReturn = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      if (inspectorNarrow.value) {
+        await nextTick()
+        // 页面可以自己把焦点放到标题或首个控件；只在这类显式落点缺席时才聚焦面板兜底。
+        if (inspectorPanel.value?.contains(document.activeElement)) return
+        inspectorPanel.value?.focus({ preventScroll: true })
+      }
+    } else if (inspectorReturn) {
+      const target = inspectorReturn
+      inspectorReturn = null
+      // 窄屏打开时工作区被标记 inert；必须等 DOM 撤销后再回焦，否则 focus() 会静默失败。
+      await nextTick()
+      if (target.isConnected) target.focus({ preventScroll: true })
+    }
+  },
+)
+watch(
+  () => props.inspector && inspectorNarrow.value,
+  (locked) => document.body.classList.toggle('mw-inspector-locked', locked),
+)
+/** 详情面板是浮层：Esc 在页面任意焦点位置都应先关闭它，而不只限于焦点在面板内。 */
+function onDocumentKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !props.inspector || event.defaultPrevented) return
+  // 原生对话框自己处理 Esc；即使对话框刚关闭，焦点事件仍来自对话框内部，不能再连带关面板。
+  if (document.querySelector('dialog[open]')) return
+  if ((event.target as Element | null)?.closest?.('dialog')) return
+  emit('inspector-close')
+}
+onMounted(() => {
+  inspectorMedia = window.matchMedia('(max-width: 900px)')
+  syncInspectorNarrow()
+  inspectorMedia.addEventListener('change', syncInspectorNarrow)
+  document.addEventListener('keydown', onDocumentKeydown)
+})
+onBeforeUnmount(() => {
+  inspectorMedia?.removeEventListener('change', syncInspectorNarrow)
+  document.removeEventListener('keydown', onDocumentKeydown)
+  document.body.classList.remove('mw-inspector-locked')
+})
 const navigation = [
   [
     { id: 'library', title: '漫画管理', icon: 'library' },
@@ -33,7 +116,7 @@ const navigation = [
     { id: 'timers', title: '定时器', icon: 'clock' },
     { id: 'trash', title: '回收站', icon: 'trash' },
   ],
-  [{ id: 'system', title: '设置', icon: 'filter' }],
+  [{ id: 'system', title: '设置', icon: 'settings' }],
 ] as const
 </script>
 <template>
@@ -45,7 +128,8 @@ const navigation = [
       'mw-app-has-works': works,
     }"
   >
-    <aside class="mw-sidebar">
+    <a class="mw-skip-link" href="#mw-main">跳到主要内容</a>
+    <aside class="mw-sidebar" :inert="inspector && inspectorNarrow">
       <div class="mw-sidebar-head">
         <RouterLink to="/manage" class="mw-brand" aria-label="ComicAtlas 漫画管理"
           ><span class="mw-brand-name">ComicAtlas<small>漫画管理</small></span
@@ -67,13 +151,18 @@ const navigation = [
             v-for="item in group"
             :key="item.id"
             :aria-label="item.title"
+            :aria-describedby="item.id === 'tasks' && activeTasks ? 'mw-nav-task-count' : undefined"
+            :title="item.title"
             :disabled="busy"
             :class="{ active: section === item.id }"
             :aria-current="section === item.id ? 'page' : undefined"
             @click="$emit('section', item.id)"
           >
             <ManagementIcon :name="item.icon" /><span>{{ item.title }}</span
-            ><span v-if="item.id === 'tasks' && activeTasks" class="mw-nav-count">{{ activeTasks }}</span>
+            ><span v-if="item.id === 'tasks' && activeTasks" class="mw-nav-count">{{ activeTasks }}</span
+            ><span v-if="item.id === 'tasks' && activeTasks" id="mw-nav-task-count" class="mw-visually-hidden"
+              >{{ activeTasks }} 个活动任务</span
+            >
           </button>
         </template>
       </nav>
@@ -87,7 +176,7 @@ const navigation = [
         /></RouterLink>
       </div>
     </aside>
-    <section class="mw-workspace">
+    <section class="mw-workspace" :inert="inspector && inspectorNarrow">
       <header class="mw-appbar" :role="works ? 'region' : undefined" :aria-label="works ? '当前漫画' : undefined">
         <button
           v-if="collapsed"
@@ -109,7 +198,7 @@ const navigation = [
           <slot name="actions" />
           <button
             v-if="refreshable"
-            class="mw-icon-button"
+            class="mw-icon-button mw-appbar-refresh"
             type="button"
             aria-label="刷新当前页面"
             title="刷新当前页面"
@@ -120,9 +209,27 @@ const navigation = [
           </button>
         </div>
       </header>
-      <main class="mw-workspace-main"><slot /></main>
+      <main id="mw-main" class="mw-workspace-main" tabindex="-1"><slot /></main>
     </section>
-    <aside v-if="inspector" class="mw-inspector" aria-label="详细信息"><slot name="inspector" /></aside>
+    <div
+      v-if="inspector && inspectorNarrow"
+      class="mw-inspector-backdrop"
+      aria-hidden="true"
+      @click="emit('inspector-close')"
+    ></div>
+    <aside
+      v-if="inspector"
+      id="mw-inspector"
+      ref="inspectorPanel"
+      class="mw-inspector"
+      tabindex="-1"
+      :role="inspectorNarrow ? 'dialog' : undefined"
+      :aria-modal="inspectorNarrow ? 'true' : undefined"
+      aria-label="详细信息"
+      @keydown="onInspectorKeydown"
+    >
+      <slot name="inspector" />
+    </aside>
     <slot name="overlay" />
   </div>
 </template>

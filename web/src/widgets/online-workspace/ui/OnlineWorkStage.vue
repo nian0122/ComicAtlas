@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { OnlineMangaSummary, OnlineSource, SourceIdentity } from '@/entities/online-source'
 import type { OnlineSurface } from '../model/surface'
+import type { WorkDetailModel } from '../model/use-work-detail'
 import OnlineManagementWorkStage from './OnlineManagementWorkStage.vue'
 import OnlineReaderWorkStage from './OnlineReaderWorkStage.vue'
 
-const props = withDefaults(
+withDefaults(
   defineProps<{
     sourceId: string
     source: OnlineSource | null
@@ -12,13 +13,23 @@ const props = withDefaults(
     identity?: SourceIdentity
     work: OnlineMangaSummary
     surface?: OnlineSurface
+    model?: WorkDetailModel
   }>(),
-  { surface: 'management', identity: undefined },
+  { surface: 'management', identity: undefined, model: undefined },
 )
 defineEmits<{ close: [] }>()
 </script>
 
 <template>
-  <OnlineReaderWorkStage v-if="surface === 'reader'" v-bind="props" @close="$emit('close')" />
-  <OnlineManagementWorkStage v-else v-bind="props" @close="$emit('close')" />
+  <OnlineReaderWorkStage
+    v-if="surface === 'reader'"
+    :source-id="sourceId"
+    :source="source"
+    :source-name="sourceName"
+    :identity="identity"
+    :work="work"
+    :surface="surface"
+    @close="$emit('close')"
+  />
+  <OnlineManagementWorkStage v-else-if="model" :source-id="sourceId" :work="work" :model="model" />
 </template>

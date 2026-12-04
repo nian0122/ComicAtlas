@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { vHorizontalScroll } from '@/shared/lib/horizontal-scroll'
 import { useRoute, useRouter } from 'vue-router'
-import { comicApi, type Term } from '@/entities/comic'
+import { comicApi, type ComicListVO, type Term } from '@/entities/comic'
 import type { HistoryEntry } from '@/entities/history'
 import { storeToRefs } from 'pinia'
 import { useLibraryPage } from '../model/library-state'
@@ -14,6 +14,7 @@ import { ReadingIcon, ReadingState, ReadingToolbar } from '@/shared/ui/reading'
 import { VirtualGrid } from '@/shared/ui/virtual-grid'
 import { WorkCoverCard, LIBRARY_COVER_GRID } from '@/shared/ui/work-cover-card'
 import { forgetScrollPosition } from '@/shared/lib/scroll-restore'
+import LibraryFilterPanel from './LibraryFilterPanel.vue'
 const route = useRoute(),
   router = useRouter(),
   store = useLibraryPage(),
@@ -22,7 +23,7 @@ const route = useRoute(),
   filterError = ref(''),
   loadMoreError = ref(''),
   filtersOpen = ref(false)
-const { status, recent } = storeToRefs(store)
+const { status, recent, recentError } = storeToRefs(store)
 let debounce: ReturnType<typeof setTimeout> | undefined
 const sortOptions: AppSelectOption[] = [
   { value: 'createdAt', label: '最近入库' },
@@ -48,11 +49,46 @@ const itemMeta = (item: HistoryEntry) =>
   [item.pageNumber ? `第 ${item.pageNumber} 页` : '', item.chapterTitle].filter(Boolean).join(' · ')
 /** 封面链接的可访问名要带上可见元信息，读屏才知道作者、分类与阅读位置。 */
 const coverLabel = (title: string, meta: string) => (meta ? `查看《${title}》，${meta}` : `查看《${title}》`)
+/** 最近阅读已经提供了「读到哪一页」；把书签放回书架，筛选维度才在条目上可见。 */
+const recentState = computed(() => {
+  const state = new Map<string, { slip: string; label: string }>()
+  for (const item of recent.value) {
+    if (item.kind !== 'local') continue
+    const entry = item.completed
+      ? { slip: '完', label: '已读完' }
+      : item.pageNumber
+        ? { slip: `${item.pageNumber}页`, label: `上次读到第 ${item.pageNumber} 页` }
+        : null
+    if (entry) state.set(item.comicId, entry)
+  }
+  return state
+})
+/** 「未读」不挂书签；「已读完」筛选下的条目都由服务端保证读完。 */
+function itemState(item: ComicListVO) {
+  if (status.value === '未读') return null
+  if (status.value === '已读完') return { slip: '完', label: '已读完' }
+  return recentState.value.get(item.id) ?? null
+}
+function gridLabel(item: ComicListVO) {
+  const state = itemState(item)
+  return coverLabel(
+    item.title,
+    [item.author, item.categoryName, state?.label].filter((text): text is string => !!text).join(' · '),
+  )
+}
 const featured = computed(() =>
-  recent.value.filter(
-    (item): item is Extract<HistoryEntry, { kind: 'local' }> => item.kind === 'local' && !item.completed,
-  ),
+  recent.value.filter((item): item is Extract<HistoryEntry, { kind: 'local' }> => item.kind === 'local'),
 )
+const recentActionLabel = (item: Extract<HistoryEntry, { kind: 'local' }>) => (item.completed ? '再看一次' : '继续阅读')
+const recentSlip = (item: Extract<HistoryEntry, { kind: 'local' }>) =>
+  item.completed ? '完' : item.pageNumber ? `${item.pageNumber}页` : ''
+const recentSlipLabel = (item: Extract<HistoryEntry, { kind: 'local' }>) =>
+  item.completed ? '已读完' : item.pageNumber ? `读到第 ${item.pageNumber} 页` : ''
+/** 最近阅读架的文字动作直接续读；封面仍进详情，两种去处各自写清。 */
+const readerTarget = (item: Extract<HistoryEntry, { kind: 'local' }>) =>
+  `/reader/${encodeURIComponent(item.chapterId)}?media=${encodeURIComponent(item.mediaId)}`
+/** 页码已在封面书签上；文字区只留章节，避免重复。 */
+const recentShelfMeta = (item: Extract<HistoryEntry, { kind: 'local' }>) => item.chapterTitle
 
 function applyQuery() {
   basePage.value = 1
@@ -94,6 +130,14 @@ function reset() {
 function toggleTag(id: string) {
   const ids = store.query.tagId ?? []
   store.query.tagId = ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id]
+}
+/** 滚到长列表中部时，吸顶条上的搜索入口先把页面带回页头，再把焦点交给搜索框。 */
+function focusSearch() {
+  const input =
+    document.querySelector<HTMLInputElement>('.ca-header-tools input[aria-label="搜索漫画"]') ??
+    document.querySelector<HTMLInputElement>('#library-search input[aria-label="搜索漫画"]')
+  if (window.innerWidth < 900) window.scrollTo({ top: 0, behavior: 'auto' })
+  requestAnimationFrame(() => input?.focus())
 }
 function clearFilters() {
   store.query.categoryId = ''
@@ -149,6 +193,15 @@ async function loadFilters() {
   if (results.some((result) => result.status === 'rejected')) filterError.value = '筛选词条加载失败'
 }
 
+function onSearchShortcut(event: KeyboardEvent) {
+  if (event.key !== '/' || event.defaultPrevented || window.innerWidth < 900) return
+  if (event.altKey || event.ctrlKey || event.metaKey || filtersOpen.value) return
+  if (document.querySelector('dialog[open]')) return
+  const target = event.target as HTMLElement | null
+  if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+  event.preventDefault()
+  focusSearch()
+}
 onMounted(() => {
   const initialPage = Number(Array.isArray(route.query.page) ? route.query.page[0] : route.query.page)
   if (Number.isInteger(initialPage) && initialPage > 1) {
@@ -159,55 +212,35 @@ onMounted(() => {
   store.ensureLoaded()
   void loadFilters()
   void store.loadRecent()
+  document.addEventListener('keydown', onSearchShortcut)
 })
 onBeforeUnmount(() => {
   clearTimeout(debounce)
+  document.removeEventListener('keydown', onSearchShortcut)
+  document.removeEventListener('keydown', onFilterEscape)
+})
+function onFilterEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape' && filtersOpen.value) filtersOpen.value = false
+}
+watch(filtersOpen, (open) => {
+  if (open) document.addEventListener('keydown', onFilterEscape)
+  else document.removeEventListener('keydown', onFilterEscape)
 })
 </script>
 <template>
   <section class="lib" aria-label="漫画库">
-    <aside class="lib-rail" :class="{ 'is-open': filtersOpen }">
+    <h1 class="ca-sr-only">漫画库</h1>
+    <aside class="lib-rail">
       <div id="library-search"></div>
-      <button
-        v-if="categories.length || tags.length"
-        type="button"
-        class="lib-filter-toggle"
-        :aria-expanded="filtersOpen"
-        aria-controls="library-filters"
-        @click="filtersOpen = !filtersOpen"
-      >
-        <ReadingIcon name="filter" :size="16" />
-        <span>筛选</span>
-        <span v-if="filterCount" class="lib-filter-count">{{ filterCount }}</span>
-        <ReadingIcon class="lib-filter-chevron" name="down" :size="16" />
-      </button>
-      <div id="library-filters" class="lib-filters">
-        <div v-if="categories.length" v-horizontal-scroll class="lib-rail-sec" role="group" aria-label="按分类筛选">
-          <p class="lib-rail-h">分类</p>
-          <button :aria-pressed="!store.query.categoryId" @click="store.query.categoryId = ''">全部</button>
-          <button
-            v-for="category in categories"
-            :key="category.id"
-            :aria-pressed="store.query.categoryId === category.id"
-            @click="store.query.categoryId = category.id"
-          >
-            {{ category.name }}
-          </button>
-        </div>
-        <div v-if="tags.length" v-horizontal-scroll class="lib-rail-sec" role="group" aria-label="按标签筛选">
-          <p class="lib-rail-h">标签</p>
-          <button :aria-pressed="!selectedTags.length" @click="store.query.tagId = []">全部</button>
-          <button
-            v-for="tag in tags"
-            :key="tag.id"
-            :aria-pressed="(store.query.tagId ?? []).includes(tag.id)"
-            :disabled="selectedTags.length >= 100 && !(store.query.tagId ?? []).includes(tag.id)"
-            @click="toggleTag(tag.id)"
-          >
-            {{ tag.name }}
-          </button>
-        </div>
-      </div>
+      <LibraryFilterPanel
+        class="lib-filter-rail"
+        :categories="categories"
+        :tags="tags"
+        :category-id="store.query.categoryId ?? ''"
+        :tag-ids="store.query.tagId ?? []"
+        @update:category-id="store.query.categoryId = $event"
+        @update:tag-ids="store.query.tagId = $event"
+      />
       <a class="lib-rail-foot" href="/manage-entry">漫画管理 →</a>
     </aside>
 
@@ -226,7 +259,14 @@ onBeforeUnmount(() => {
         </template>
         <template #search="{ compact }">
           <Teleport defer to="#library-search" :disabled="compact">
-            <AppSearch v-model="store.query.keyword" class="lib-search" label="搜索漫画" placeholder="搜索作品或作者" />
+            <div class="lib-search-row">
+              <AppSearch
+                v-model="store.query.keyword"
+                class="lib-search"
+                label="搜索漫画"
+                placeholder="搜索作品或作者"
+              />
+            </div>
           </Teleport>
         </template>
       </ReadingToolbar>
@@ -238,9 +278,15 @@ onBeforeUnmount(() => {
             <li v-for="item in featured" :key="item.comicId" class="recent-book">
               <WorkCoverCard
                 surface="reader"
-                :open-label="coverLabel(item.title, itemMeta(item))"
+                :open-label="`查看《${item.title}》，${itemMeta(item)}`"
                 :item="{ title: item.title, cover: item.coverUrl }"
-                :metadata="[itemMeta(item)]"
+                :metadata="[]"
+                :subline="recentShelfMeta(item)"
+                :slip="recentSlip(item)"
+                :slip-label="recentSlipLabel(item)"
+                :action-label="recentActionLabel(item)"
+                :action-to="readerTarget(item)"
+                inline-actions
                 :to="`/comic/${item.comicId}`"
               />
             </li>
@@ -248,32 +294,110 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <div class="lib-bar">
-        <div class="lib-tabs" role="group" aria-label="阅读状态">
-          <button
-            v-for="item in ['全部', '未读', '阅读中', '已读完']"
-            :key="item"
-            :aria-pressed="status === item"
-            @click="status = item"
-          >
-            {{ item }}
-          </button>
+      <p v-if="recentError" class="ca-inline-error lib-recent-error" role="alert">
+        {{ recentError }}<AppButton variant="text" @click="store.loadRecent">重试最近阅读</AppButton>
+      </p>
+
+      <RouterLink
+        v-if="featured[0]"
+        class="lib-continue"
+        :to="readerTarget(featured[0])"
+        :aria-label="`继续阅读《${featured[0].title}》，${itemMeta(featured[0])}`"
+      >
+        <img class="lib-continue-cover" :src="featured[0].coverUrl" alt="" />
+        <span class="lib-continue-copy">
+          <span class="lib-continue-label">继续阅读</span>
+          <span class="lib-continue-title">{{ featured[0].title }}</span>
+        </span>
+        <span class="lib-continue-meta">{{ itemMeta(featured[0]) }}</span>
+      </RouterLink>
+
+      <div class="lib-bar-shell" :class="{ 'is-open': filtersOpen }">
+        <div class="lib-bar">
+          <div class="lib-tabs" role="group" aria-label="阅读状态">
+            <button
+              v-for="item in ['全部', '未读', '阅读中', '已读完']"
+              :key="item"
+              :aria-pressed="status === item"
+              @click="status = item"
+            >
+              {{ item }}
+            </button>
+          </div>
+          <div class="lib-bar-tools">
+            <button
+              type="button"
+              class="lib-bar-icon"
+              aria-label="搜索漫画"
+              aria-keyshortcuts="/"
+              title="搜索（/）"
+              @click="focusSearch"
+            >
+              <ReadingIcon name="search" :size="18" />
+            </button>
+            <button
+              v-if="categories.length || tags.length"
+              type="button"
+              class="lib-filter-toggle"
+              aria-label="筛选"
+              :aria-expanded="filtersOpen"
+              aria-controls="library-filters-mobile"
+              @click="filtersOpen = !filtersOpen"
+            >
+              <ReadingIcon name="filter" :size="16" />
+              <span class="lib-filter-word">筛选</span>
+              <span v-if="filterCount" class="lib-filter-count">{{ filterCount }}</span>
+              <ReadingIcon class="lib-filter-chevron" name="down" :size="14" />
+            </button>
+          </div>
+          <div class="lib-order lib-order-desktop">
+            <AppSelect
+              :model-value="store.query.sort ?? 'createdAt'"
+              :options="sortOptions"
+              label="漫画排序"
+              variant="inline"
+              @update:model-value="store.query.sort = $event as 'createdAt' | 'lastReadTime' | 'title'"
+            />
+            <button
+              class="lib-order-toggle"
+              :aria-label="store.query.order === 'asc' ? '当前正序，点击切换为倒序' : '当前倒序，点击切换为正序'"
+              @click="store.query.order = store.query.order === 'asc' ? 'desc' : 'asc'"
+            >
+              <ReadingIcon :name="store.query.order === 'asc' ? 'arrow-up' : 'arrow-down'" :size="14" /><span
+                >切换</span
+              >
+            </button>
+          </div>
         </div>
-        <div class="lib-order">
-          <AppSelect
-            :model-value="store.query.sort ?? 'createdAt'"
-            :options="sortOptions"
-            label="漫画排序"
-            variant="inline"
-            @update:model-value="store.query.sort = $event as 'createdAt' | 'lastReadTime' | 'title'"
+        <div v-if="filtersOpen" id="library-filters-mobile" class="lib-filter-sheet">
+          <LibraryFilterPanel
+            :categories="categories"
+            :tags="tags"
+            :category-id="store.query.categoryId ?? ''"
+            :tag-ids="store.query.tagId ?? []"
+            @update:category-id="store.query.categoryId = $event"
+            @update:tag-ids="store.query.tagId = $event"
           />
-          <button
-            class="lib-order-toggle"
-            :aria-label="store.query.order === 'asc' ? '当前正序，点击切换为倒序' : '当前倒序，点击切换为正序'"
-            @click="store.query.order = store.query.order === 'asc' ? 'desc' : 'asc'"
-          >
-            {{ store.query.order === 'asc' ? '正序' : '倒序' }}
-          </button>
+          <div class="lib-filter-sort">
+            <span class="lib-filter-sort-label">排序</span>
+            <AppSelect
+              :model-value="store.query.sort ?? 'createdAt'"
+              :options="sortOptions"
+              label="漫画排序"
+              variant="inline"
+              @update:model-value="store.query.sort = $event as 'createdAt' | 'lastReadTime' | 'title'"
+            />
+            <button
+              class="lib-order-toggle"
+              :aria-label="store.query.order === 'asc' ? '当前正序，点击切换为倒序' : '当前倒序，点击切换为正序'"
+              @click="store.query.order = store.query.order === 'asc' ? 'desc' : 'asc'"
+            >
+              <ReadingIcon :name="store.query.order === 'asc' ? 'arrow-up' : 'arrow-down'" :size="14" /><span
+                >切换</span
+              >
+            </button>
+            <AppButton variant="text" size="sm" class="lib-filter-clear" @click="clearFilters">清除筛选</AppButton>
+          </div>
         </div>
       </div>
 
@@ -304,7 +428,7 @@ onBeforeUnmount(() => {
         <AppButton variant="text" size="sm" @click="clearFilters">清除筛选</AppButton>
       </div>
 
-      <ReadingState v-if="store.loading && !store.list.length" loading />
+      <ReadingState v-if="store.loading && !store.list.length" loading :columns="5" />
       <ReadingState
         v-else-if="store.error && !store.list.length"
         error
@@ -332,9 +456,11 @@ onBeforeUnmount(() => {
             <template #default="{ item }">
               <WorkCoverCard
                 surface="reader"
-                :open-label="coverLabel(item.title, [item.author, item.categoryName].filter(Boolean).join(' · '))"
+                :open-label="gridLabel(item)"
                 :item="{ title: item.title, cover: item.coverUrl }"
-                :metadata="[item.author, item.categoryName].filter((text): text is string => !!text)"
+                :metadata="item.author ? [item.author] : []"
+                :slip="itemState(item)?.slip"
+                :slip-label="itemState(item)?.label"
                 :to="`/comic/${item.id}`"
               />
             </template>
@@ -368,12 +494,55 @@ onBeforeUnmount(() => {
   letter-spacing: 0.1em;
   color: var(--atlas-muted);
 }
+/* 手机没有最近阅读架；给最高频的续读一个紧凑入口，不让它只能从历史页绕。 */
+.lib-continue {
+  display: none;
+}
 
+.lib-bar-shell {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: var(--atlas-bg);
+}
+.lib-bar-tools {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.lib-bar-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--atlas-muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.lib-bar-icon:hover {
+  color: var(--atlas-text);
+}
 .lib-filter-toggle {
   display: none;
 }
-.lib-filters {
-  display: block;
+.lib-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.lib-search-row .lib-search {
+  flex: 1;
+  min-width: 0;
+}
+.lib-filter-sheet {
+  display: none;
 }
 .lib-filter-count {
   display: inline-grid;
@@ -397,45 +566,148 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 2px;
   flex: none;
   width: 44px;
   height: 44px;
   padding: 0;
-  font-size: 12px;
+  font-size: 11px;
   color: var(--atlas-muted);
   background: none;
   border: 0;
   cursor: pointer;
 }
 @media (max-width: 899px) {
+  .lib-continue {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 7px 0;
+    color: var(--atlas-text);
+    text-decoration: none;
+    border-bottom: 1px solid var(--atlas-line);
+  }
+  .lib-continue-cover {
+    flex: none;
+    width: 28px;
+    height: 42px;
+    object-fit: cover;
+    border: 1px solid var(--atlas-line);
+    border-radius: var(--atlas-radius-cover);
+  }
+  .lib-continue-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .lib-continue-label {
+    color: var(--atlas-faint);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+  }
+  .lib-continue-title {
+    overflow: hidden;
+    font-family: var(--reader-display-font);
+    font-size: 13px;
+    line-height: 1.4;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lib-continue-meta {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-left: auto;
+    overflow: hidden;
+    color: var(--atlas-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lib-filter-rail,
+  .lib-order-desktop {
+    display: none;
+  }
+  .lib-bar-tools {
+    display: flex;
+  }
   .lib-filter-toggle {
     display: flex;
     align-items: center;
-    gap: 8px;
-    width: 100%;
+    gap: 6px;
+    flex: none;
+    min-width: 44px;
     min-height: 44px;
-    padding: 0 10px;
+    padding: 0 8px;
     color: var(--atlas-text);
     background: none;
     border: 0;
-    border-bottom: 1px solid var(--atlas-line);
     font-family: var(--atlas-font);
-    font-size: 13px;
+    font-size: 12px;
     text-align: left;
     cursor: pointer;
   }
   .lib-filter-toggle[aria-expanded='true'] .lib-filter-chevron {
     transform: rotate(180deg);
   }
-  .lib-filters {
-    display: none;
-  }
-  .lib-rail.is-open .lib-filters {
+  .lib-filter-sheet {
     display: block;
+    max-height: 58dvh;
+    padding: 0 0 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-top: 1px solid var(--atlas-line);
   }
-  .lib-filters > .lib-rail-sec:first-child {
-    padding-top: 8px;
+  .lib-filter-sheet .lib-rail-sec:first-child {
+    margin-top: 0;
+    padding-top: 10px;
     border-top: 0;
+  }
+  .lib-filter-sort {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-top: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--atlas-line);
+  }
+  .lib-filter-sort-label {
+    color: var(--atlas-faint);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+  }
+  .lib-filter-sort .app-select-trigger,
+  .lib-filter-sort :deep(.app-select-trigger) {
+    min-height: 44px;
+    font-size: 12px;
+  }
+  .lib-filter-clear {
+    margin-left: auto;
+    min-height: 44px;
+    color: var(--atlas-muted);
+    font-size: 11px;
+  }
+}
+@media (max-width: 359px) {
+  .lib-bar {
+    gap: 2px;
+  }
+  .lib-tabs {
+    gap: 4px;
+  }
+  .lib-bar-tools {
+    gap: 0;
+  }
+  .lib-filter-toggle {
+    gap: 2px;
+    padding: 0 4px;
+  }
+  .lib-filter-word {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

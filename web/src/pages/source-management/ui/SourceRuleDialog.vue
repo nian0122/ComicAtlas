@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { AppDialog } from '@/shared/ui/dialog'
 import { ManagementIcon } from '@/shared/ui/management'
 
@@ -22,17 +22,41 @@ const emit = defineEmits<{
 }>()
 
 const confirmingDelete = ref(false)
+const confirmingDiscard = ref(false)
+const savedDraft = ref('')
+const dirty = computed(() => props.open && !props.loading && props.draft !== savedDraft.value)
 
 watch(
-  () => props.open,
-  (open) => {
-    if (!open) confirmingDelete.value = false
+  () => [props.open, props.loading] as const,
+  ([open, loading]) => {
+    if (!open) {
+      confirmingDelete.value = false
+      confirmingDiscard.value = false
+      return
+    }
+    if (!loading) savedDraft.value = props.draft
   },
+  { immediate: true },
 )
+
+/** X、Esc、遮罩与「取消」都走同一条关闭路径，有未保存改动时先确认。 */
+function requestClose() {
+  if (props.saving || props.deleting) return
+  if (dirty.value) {
+    confirmingDiscard.value = true
+    return
+  }
+  emit('close')
+}
+
+function discard() {
+  confirmingDiscard.value = false
+  emit('close')
+}
 </script>
 
 <template>
-  <AppDialog :open="open" title="编辑书源规则" size="form" :busy="saving || deleting" @close="emit('close')">
+  <AppDialog :open="open" title="编辑书源规则" size="form" :busy="saving || deleting" @close="requestClose()">
     <div class="rule-body" data-testid="source-rule-dialog">
       <p class="rule-meta">
         <strong>{{ name }}</strong>
@@ -54,7 +78,7 @@ watch(
       <div v-if="error" class="rule-errors" role="alert" data-testid="source-rule-error">{{ error }}</div>
     </div>
     <footer class="mw-dialog-footer rule-footer">
-      <template v-if="!confirmingDelete">
+      <template v-if="!confirmingDelete && !confirmingDiscard">
         <button
           class="mw-button mw-button-danger"
           :disabled="loading || saving || deleting"
@@ -64,7 +88,7 @@ watch(
           <ManagementIcon name="trash" :size="15" />删除规则
         </button>
         <span class="rule-footer-spacer" />
-        <button class="mw-button" :disabled="saving || deleting" @click="emit('close')">取消</button>
+        <button class="mw-button" :disabled="saving || deleting" @click="requestClose()">取消</button>
         <button
           class="mw-button mw-button-primary"
           :disabled="loading || saving || deleting || !draft.trim()"
@@ -74,7 +98,7 @@ watch(
           {{ saving ? '正在保存…' : '保存' }}
         </button>
       </template>
-      <div v-else class="rule-confirm" role="alert">
+      <div v-else-if="confirmingDelete" class="rule-confirm" role="alert">
         <p>删除后该来源会从书源列表与在线发现中移除；已导入到本地的作品保留，此操作不可撤销。</p>
         <div class="rule-confirm-actions">
           <button class="mw-button" :disabled="deleting" @click="confirmingDelete = false">取消</button>
@@ -85,6 +109,15 @@ watch(
             @click="emit('delete')"
           >
             {{ deleting ? '正在删除…' : '确认删除' }}
+          </button>
+        </div>
+      </div>
+      <div v-else class="rule-confirm rule-discard" role="alert" data-testid="source-rule-discard-prompt">
+        <p>有未保存的规则修改，关闭后会丢失。</p>
+        <div class="rule-confirm-actions">
+          <button class="mw-button mw-button-primary" @click="confirmingDiscard = false">继续编辑</button>
+          <button class="mw-button mw-button-danger" data-testid="source-rule-discard" @click="discard()">
+            放弃修改
           </button>
         </div>
       </div>

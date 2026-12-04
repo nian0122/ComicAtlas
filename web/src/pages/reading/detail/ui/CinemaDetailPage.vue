@@ -4,7 +4,9 @@ import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { comicApi, type ComicDetailVO } from '@/entities/comic'
+import { chapterDisplayTitle } from '@/entities/chapter'
 import { reactionApi } from '@/entities/reaction'
+import { useFavoritesStore } from '@/entities/favorite'
 import { useReadingNavigation } from '@/features/reading-navigation'
 import { AppButton } from '@/shared/ui/button'
 import { ReadingIcon, ReadingState, RetryImage } from '@/shared/ui/reading'
@@ -14,6 +16,7 @@ import { DynamicScroller, DynamicScrollerItem } from 'vue-virtual-scroller'
 import { filterChapters, catalogLabels } from '../model/chapter-filter'
 const route = useRoute(),
   navigation = useReadingNavigation(),
+  favorites = useFavoritesStore(),
   comic = ref<ComicDetailVO>(),
   progress = ref<Progress | null>(null),
   reaction = ref<'none' | 'like' | 'dislike' | null>(null),
@@ -166,8 +169,11 @@ async function mark(value: 'like' | 'dislike') {
   markBusy.value = true
   reactionError.value = ''
   const next = reaction.value === value ? 'none' : value
+  const previous = reaction.value
   try {
     const saved = await reactionApi.set('comic', comic.value.id, next)
+    // 喜欢集合可能变化；收藏页进入时重新读取，不沿用操作前的卡片与计数。
+    if (previous === 'like' || saved.value === 'like') favorites.markStale()
     if (current === seq) reaction.value = saved.value
   } catch (reason) {
     if (current === seq) reactionError.value = getApiErrorMessage(reason, '标记未保存，请重试')
@@ -203,13 +209,15 @@ onBeforeUnmount(() => {
   <div class="cinema-detail">
     <AppButton variant="text" class="cinema-back" @click="navigation.goToSource"
       ><ReadingIcon name="back" />返回</AppButton
-    ><ReadingState v-if="loading" loading /><ReadingState
-      v-else-if="error"
-      error
-      :title="error"
-      action="重试"
-      @action="load"
-    />
+    >
+    <div v-if="loading" class="cinema-detail-skeleton" role="status" aria-busy="true" aria-label="正在加载作品">
+      <div class="cinema-skeleton-info">
+        <div class="cinema-skeleton-cover"></div>
+        <div class="cinema-skeleton-copy"><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="cinema-skeleton-chapters"><i v-for="n in 8" :key="n"></i></div>
+    </div>
+    <ReadingState v-else-if="error" error :title="error" action="重试" @action="load" />
     <div v-else-if="comic" class="cinema-detail-layout">
       <aside class="cinema-book-info">
         <div class="cinema-info-head">
@@ -224,7 +232,6 @@ onBeforeUnmount(() => {
           <div>
             <h1>{{ comic.title }}</h1>
             <p v-if="comic.author">{{ comic.author }}</p>
-            <span>{{ comic.chapters.length }} 章</span>
           </div>
         </div>
         <div ref="cta" class="cinema-detail-actions">
@@ -300,7 +307,7 @@ onBeforeUnmount(() => {
           <label
             ><input v-model="unread" type="checkbox" :disabled="progressLoading || !!progressError" />只看未读</label
           ><AppButton variant="text" @click="reverse = !reverse"
-            >{{ reverse ? '倒序' : '正序' }}<ReadingIcon name="down" :size="14"
+            >{{ reverse ? '倒序' : '正序' }}<ReadingIcon :name="reverse ? 'arrow-down' : 'arrow-up'" :size="14"
           /></AppButton>
         </div>
         <DynamicScroller
@@ -328,7 +335,7 @@ onBeforeUnmount(() => {
                 :class="{ current: item.id === progress?.chapterId }"
                 ><span class="cinema-chapter-number">{{ item.globalOrder }}</span
                 ><span class="cinema-chapter-title"
-                  >{{ item.title || `第 ${item.globalOrder} 话`
+                  >{{ chapterDisplayTitle(item.title)
                   }}<small v-if="item.id === progress?.chapterId"
                     >上次阅读 · 第 {{ progress?.pageNumber || 1 }} 页</small
                   ></span
@@ -369,7 +376,7 @@ onBeforeUnmount(() => {
 }
 
 .cinema-detail {
-  max-width: 1180px;
+  max-width: 100%;
   margin-inline: auto;
   padding-top: 16px;
 }
@@ -402,11 +409,12 @@ onBeforeUnmount(() => {
 }
 .cinema-info-head h1 {
   margin: 0 0 12px;
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  /* 阅读端显示字面统一楷体；控件与元信息仍用无衬线。 */
+  font-family: var(--reader-display-font);
   font-size: clamp(28px, 2.6vw, 36px);
   font-weight: 500;
   line-height: 1.3;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
 }
 .cinema-info-head p,
 .cinema-info-head span {
@@ -418,6 +426,10 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 10px;
   margin: 22px 0 12px;
+}
+.cinema-detail-actions .app-button,
+.cinema-detail-actions > a {
+  min-height: 44px;
 }
 .cinema-detail-actions > a {
   flex: 1;
@@ -484,7 +496,7 @@ onBeforeUnmount(() => {
 }
 .cinema-chapters h2 {
   margin: 0;
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 20px;
   font-weight: 400;
   letter-spacing: 0.06em;
@@ -506,11 +518,39 @@ onBeforeUnmount(() => {
 .cinema-chapter-filter label {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-height: 44px;
 }
-.cinema-chapter-filter input {
-  accent-color: var(--atlas-accent);
+.cinema-chapter-filter input[type='checkbox'] {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  border: 1px solid var(--atlas-control-border);
+  border-radius: 2px;
+  background: var(--atlas-bg);
+  cursor: pointer;
+}
+.cinema-chapter-filter input[type='checkbox']:checked {
+  border-color: var(--atlas-text);
+  background: var(--atlas-text);
+}
+.cinema-chapter-filter input[type='checkbox']:checked::after {
+  position: absolute;
+  top: 2px;
+  left: 5px;
+  width: 4px;
+  height: 8px;
+  border-right: 1.5px solid var(--atlas-on-accent);
+  border-bottom: 1.5px solid var(--atlas-on-accent);
+  content: '';
+  transform: rotate(45deg);
+}
+.cinema-chapter-filter input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--atlas-control-focus);
+  outline-offset: 3px;
 }
 .cinema-chapter-list {
   max-height: min(70dvh, 880px);
@@ -550,7 +590,7 @@ onBeforeUnmount(() => {
 .cinema-chapter-title {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   letter-spacing: 0.08em;
 }
 .cinema-chapter small {
@@ -599,6 +639,23 @@ onBeforeUnmount(() => {
   .cinema-detail-actions {
     margin-top: 16px;
   }
+  .cinema-back,
+  .cinema-detail-actions .app-button,
+  .cinema-chapters > header .app-button {
+    min-height: 44px;
+  }
+  .cinema-chapter-search .app-select-trigger {
+    min-height: 44px;
+  }
+  .cinema-chapter-filter label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+  }
+  .cinema-chapter-filter .app-button {
+    min-height: 44px;
+  }
   .cinema-sticky-resume {
     display: flex;
     position: fixed;
@@ -621,6 +678,106 @@ onBeforeUnmount(() => {
   }
   .cinema-sticky-resume > a {
     white-space: nowrap;
+  }
+}
+.cinema-detail-skeleton {
+  display: grid;
+  grid-template-columns: clamp(230px, 23vw, 300px) minmax(0, 1fr);
+  gap: clamp(36px, 6vw, 88px);
+  padding-top: 8px;
+}
+.cinema-skeleton-info {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.cinema-skeleton-cover {
+  width: min(100%, 238px);
+  aspect-ratio: 2 / 3;
+  background: var(--atlas-surface);
+  border: 1px solid var(--atlas-line);
+}
+.cinema-skeleton-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cinema-skeleton-copy i,
+.cinema-skeleton-chapters i {
+  display: block;
+  height: 14px;
+  background: var(--atlas-surface);
+  animation: cinema-skeleton-pulse 1400ms ease-in-out infinite;
+}
+.cinema-skeleton-copy i:nth-child(1) {
+  width: 62%;
+  height: 26px;
+}
+.cinema-skeleton-copy i:nth-child(2) {
+  width: 36%;
+}
+.cinema-skeleton-copy i:nth-child(3) {
+  width: 100%;
+  height: 44px;
+}
+.cinema-skeleton-copy i:nth-child(4) {
+  width: 78%;
+  height: 60px;
+}
+.cinema-skeleton-chapters {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding-top: 6px;
+}
+.cinema-skeleton-chapters i {
+  height: 60px;
+  background: transparent;
+  border-bottom: 1px solid var(--atlas-line);
+}
+.cinema-skeleton-chapters i::before {
+  display: block;
+  width: 44%;
+  height: 12px;
+  margin-top: 25px;
+  background: var(--atlas-surface);
+  content: '';
+}
+@keyframes cinema-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+@media (max-width: 899px) {
+  .cinema-detail-skeleton {
+    display: block;
+  }
+  .cinema-skeleton-info {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+  .cinema-skeleton-cover {
+    width: 110px;
+    flex: none;
+  }
+  .cinema-skeleton-copy {
+    flex: 1;
+    padding-top: 8px;
+  }
+  .cinema-skeleton-chapters {
+    margin-top: 30px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cinema-skeleton-copy i,
+  .cinema-skeleton-chapters i,
+  .cinema-skeleton-chapters i::before {
+    animation: none;
+    opacity: 0.8;
   }
 }
 </style>

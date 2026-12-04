@@ -1,5 +1,13 @@
 import { request } from '@/shared/api/http'
-import type { ComicListVO, ComicDetailVO, ComicListQuery, Term, NodePreview, CoverSelection } from '../model/types'
+import type {
+  ComicListVO,
+  ComicDetailVO,
+  ComicListQuery,
+  Term,
+  NodePreview,
+  NodePreviewRef,
+  CoverSelection,
+} from '../model/types'
 async function terms(kind: 'categories' | 'tags') {
   const items: Term[] = []
   let page = 1,
@@ -24,7 +32,7 @@ export const comicApi = {
   categories: () => terms('categories'),
   tags: () => terms('tags'),
   detail: (id: string) => request<ComicDetailVO>(`/comics/${encodeURIComponent(id)}`),
-  previews: (id: string, nodes: { type: 'catalog' | 'chapter'; id: string }[]) =>
+  previews: (id: string, nodes: NodePreviewRef[]) =>
     request<{ items: NodePreview[] }>(`/comics/${encodeURIComponent(id)}/visual-previews`, {
       method: 'POST',
       body: { nodes },

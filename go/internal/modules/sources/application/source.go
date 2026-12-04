@@ -35,6 +35,14 @@ var (
 	ErrPreferencesUnsupported = errors.New("书源不支持偏好设置")
 	// ErrPreferenceInvalid 表示偏好键或值不符合扩展声明。
 	ErrPreferenceInvalid = errors.New("书源偏好值无效")
+	// ErrSourceChallenge 表示来源启用了人机校验，宿主未能通过。
+	ErrSourceChallenge = errors.New("来源需要人机校验")
+	// ErrSourceLoginRequired 表示扩展要求登录状态，当前 Cookie 不足。
+	ErrSourceLoginRequired = errors.New("来源需要登录")
+	// ErrLoginUnsupported 表示来源不支持导入登录 Cookie。
+	ErrLoginUnsupported = errors.New("书源不支持登录 Cookie")
+	// ErrLoginCookieInvalid 表示粘贴的登录 Cookie 头格式无效。
+	ErrLoginCookieInvalid = errors.New("登录 Cookie 格式无效")
 )
 
 // Browser 是可选的浏览能力：栏目、分类与按栏目/分类分页。
@@ -179,7 +187,14 @@ func (service *Service) Pages(ctx context.Context, ref domain.ChapterRef) ([]dom
 	if ref.WorkKey == "" || ref.ChapterKey == "" {
 		return nil, ErrInvalidReference
 	}
-	return source.Pages(ctx, ref)
+	pages, err := source.Pages(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	if len(pages) == 0 {
+		return nil, ErrUpstream
+	}
+	return pages, nil
 }
 
 func (service *Service) OpenPage(ctx context.Context, ref domain.ChapterRef, index int) (domain.PageStream, error) {

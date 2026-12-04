@@ -51,6 +51,8 @@ import {
   Menu,
   MoreVertical,
   MoreHorizontal,
+  HelpCircle,
+  Settings,
 } from '@lucide/vue'
 const icons = {
   heart: Heart,
@@ -77,6 +79,8 @@ const icons = {
   task: Activity,
   storage: HardDrive,
   info: Info,
+  help: HelpCircle,
+  settings: Settings,
   check: Check,
   book: BookOpen,
   close: X,

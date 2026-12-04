@@ -8,16 +8,16 @@ import (
 	"path/filepath"
 )
 
-// ConfigRoot 返回固定配置根：%LOCALAPPDATA%\ComicAtlas。
+// ConfigRoot 返回配置根：托盘程序所在目录（安装目录）。
 func ConfigRoot() (string, error) {
-	base := os.Getenv("LOCALAPPDATA")
-	if base == "" {
-		return "", fmt.Errorf("LOCALAPPDATA 未设置，无法定位配置根")
+	executable, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("定位程序路径失败: %w", err)
 	}
-	return filepath.Join(base, "ComicAtlas"), nil
+	return filepath.Dir(executable), nil
 }
 
-// DefaultDataRoot 返回默认数据根：<配置根>\library。
+// DefaultDataRoot 返回默认数据根：<安装目录>\library。
 func DefaultDataRoot() (string, error) {
 	root, err := ConfigRoot()
 	if err != nil {

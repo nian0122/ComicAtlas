@@ -192,7 +192,7 @@ export function useMihonExtensions(options: ExtensionOptions = {}) {
       await loadStatus(true)
       options.onChange?.()
     } catch (cause) {
-      actionError.value = getApiErrorMessage(cause, '卸载扩展失败')
+      errors.value = { ...errors.value, [view.packageName]: getApiErrorMessage(cause, '卸载扩展失败') }
     } finally {
       removing.value = ''
     }

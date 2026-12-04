@@ -37,6 +37,19 @@ ComicAtlas Mihon 扩展宿主 - 兼容面来源与许可证说明
    - Koin 4.2.2（Apache-2.0）: https://github.com/InsertKoinIO/koin
    - XMLUtil 1.0.2（Apache-2.0）: https://github.com/pdvrieze/xmlutil
    - kotlinx.serialization 1.13.0（Apache-2.0）: https://github.com/Kotlin/kotlinx.serialization
+   - TwelveMonkeys ImageIO 3.15.3（BSD-3-Clause）: https://github.com/haraldk/TwelveMonkeys，全文见 TwelveMonkeys-NOTICE.txt
+
+5. Cloudflare 人机校验拦截器（行为重实现）
+   参考实现: Suwayomi-Server 的
+   server/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareInterceptor.kt
+   （MPL-2.0；仓库与固定提交同第 2 节）
+   协议参考: https://github.com/vvanglro/cf-clearance（Apache-2.0）
+   本仓库新增文件:
+   - services/mihon-host/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareInterceptor.kt
+   - services/mihon-host/src/main/kotlin/eu/kanade/tachiyomi/network/ChallengeSolver.kt
+   - services/mihon-host/src/main/kotlin/eu/kanade/tachiyomi/network/ChallengeException.kt
+   说明: 仅按上述参考的行为与 FlareSolverr /v1 协议在宿主的运行边界内重新实现；
+   未逐文件复制 Suwayomi 的 MPL-2.0 源码，也未复制 cf-clearance 的源码。
 
 Apache License 2.0 全文如下。
 

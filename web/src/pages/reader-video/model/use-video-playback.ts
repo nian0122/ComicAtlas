@@ -1,5 +1,6 @@
 import { onBeforeUnmount, ref, type ComputedRef } from 'vue'
-import { seekTarget } from '../model/feed'
+import { videoErrorMessage } from '@/shared/lib/media-error'
+import { seekTarget } from '@/shared/lib/video-time'
 
 /** 播放器元素与播放状态：视频事件、进度拖动、倍速与缓冲。 */
 export function useVideoPlayback(currentVideo: ComputedRef<boolean>) {
@@ -17,7 +18,9 @@ export function useVideoPlayback(currentVideo: ComputedRef<boolean>) {
     imageVersion = ref(0)
   let playToken = 0,
     bufferingTimer: ReturnType<typeof setTimeout> | undefined,
-    resumeAfterSeek = false
+    resumeAfterSeek = false,
+    resumeAt = -1,
+    retryPending = false
 
   function resetMediaState(): void {
     playToken++
@@ -28,6 +31,8 @@ export function useVideoPlayback(currentVideo: ComputedRef<boolean>) {
     videoRatio.value = 0
     isSeeking.value = false
     resumeAfterSeek = false
+    resumeAt = -1
+    retryPending = false
     imageVersion.value = 0
     clearBuffering()
     isBuffering.value = currentVideo.value
@@ -57,7 +62,10 @@ export function useVideoPlayback(currentVideo: ComputedRef<boolean>) {
     } catch (reason: unknown) {
       if (token !== playToken || element !== video.value) return
       if (reason instanceof DOMException && ['NotAllowedError', 'AbortError'].includes(reason.name)) return
-      mediaError.value = '视频无法播放，请重试'
+      mediaError.value =
+        reason instanceof DOMException && reason.name === 'NotSupportedError'
+          ? videoErrorMessage({ code: 4 } as MediaError)
+          : videoErrorMessage(element.error)
     }
   }
   function pauseCurrent(): void {
@@ -91,6 +99,16 @@ export function useVideoPlayback(currentVideo: ComputedRef<boolean>) {
     if (!(element instanceof HTMLVideoElement) || element !== video.value) return
     if (Number.isFinite(element.duration)) duration.value = element.duration
     if (element.videoWidth > 0 && element.videoHeight > 0) videoRatio.value = element.videoWidth / element.videoHeight
+    if (!retryPending) return
+    retryPending = false
+    if (resumeAt > 0) {
+      const limit = Number.isFinite(element.duration) && element.duration > 0 ? element.duration : resumeAt
+      const target = Math.min(resumeAt, Math.max(0, limit - 0.5))
+      element.currentTime = target
+      currentTime.value = target
+    }
+    resumeAt = -1
+    void playCurrent()
   }
   function onTimeUpdate(event: Event): void {
     const element = event.currentTarget
@@ -115,9 +133,12 @@ export function useVideoPlayback(currentVideo: ComputedRef<boolean>) {
   }
   function onVideoError(event: Event): void {
     if (event.currentTarget !== video.value) return
+    const element = event.currentTarget
     clearBuffering()
     isPlaying.value = false
-    mediaError.value = '视频无法播放，请重试'
+    retryPending = false
+    resumeAt = -1
+    mediaError.value = videoErrorMessage(element instanceof HTMLVideoElement ? element.error : null)
   }
   function onVideoLoadStart(event: Event): void {
     if (event.currentTarget !== video.value) return
@@ -140,8 +161,11 @@ export function useVideoPlayback(currentVideo: ComputedRef<boolean>) {
       imageVersion.value++
       return
     }
-    video.value?.load()
-    void playCurrent()
+    const element = video.value
+    if (!element) return
+    resumeAt = element.currentTime
+    retryPending = true
+    element.load()
   }
   function onSeekStart(): void {
     resumeAfterSeek = isPlaying.value
@@ -149,8 +173,7 @@ export function useVideoPlayback(currentVideo: ComputedRef<boolean>) {
     isSeeking.value = true
     clearBuffering()
   }
-  function onSeekInput(event: Event): void {
-    const value = Number((event.target as HTMLInputElement).value)
+  function onSeekInput(value: number): void {
     currentTime.value = value
     if (video.value) video.value.currentTime = value
   }
@@ -165,12 +188,6 @@ export function useVideoPlayback(currentVideo: ComputedRef<boolean>) {
     const target = seekTarget(element.currentTime, delta, duration.value)
     element.currentTime = target
     currentTime.value = target
-  }
-  function onSeekKeydown(event: KeyboardEvent): void {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-    event.preventDefault()
-    event.stopPropagation()
-    seekBy((event.key === 'ArrowRight' ? 1 : -1) * (event.shiftKey ? 10 : 5))
   }
   function openSpeed(): void {
     speedOpen.value = true
@@ -220,7 +237,6 @@ export function useVideoPlayback(currentVideo: ComputedRef<boolean>) {
     onSeekInput,
     onSeekEnd,
     seekBy,
-    onSeekKeydown,
     openSpeed,
     closeSpeed,
     selectRate,

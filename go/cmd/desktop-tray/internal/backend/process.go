@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"comicatlas.local/desktop-tray/internal/config"
 	"comicatlas.local/desktop-tray/internal/ports"
 )
 
@@ -18,7 +19,7 @@ const (
 	// defaultShutdownTimeout 是优雅停止后端的默认等待时间。
 	defaultShutdownTimeout = 15 * time.Second
 	// readyTimeout 是等待后端健康检查通过的最长时间。
-	readyTimeout   = 60 * time.Second
+	readyTimeout   = 180 * time.Second
 	minAllowedPort = 1
 	maxAllowedPort = 65535
 )
@@ -31,6 +32,7 @@ type Options struct {
 	Env             []string
 	ReadingPort     int
 	ManagementPort  int
+	ManagementBind  string
 	ShutdownTimeout time.Duration
 }
 
@@ -40,6 +42,7 @@ type Process struct {
 	logFile         *os.File
 	pid             int
 	managementPort  int
+	managementBind  string
 	shutdownTimeout time.Duration
 
 	done     chan struct{}
@@ -87,6 +90,7 @@ func startWithArgs(options Options, args []string) (*Process, error) {
 		logFile:         logFile,
 		pid:             cmd.Process.Pid,
 		managementPort:  normalized.ManagementPort,
+		managementBind:  normalized.ManagementBind,
 		shutdownTimeout: normalized.ShutdownTimeout,
 		done:            make(chan struct{}),
 	}
@@ -107,6 +111,9 @@ func normalizeOptions(options Options) (Options, error) {
 	}
 	if options.ManagementPort < minAllowedPort || options.ManagementPort > maxAllowedPort {
 		return Options{}, fmt.Errorf("管理端口 %d 必须在 %d..%d", options.ManagementPort, minAllowedPort, maxAllowedPort)
+	}
+	if err := config.ValidateBind("管理端", options.ManagementBind); err != nil {
+		return Options{}, err
 	}
 	if options.Env == nil {
 		options.Env = os.Environ()
@@ -131,7 +138,7 @@ func (p *Process) wait() {
 
 // WaitReady 等待管理端口的健康检查通过。
 func (p *Process) WaitReady(ctx context.Context) error {
-	return ports.WaitReady(ctx, p.managementPort, readyTimeout)
+	return ports.WaitReady(ctx, p.managementBind, p.managementPort, readyTimeout)
 }
 
 // PID 返回后端子进程的进程号。

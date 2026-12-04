@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"strconv"
 	"sync"
 	"time"
 
@@ -192,7 +191,7 @@ func (extensions *Extensions) Install(ctx context.Context, packageName string, v
 		retired = append(retired, source.SourceID)
 	}
 	for _, source := range installed.Sources {
-		sourceID := "mihon-" + strconv.FormatInt(source.ID, 10)
+		sourceID := domain.ExtensionSourceID(source.ID)
 		state, known := enabled[sourceID]
 		if !known {
 			state = true

@@ -24,7 +24,6 @@ import (
 	sourcesapp "comicatlas.local/backend/internal/modules/sources/application"
 	sourcesdomain "comicatlas.local/backend/internal/modules/sources/domain"
 	"comicatlas.local/backend/internal/platform/imagetype"
-	"comicatlas.local/backend/internal/platform/stableid"
 )
 
 type OnlineDownloadOptions struct {
@@ -229,7 +228,7 @@ func onlineChapterIndex(chapters []sourcesdomain.Chapter, key string) int {
 
 func onlineMedia(ref ingestiondomain.OnlineChapterRef, comicID, chapterID string, page int, fileName, contentType string, size int64) librarydomain.Media {
 	return librarydomain.Media{
-		ID:        stableid.Hex("online-media\x00" + ref.SourceID + "\x00" + ref.WorkKey + "\x00" + ref.ChapterKey + "\x00" + fmt.Sprint(page)),
+		ID:        ingestiondomain.OnlineMediaID(ref.SourceID, ref.WorkKey, ref.ChapterKey, page),
 		ChapterID: chapterID, PageNumber: page + 1, FileName: fileName,
 		RelativePath: path.Join("hq", comicID, chapterID, fileName),
 		MediaType:    "image", ContentType: contentType, Size: size,
@@ -276,7 +275,7 @@ func (downloader *OnlineDownloader) Run(ctx context.Context, task jobsdomain.Tas
 	if err != nil {
 		return jobsports.Completion{}, onlinePageFailure(ctx, err)
 	}
-	comicID := stableid.Hex("online-work\x00" + ref.SourceID + "\x00" + ref.WorkKey)
+	comicID := ingestiondomain.OnlineComicID(ref.SourceID, ref.WorkKey)
 	bound, boundFound, err := downloader.imports.WorkComic(ctx, ref.SourceID, ref.WorkKey)
 	if err != nil {
 		return jobsports.Completion{}, err
@@ -297,7 +296,7 @@ func (downloader *OnlineDownloader) Run(ctx context.Context, task jobsdomain.Tas
 	case request.TargetComicID != "":
 		comicID = request.TargetComicID
 	}
-	chapterID := stableid.Hex("online-chapter\x00" + ref.SourceID + "\x00" + ref.WorkKey + "\x00" + ref.ChapterKey)
+	chapterID := ingestiondomain.OnlineChapterID(ref.SourceID, ref.WorkKey, ref.ChapterKey)
 	staging := stagingTaskDir(task.ID)
 	pages, err := source.Pages(ctx, chapterRef)
 	if err != nil {

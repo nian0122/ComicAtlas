@@ -34,9 +34,21 @@ defineExpose({ refresh: w.refresh })
         <article v-for="name in mediaTools" :key="name">
           <div>
             <strong>{{ name }}</strong
-            ><span :class="w.capabilities[name].available ? 'system-available' : 'mw-muted'">{{
-              w.capabilities[name].available ? '可用' : w.capabilities[name].configured ? '不可用' : '未配置'
-            }}</span>
+            ><span
+              :class="
+                w.capabilities[name].available
+                  ? 'system-available'
+                  : w.capabilities[name].configured
+                    ? 'system-unavailable'
+                    : 'mw-muted'
+              "
+              :title="
+                w.capabilities[name].available ? undefined : '不可用会阻止依赖该工具的转码、轻量副本或媒体核对任务'
+              "
+              >{{
+                w.capabilities[name].available ? '可用' : w.capabilities[name].configured ? '不可用' : '未配置'
+              }}</span
+            >
           </div>
           <p>{{ descriptions[name] }}</p>
           <small class="mw-mono">版本 {{ w.capabilities[name].version ?? '—' }}</small>
@@ -44,7 +56,7 @@ defineExpose({ refresh: w.refresh })
       </div>
       <p v-else-if="w.toolsLoading" class="mw-loading">正在读取当前部署的工具状态…</p>
       <p class="mw-footnote">
-        可用表示工具能够响应版本查询，不保证每种输入都能处理。具体任务仍以范围预检与实际执行结果为准。AI
+        可用表示工具能够响应版本查询，不保证每种输入都能处理。不可用或未配置会阻止依赖它的转码、轻量副本和媒体核对任务；在部署环境安装对应程序后重新打开本页即可。具体任务仍以范围预检与实际执行结果为准。AI
         可用状态不在此查询范围内。
       </p>
     </section>
@@ -103,6 +115,10 @@ defineExpose({ refresh: w.refresh })
 .system-available {
   color: var(--atlas-text);
 }
+.system-unavailable {
+  color: var(--atlas-warning);
+}
+.system-unavailable::before,
 .system-available::before {
   content: '';
   display: inline-block;

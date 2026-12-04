@@ -31,12 +31,12 @@ const orderOptions: AppSelectOption[] = [
 ]
 
 /*
- * 设计契约 · 本地收藏账本
- * THESIS：本地收藏是一份判断账本，不是漫画列表的附件；喜欢/不喜欢与对象类型是页面的口径，
+ * 设计契约 · 本地标记账本
+ * THESIS：本地标记是一份判断账本，不是漫画列表的附件；喜欢/不喜欢与对象类型是页面的口径，
  *   默认喜欢 + 漫画，先看“我留下了什么”，再决定修改、清除或回收不喜欢的章节/媒体。
  * OWN-WORLD：管理台近黑画布、1px 分隔线、Atlas 红单一强调、表中性控件；不喜欢只用红色文字
  *   与危险按钮表态，不用大面积红底。
- * STORY：进入本地收藏 → 看喜欢的漫画（可去读、取消收藏）→ 切换不喜欢/章节/媒体 → 勾选后修改、
+ * STORY：进入本地标记 → 看喜欢的漫画（可去读、取消喜欢）→ 切换不喜欢/章节/媒体 → 勾选后修改、
  *   清除或回收；不喜欢的章节/媒体在同一工具栏回收。
  * FIRST VIEWPORT：页签；一行筛选（喜欢/不喜欢、漫画/章节/媒体、媒体类型、时间、包含回收内容、
  *   恢复默认）与右侧回收筛选结果、全选已加载、网格/列表；下方一个网格或紧凑列表。
@@ -71,7 +71,7 @@ function selectAllLoaded(event: Event) {
   b.selectAllLoaded()
   ;(event.target as HTMLInputElement).checked = b.allLoadedSelected
 }
-const emptyTitle = computed(() => (b.hasFilters ? '没有符合当前筛选的标记' : '还没有本地收藏'))
+const emptyTitle = computed(() => (b.hasFilters ? '没有符合当前筛选的标记' : '还没有本地标记'))
 const emptyMessage = computed(() =>
   b.hasFilters
     ? '恢复默认可查看喜欢的漫画，或切换喜欢/不喜欢与对象类型。'
@@ -90,7 +90,7 @@ async function clearOne(item: ManagedReaction) {
   b.notice = ''
   try {
     await clearReaction('comic', item.targetId)
-    b.notice = `已取消收藏《${item.title}》`
+    b.notice = `已取消喜欢《${item.title}》`
     b.selected = []
     await b.feed.load()
     await nextTick()
@@ -102,7 +102,7 @@ async function clearOne(item: ManagedReaction) {
     const target = cards[Math.min(Math.max(index, 0), cards.length - 1)]
     target?.querySelector<HTMLElement>('a, button')?.focus()
   } catch (reason) {
-    b.error = getApiErrorMessage(reason, '取消收藏失败，请重试')
+    b.error = getApiErrorMessage(reason, '取消喜欢失败，请重试')
   }
 }
 
@@ -331,12 +331,12 @@ function previewSource(item: ManagedReaction): string | undefined {
     <p v-if="recycleFlow.error && !recycleFlow.open" class="mw-error" role="alert">{{ recycleFlow.error }}</p>
     <p v-if="b.feed.listFailed && b.feed.rows.length" class="mw-muted">以下为上次成功结果，重新读取后才能继续。</p>
 
-    <p v-if="b.feed.loading && !b.feed.rows.length" class="mw-loading">正在读取本地收藏…</p>
+    <p v-if="b.feed.loading && !b.feed.rows.length" class="mw-loading">正在读取本地标记…</p>
     <div v-else-if="b.feed.listFailed && !b.feed.rows.length" class="mw-empty" role="alert">
       <ManagementIcon name="warning" :size="32" />
-      <h2>暂时无法读取本地收藏</h2>
+      <h2>暂时无法读取本地标记</h2>
       <p>{{ b.feed.error || '请检查本机管理服务后重试。' }}</p>
-      <button class="mw-button" @click="b.feed.load()">重试读取本地收藏</button>
+      <button class="mw-button" @click="b.feed.load()">重试读取</button>
     </div>
     <div v-else-if="!b.feed.rows.length" class="mw-empty">
       <ManagementIcon name="heart" :size="32" />
@@ -354,7 +354,7 @@ function previewSource(item: ManagedReaction): string | undefined {
       :loading-more="b.feed.loadingMore"
       :append-error="b.feed.appendError"
       :disabled="b.feed.listFailed || !b.feed.hasLoaded"
-      label="本地收藏分页"
+      label="本地标记分页"
       @page-change="b.feed.changePage"
       @load-more="b.feed.loadMore"
       @retry="b.feed.retryLoadMore"

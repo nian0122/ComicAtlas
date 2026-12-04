@@ -13,9 +13,11 @@ import { useOnlineFavorites } from '@/entities/online-favorite'
 import { IdentityTile } from '@/shared/ui/identity-tile'
 import { ManagementIcon } from '@/shared/ui/management'
 import { AppButton } from '@/shared/ui/button'
+import { AppPagination } from '@/shared/ui/pagination'
 import { AppSearch } from '@/shared/ui/search'
 import { VirtualGrid } from '@/shared/ui/virtual-grid'
 import type { OnlineSurface } from '../model/surface'
+import { pageIntent } from '../model/result-pages'
 import { useSourceStage, type SourceStageFilters } from '../model/use-source-stage'
 import OnlineIcon from './OnlineIcon.vue'
 import OnlineState from './OnlineState.vue'
@@ -67,6 +69,9 @@ const {
   hasFilters,
   appliedFilters,
   items,
+  resultBlocks,
+  loadedPages,
+  resultPages,
   hasNext,
   loading,
   loadingMore,
@@ -91,6 +96,7 @@ const filterOpen = ref(false)
 const reader = () => props.surface === 'reader'
 const sentinel = ref<HTMLElement>()
 const gridWrap = ref<HTMLElement>()
+const filterbar = ref<HTMLElement>()
 let observer: IntersectionObserver | undefined
 let layoutObserver: ResizeObserver | undefined
 let settleTimer: ReturnType<typeof setTimeout> | undefined
@@ -104,7 +110,7 @@ function identityMeta() {
   return [
     languageLabel(props.source.language),
     extension && extension !== props.source.name ? extension : '',
-    `v${props.source.version}`,
+    ...(reader() ? [] : [`v${props.source.version}`]),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -159,6 +165,37 @@ function maybeLoadMore() {
 function scheduleSettleCheck() {
   clearTimeout(settleTimer)
   settleTimer = setTimeout(() => maybeLoadMore(), 200)
+}
+
+/** 已加载页只做定位；来源接口没有总页数，下一页入口才发请求。 */
+function stickyOffset() {
+  const bar = filterbar.value
+  if (!bar) return 0
+  const style = getComputedStyle(bar)
+  if (style.position !== 'sticky') return 0
+  const top = Number.parseFloat(style.top) || 0
+  return top + bar.getBoundingClientRect().height
+}
+
+function scrollToPage(target: number) {
+  const element = gridWrap.value?.querySelector<HTMLElement>(`[data-source-page="${target}"]`)
+  if (!element) return
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const top = element.getBoundingClientRect().top + window.scrollY - stickyOffset()
+  window.scrollTo({ top: Math.max(0, top), behavior: reduced ? 'auto' : 'smooth' })
+}
+
+async function goToPage(target: number) {
+  const intent = pageIntent(target, loadedPages.value, hasNext.value)
+  if (intent === 'none') return
+  if (intent === 'load') {
+    const loaded = resultBlocks.value.length
+    await loadMore()
+    await nextTick()
+    // 加载失败或来源返回空页时没有新页块，不把用户滚动到未加载的位置。
+    if (resultBlocks.value.length === loaded) return
+  }
+  scrollToPage(target)
 }
 
 function observeMore() {
@@ -257,6 +294,7 @@ onBeforeUnmount(() => {
     <template v-else>
       <div
         v-if="!unsupported || searchView || hasFilters"
+        ref="filterbar"
         class="source-filterbar"
         :class="{ 'source-filterbar--reader': reader() }"
       >
@@ -326,7 +364,9 @@ onBeforeUnmount(() => {
           <ManagementIcon v-else name="close" :size="12" />
         </button>
         <span class="source-filter-meta">
-          <span data-testid="browse-active-label">{{ activeLabel || (searchView ? '搜索结果' : '浏览结果') }}</span>
+          <span v-if="!reader()" data-testid="browse-active-label">{{
+            activeLabel || (searchView ? '搜索结果' : '浏览结果')
+          }}</span>
           <span>已加载 {{ resultCount }} 部</span>
           <AppButton
             v-if="searching && reader()"
@@ -397,26 +437,44 @@ onBeforeUnmount(() => {
           {{ searchView ? '正在搜索…' : '正在读取作品…' }}
         </div>
         <div v-else-if="items.length" ref="gridWrap" class="source-results-wrap">
-          <VirtualGrid
-            class="source-results-grid"
-            :items="items"
-            item-key="workKey"
-            v-bind="reader() ? READING_COVER_GRID : { columns: 4, compactColumns: 2, extraRowHeight: 58 }"
+          <section
+            v-for="block in resultBlocks"
+            :key="block.key"
+            class="source-results-page"
+            :data-source-page="block.page"
           >
-            <template #default="{ item }">
-              <WorkCoverCard
-                :item="item"
-                :cover="onlineCoverUrl(source.id, item.cover)"
-                :test-id="`online-work-${item.workKey}`"
-                :metadata="reader() ? [] : [item.author || '未知作者']"
-                :favorite="favorites.isFavorite(source.id, item.workKey)"
-                :pending="favorites.isPending(source.id, item.workKey)"
-                :surface="surface"
-                @open="emit('openWork', $event)"
-                @toggle-favorite="toggleFavorite"
+            <VirtualGrid
+              class="source-results-grid"
+              :items="block.items"
+              item-key="workKey"
+              v-bind="reader() ? READING_COVER_GRID : { columns: 4, compactColumns: 2, extraRowHeight: 58 }"
+            >
+              <template #default="{ item }">
+                <WorkCoverCard
+                  :item="item"
+                  :cover="onlineCoverUrl(source.id, item.cover)"
+                  :test-id="`online-work-${item.workKey}`"
+                  :metadata="[item.author || '未知作者']"
+                  :open-label="`打开《${item.title}》，${item.author || '未知作者'}`"
+                  :favorite="favorites.isFavorite(source.id, item.workKey)"
+                  favorite-icon="bookmark"
+                  :pending="favorites.isPending(source.id, item.workKey)"
+                  :surface="surface"
+                  @open="emit('openWork', $event)"
+                  @toggle-favorite="toggleFavorite"
+                />
+              </template>
+            </VirtualGrid>
+            <footer v-if="resultPages > 1" class="source-results-pager">
+              <AppPagination
+                :page="block.page"
+                :pages="resultPages"
+                :disabled="loading || loadingMore"
+                label="在线作品分页"
+                @change="goToPage"
               />
-            </template>
-          </VirtualGrid>
+            </footer>
+          </section>
         </div>
         <OnlineState
           v-else-if="reader() && filteredView"
@@ -648,6 +706,11 @@ onBeforeUnmount(() => {
 .source-results-grid {
   margin-top: 16px;
 }
+.source-results-pager {
+  display: flex;
+  justify-content: center;
+  margin: 18px 0 26px;
+}
 .source-sentinel {
   height: 1px;
 }
@@ -666,7 +729,7 @@ onBeforeUnmount(() => {
   font-size: 11.5px;
 }
 .source-stage--reader .source-identity-copy h2 {
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 22px;
   font-weight: 400;
   letter-spacing: 0.1em;
@@ -708,11 +771,11 @@ onBeforeUnmount(() => {
   min-height: 44px;
   padding: 0 10px;
   border: 0;
-  border-bottom: 1.5px solid transparent;
+  border-bottom: 2px solid transparent;
   border-radius: 0;
   background: none;
   color: var(--atlas-muted);
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 12.5px;
   letter-spacing: 0.1em;
 }

@@ -5,6 +5,7 @@ export type {
   Term,
   Chapter,
   NodePreview,
+  NodePreviewRef,
   CoverSelection,
 } from './model/types'
 export { comicApi } from './api'

@@ -286,6 +286,14 @@ html:has(.ca-shell) body {
   position: sticky;
   top: 34px;
   align-self: start;
+  /* 分类/标签多于视口时，侧栏自己滚动，底部「漫画管理」不会永久落在视口外。 */
+  max-height: calc(100dvh - 68px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.lib-rail::-webkit-scrollbar {
+  display: none;
 }
 
 .lib-rail .lib-search {
@@ -374,8 +382,8 @@ html:has(.ca-shell) body {
  * 靠封面底边与标签的对齐形成书架秩序；主网格仍是普通封面墙。
  */
 .lib-recent {
-  --shelf-book-width: 128px;
-  --shelf-book-height: 192px;
+  --shelf-book-width: 96px;
+  --shelf-book-height: 144px;
   --shelf-book-gap: 24px;
   margin: 4px 0 24px;
   padding: 20px 0 0;
@@ -438,22 +446,31 @@ html:has(.ca-shell) body {
   font-size: 13px;
   line-height: 1.6;
 }
+.ca-shell .lib-recent .recent-book .work-cover-subline {
+  white-space: pre-line;
+}
 .ca-shell .lib-recent .recent-book .work-cover-reader-source {
-  display: block;
+  display: -webkit-box;
   overflow: hidden;
   margin-top: 2px;
   font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: keep-all;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .ca-shell .lib-recent .recent-book .work-cover-reader-meta {
   display: inline;
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
 }
 
 .lib-bar {
   display: flex;
   align-items: center;
   gap: 26px;
+  background: var(--atlas-bg);
   border-bottom: 1px solid var(--atlas-line);
 }
 
@@ -476,7 +493,8 @@ html:has(.ca-shell) body {
   color: var(--atlas-muted);
   background: none;
   border: 0;
-  border-bottom: 1.5px solid transparent;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -531,6 +549,8 @@ html:has(.ca-shell) body {
   .lib-rail {
     position: static;
     order: 0;
+    max-height: none;
+    overflow: visible;
   }
 
   .lib-rail-foot,
@@ -567,28 +587,27 @@ html:has(.ca-shell) body {
     white-space: nowrap;
   }
 
+  /* 手机把状态、搜索与筛选收进同一行；筛选面板在吸顶条内展开，排序随面板出现。 */
   .lib-bar {
-    display: block;
+    display: flex;
+    gap: 6px;
   }
 
   .lib-search {
     width: 100%;
-    margin-top: 14px;
+    margin-top: 0;
   }
 
   .lib-tabs {
-    gap: 20px;
+    flex: 1;
+    gap: 12px;
+    min-width: 0;
   }
 
   .lib-tabs button {
     min-width: 44px;
-    height: 52px;
+    height: 48px;
     font-size: 12.5px;
-  }
-
-  .lib-order {
-    justify-content: flex-end;
-    margin-left: 0;
   }
 
   .lib-recent {
@@ -601,10 +620,23 @@ html:has(.ca-shell) body {
   }
 }
 
+/* 无障碍标题：视觉上不出现与主导航重复的大标题，但保留 h1 供读屏定位。 */
+.ca-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* 子页面：历史 / 喜欢 / 详情 */
 
 .ca-shell .ca-history-group > header h2 {
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 15px;
   font-weight: 400;
   letter-spacing: 0.1em;
@@ -668,8 +700,8 @@ html:has(.ca-shell) body {
     column-gap: 28px;
   }
   .lib-recent {
-    --shelf-book-width: 112px;
-    --shelf-book-height: 168px;
+    --shelf-book-width: 96px;
+    --shelf-book-height: 144px;
     --shelf-book-gap: 24px;
   }
 }
@@ -681,6 +713,7 @@ html:has(.ca-shell) body {
   --reader-panel: #0e0e0d;
   --reader-bone: #f2f0ec;
   --reader-muted: #8e8b86;
+  --reader-tool: #cfcbc4;
   --reader-disabled: #6b6760;
   --reader-line: #ffffff14;
   --reader-line-soft: #ffffff0f;
@@ -803,7 +836,7 @@ html:has(.ca-shell) body {
   border-bottom: 1px solid var(--reader-line);
 }
 .ca-dialog-sheet > header h2 {
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 15px;
   font-weight: 400;
   letter-spacing: 0.14em;
@@ -814,6 +847,10 @@ html:has(.ca-shell) body {
   color: var(--reader-muted);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
+}
+.ca-dialog > header .app-button {
+  min-width: 44px;
+  min-height: 44px;
 }
 .ca-dialog-sheet > header .app-button {
   width: 44px;

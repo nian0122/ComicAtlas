@@ -459,6 +459,14 @@
 .app-switch-text {
   white-space: nowrap;
 }
+/* 密集列表里的 quiet 变体：状态由紧邻文字承担，只保留位置与明暗，不铺朱砂。 */
+.app-switch--quiet.is-on .app-switch-track {
+  border-color: var(--atlas-control-border);
+  background: var(--atlas-control-fill);
+}
+.app-switch--quiet.is-on .app-switch-dot {
+  background: var(--atlas-text);
+}
 /* 银幕抽屉里的开关保持方角骨白，不引入朱砂。 */
 .app-switch--reader .app-switch-track {
   width: 38px;

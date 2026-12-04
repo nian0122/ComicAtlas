@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { AppSearch } from '@/shared/ui/search'
 import { AppSelect, type AppSelectOption, type AppSelectValue } from '@/shared/ui/select'
 import { ManagementIcon, ManagementActionMenu } from '@/shared/ui/management'
@@ -233,12 +233,31 @@ function focusChoosing() {
 function focusTrigger() {
   selectionTrigger.value?.focus({ preventScroll: true })
 }
+/** 选择模式是页面级临时状态：Esc 是它与浏览态之间唯一不打乱选集的退路。 */
+function onSelectionKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !props.selectionMode || event.defaultPrevented) return
+  // Esc 分层：详情面板打开时先只关面板，保留选择模式与已选内容。
+  if (document.querySelector('#mw-inspector')) return
+  if (document.querySelector('dialog[open]') || (event.target as Element | null)?.closest?.('dialog')) return
+  event.preventDefault()
+  void exitSelection()
+}
+onMounted(() => window.addEventListener('keydown', onSelectionKeydown, true))
+onBeforeUnmount(() => window.removeEventListener('keydown', onSelectionKeydown, true))
 defineExpose({ focusChoosing, focusTrigger })
 </script>
 
 <template>
   <div class="mw-library-workbench">
-    <div v-if="root" ref="librarySearchRegion" class="mw-library-search" role="search" aria-label="搜索漫画库">
+    <div
+      v-if="root"
+      ref="librarySearchRegion"
+      class="mw-library-search"
+      :class="{ 'is-selection-locked': selectionMode }"
+      :inert="selectionMode"
+      role="search"
+      aria-label="搜索漫画库"
+    >
       <div class="mw-workbench-field mw-workbench-query">
         <AppSearch
           :model-value="keyword"
@@ -434,6 +453,8 @@ defineExpose({ focusChoosing, focusTrigger })
       v-if="root && activeLibraryFilters"
       ref="appliedFilterBar"
       class="mw-applied-filters"
+      :class="{ 'is-selection-locked': selectionMode }"
+      :inert="selectionMode"
       role="group"
       aria-label="已应用筛选"
     >
@@ -513,6 +534,7 @@ defineExpose({ focusChoosing, focusTrigger })
             ><input
               type="checkbox"
               :aria-label="root ? '选择已加载全部' : '选择本页全部'"
+              aria-keyshortcuts="A"
               :checked="rowIds.length > 0 && rowIds.every((id) => selected.includes(id))"
               @change="selectPage"
             />{{ root ? '已加载全选' : '本页全选' }}</label
@@ -631,6 +653,11 @@ defineExpose({ focusChoosing, focusTrigger })
   gap: 12px;
   padding: 0 0 16px;
   border-bottom: 1px solid var(--atlas-line);
+}
+/* 选集期间查询条件锁住：避免改筛选时静默清空已选范围。 */
+.mw-library-search.is-selection-locked,
+.mw-applied-filters.is-selection-locked {
+  opacity: 0.55;
 }
 .mw-workbench-field {
   display: grid;

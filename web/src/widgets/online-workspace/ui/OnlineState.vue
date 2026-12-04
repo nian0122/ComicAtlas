@@ -81,7 +81,7 @@ defineEmits<{ action: [] }>()
 }
 .online-state--empty h2 {
   margin: 0 0 10px;
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 20px;
   font-weight: 400;
   letter-spacing: 0.06em;

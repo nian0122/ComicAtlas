@@ -4,6 +4,7 @@ import { OnlineWorkspace } from '@/widgets/online-workspace'
 
 <template>
   <section class="ca-collection online-catalog" aria-label="在线">
+    <h1 class="ca-sr-only">在线</h1>
     <OnlineWorkspace surface="reader" />
   </section>
 </template>

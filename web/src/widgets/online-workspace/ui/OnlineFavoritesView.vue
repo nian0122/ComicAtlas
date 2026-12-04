@@ -158,7 +158,7 @@ function remove(favorite: OnlineFavorite) {
         :surface="surface"
         icon="heart"
         title="还没有在线收藏"
-        message="浏览书源时点封面右上角的心形，作品会留在这里。"
+        message="浏览书源时点封面右上角的书签，作品会留在这里。"
         action="去浏览书源"
         action-test-id="online-favorites-browse"
         test-id="online-favorites-empty"
@@ -167,7 +167,7 @@ function remove(favorite: OnlineFavorite) {
       <div v-else class="mw-empty favorites-empty" data-testid="online-favorites-empty">
         <ManagementIcon name="heart" :size="22" />
         <h2>还没有在线收藏</h2>
-        <p>浏览书源时点封面右上角的心形，作品会出现在这里。</p>
+        <p>浏览书源时点封面右上角的书签，作品会出现在这里。</p>
         <button class="mw-button mw-button-primary" data-testid="online-favorites-browse" @click="emit('browse')">
           去浏览书源
         </button>
@@ -197,13 +197,17 @@ function remove(favorite: OnlineFavorite) {
           <WorkCoverCard
             :item="item.item"
             :cover="onlineCoverUrl(item.item.sourceId, item.item.cover)"
-            :label="reader() ? item.sourceLabel : ''"
-            :stamp="item.sourceLabel.slice(0, 1)"
+            :label="reader() && item.item.sourceAvailable ? item.sourceLabel : ''"
+            :stamp="item.item.sourceAvailable ? item.sourceLabel.slice(0, 1) : ''"
             :favorite="true"
+            favorite-icon="bookmark"
             :surface="surface"
             source-wrap
             :metadata="reader() ? item.readerMeta : item.managementMetadata"
             :badges="item.badges"
+            :action-label="''"
+            :disabled="!item.item.sourceAvailable"
+            :open-label="`打开《${item.item.title}》，${item.sourceLabel}${item.readerMeta.length ? `，${item.readerMeta.join('，')}` : ''}`"
             :test-id="`online-favorites-item-${item.item.workKey}`"
             @open="open(item.item)"
             @toggle-favorite="remove(item.item)"
@@ -231,6 +235,7 @@ function remove(favorite: OnlineFavorite) {
               :label="reader() ? item.sourceLabel : ''"
               :stamp="item.sourceLabel.slice(0, 1)"
               :favorite="true"
+              favorite-icon="bookmark"
               :surface="surface"
               :metadata="reader() ? item.readerMeta : item.managementMetadata"
               :badges="item.badges"

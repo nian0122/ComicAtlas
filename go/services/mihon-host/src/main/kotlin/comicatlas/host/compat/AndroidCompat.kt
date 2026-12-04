@@ -3,6 +3,7 @@
 package comicatlas.host.compat
 
 import android.app.Application
+import eu.kanade.tachiyomi.network.HostUserAgent
 import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.serialization.json.Json
@@ -33,7 +34,7 @@ object AndroidRuntime {
         synchronized(this) {
             application?.let { return it }
             val app = Application(File(dataDirectory, "cache").apply { mkdirs() })
-            System.setProperty("http.agent", "ComicAtlas-MihonHost/1")
+            System.setProperty("http.agent", HostUserAgent.DEFAULT)
             if (KoinPlatformTools.defaultContext().getOrNull() == null) {
                 startKoin { modules(runtimeModule(app)) }
             }

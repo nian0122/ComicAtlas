@@ -13,8 +13,12 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.Response
+import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
+
+/** 取图返回非 2xx；宿主据此判断是否刷新页清单后重试。 */
+internal class ImageRequestException(val status: Int) : IOException("页面请求失败: HTTP $status")
 
 /** 取图结果；调用方负责关闭 response。 */
 internal class ImageStream(
@@ -65,12 +69,8 @@ internal object SourceInvoker {
         }
     }
 
-    fun pages(hostSource: HostSource, workUrl: String, chapterUrl: String): List<Page> {
-        // 扩展会把取页所需的 albumId 等放进章节 memo。URL 不能还原完整章节，
-        // 宿主不保存业务资料，因此缓存未命中时重新从扩展取得该章节对象。
-        val chapter = chapters(hostSource, workUrl).firstOrNull { it.url == chapterUrl }
-            ?: throw java.io.IOException("章节已不可用")
-        return runBlocking { catalogue(hostSource).getPageList(chapter) }
+    fun pageList(hostSource: HostSource, chapter: SChapter): List<Page> = runBlocking {
+        catalogue(hostSource).getPageList(chapter)
     }
 
     fun image(hostSource: HostSource, page: Page): ImageStream {
@@ -82,8 +82,9 @@ internal object SourceInvoker {
         val request = source.imageRequestForHost(page)
         val response = source.client.newCall(request).execute()
         if (!response.isSuccessful) {
+            val status = response.code
             response.close()
-            error("页面请求失败: HTTP ${response.code}")
+            throw ImageRequestException(status)
         }
         val body = response.body
         val contentType = body.contentType()?.toString() ?: "application/octet-stream"

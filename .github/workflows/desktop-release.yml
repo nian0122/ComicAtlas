@@ -640,6 +640,32 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
           echo "版本：$VERSION，发布：$PUBLISH，预发布：$PRERELEASE"
+      - name: 校验发布说明与版本清单
+        if: steps.resolve.outputs.publish == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes="docs/releases/desktop-v${VERSION}.md"
+          if [ ! -f "$notes" ]; then
+            echo "缺少发布说明：$notes" >&2
+            exit 1
+          fi
+          python3 - "$VERSION" <<'PY'
+          import json
+          import sys
+
+          version = sys.argv[1]
+          with open('scripts/release/desktop/release-manifest.json', encoding='utf-8') as handle:
+              manifest = json.load(handle)
+          if manifest.get('desktopVersion') != version:
+              raise SystemExit(f"release-manifest.json 的 desktopVersion 不是 {version}")
+          windows = manifest.get('windows') or {}
+          if windows.get('version') != version:
+              raise SystemExit(f"release-manifest.json 的 windows.version 不是 {version}")
+          source = manifest.get('source') or {}
+          if not source.get('goCommit') or not source.get('webCommit'):
+              raise SystemExit('release-manifest.json 缺少 Go/Web 源提交')
+          PY
       - name: 下载 Windows 安装包
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:

@@ -216,26 +216,19 @@ function updateField(positions: number[], value: OnlineFilterState | null) {
   min-height: 44px;
   border-radius: 0;
 }
+/* 扩展筛选可能长达数百项，操作栏在任何宽度都贴在弹窗底部，避免滚到底才能提交。 */
 .filter-dialog--reader .filter-actions {
-  position: static;
-  margin: 14px 0 0;
-  padding: 12px 0 0;
-  background: transparent;
-}
-@media (max-width: 899px) {
-  /* 手机筛选内容常常超过一屏，把应用动作贴在对话框底部，避免滚到底才能提交。 */
-  .filter-dialog--reader .filter-actions {
-    position: sticky;
-    bottom: 0;
-    z-index: 1;
-    margin: 14px -22px -22px;
-    padding: 12px 22px;
-    border-top: 1px solid var(--atlas-line);
-    background: var(--atlas-raised);
-  }
+  position: sticky;
+  bottom: -22px;
+  z-index: 1;
+  margin: 14px -22px -22px;
+  padding: 12px 22px;
+  border-top: 1px solid var(--atlas-line);
+  background: var(--atlas-raised);
 }
 @media (max-width: 599px) {
   .filter-dialog--reader .filter-actions {
+    bottom: -18px;
     margin: 14px -18px -18px;
     padding: 12px 18px;
   }

@@ -9,10 +9,12 @@ import { readLibraryFilters, writeLibraryFilters, type LibraryFilters } from './
 import {
   buildBreadcrumbs,
   buildLibraryQuery,
+  buildPreviewBatches,
   buildRows,
   buildSourceRows,
   buildTree,
   LIBRARY_PAGE_SIZE,
+  mergePreviews,
   NODE_PAGE_SIZE,
 } from './workspace-selectors'
 import type { WorkspaceContext } from './workspace-context'
@@ -191,7 +193,6 @@ export function useLibraryScope(ctx: WorkspaceContext, deps: LibraryScopeDeps) {
       }
     }
   }
-  let detailsTrigger = ''
   watch(inspector, (open) => {
     const row = focusedRow.value
     if (!open || !row || resourceStorage.value || resourceStorageLoading.value) return
@@ -199,17 +200,11 @@ export function useLibraryScope(ctx: WorkspaceContext, deps: LibraryScopeDeps) {
   })
   function showDetails(row: FileRow) {
     if (ctx.busy.value) return
-    detailsTrigger = row.id
     inspector.value = true
     void focus(row)
   }
-  async function closeInspector() {
+  function closeInspector() {
     inspector.value = false
-    await nextTick()
-    if (detailsTrigger)
-      document
-        .querySelector<HTMLButtonElement>(`[data-file-id="${CSS.escape(detailsTrigger)}"] .mw-file-details`)
-        ?.focus({ preventScroll: true })
   }
   function open(row: FileRow) {
     if (ctx.busy.value) return
@@ -297,13 +292,12 @@ export function useLibraryScope(ctx: WorkspaceContext, deps: LibraryScopeDeps) {
   }
   async function loadNodePreviews(generation: number) {
     if (ctx.root.value || ctx.chapterId.value || !ctx.comicId.value) return
-    const nodes = rows.value
-      .filter((row) => row.kind === 'catalog' || row.kind === 'chapter')
-      .map((row) => ({ type: row.kind as 'catalog' | 'chapter', id: row.id }))
-    if (!nodes.length) return
-    const result = await comicApi.previews(ctx.comicId.value, nodes)
-    if (!ctx.isDisposed() && generation === ctx.generation.scope)
-      nodePreviews.value = new Map(result.items.map((item) => [item.type + ':' + item.id, item]))
+    const batches = buildPreviewBatches(rows.value, nodePreviews.value)
+    for (const nodes of batches) {
+      const result = await comicApi.previews(ctx.comicId.value, nodes)
+      if (ctx.isDisposed() || generation !== ctx.generation.scope) return
+      nodePreviews.value = mergePreviews(nodePreviews.value, result.items)
+    }
   }
   async function changeNodePage(next: number) {
     if (orderMode.value || ctx.busy.value) return

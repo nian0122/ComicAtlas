@@ -6,7 +6,7 @@ import {
   ReaderJumpPanel,
   ReaderSettingsPanel,
   canUseDouble,
-  createOnlineReaderProvider,
+  createOnlineReaderProviders,
   leadingPageAt,
   localReaderProvider,
   readReaderPreferences,
@@ -15,6 +15,7 @@ import {
   useReaderStore,
   writeReaderPreferences,
   type OnlineReaderRef,
+  type OnlineWorkRef,
   type ReaderCatalogChapter,
   type ReaderDirection,
   type ReaderFit,
@@ -63,20 +64,34 @@ const {
   open,
   dispose: disposeToolbar,
 } = useReaderToolbar(readerRoot)
+watch([workTitle, () => store.chapterTitle], ([work, chapter]) => {
+  if (work) document.title = `${work}${chapter ? ` · ${chapter}` : ''} · 漫图馆`
+})
 watch(toolbar, (visible) => {
   if (visible) chromeRevealed.value = true
 })
 /** 在线试读走同一阅读视图，用来源、作品与章节键构造数据提供方。 */
 const online = computed(() => route.name === 'reader-online')
-const onlineRef = computed<OnlineReaderRef | null>(() => {
+const onlineWork = computed<OnlineWorkRef | null>(() => {
   if (!online.value) return null
   const sourceId = typeof route.query.source === 'string' ? route.query.source : ''
   const workKey = typeof route.query.work === 'string' ? route.query.work : ''
+  return sourceId && workKey ? { sourceId, workKey } : null
+})
+const onlineRef = computed<OnlineReaderRef | null>(() => {
+  const work = onlineWork.value
   const chapterKey = typeof route.query.chapter === 'string' ? route.query.chapter : ''
-  return sourceId && workKey && chapterKey ? { sourceId, workKey, chapterKey } : null
+  return work && chapterKey ? { ...work, chapterKey } : null
+})
+const onlineProviders = createOnlineReaderProviders()
+const provider = computed(() =>
+  onlineWork.value ? onlineProviders.providerFor(onlineWork.value) : localReaderProvider,
+)
+watch(online, (value) => {
+  // 离开在线阅读时释放同一作品的 provider，重新进入时重新读取章节与详情。
+  if (!value) onlineProviders.reset()
 })
 const fromReader = computed(() => route.query.from === 'reader')
-const provider = computed(() => (onlineRef.value ? createOnlineReaderProvider(onlineRef.value) : localReaderProvider))
 /** 在线阅读需要露出书名、来源与章节；来源名只取一次，失败不阻塞阅读。 */
 let loadedSourceId = ''
 watch(
@@ -154,7 +169,13 @@ const currentMedia = computed(() => store.pages[store.currentPage - 1])
 const canUpgradePage = computed(
   () => quality.value === 'lq' && !!currentMedia.value && canUpgradeImage(currentMedia.value),
 )
-const backLabel = computed(() => (online.value ? '返回在线作品' : '返回'))
+const backLabel = computed(() =>
+  route.query.origin === 'history' || route.query.origin === 'favorites'
+    ? '返回作品'
+    : online.value
+      ? '返回在线作品'
+      : '返回',
+)
 const nextChapterTitle = computed(
   () => catalogChapters.value.find((chapter) => chapter.id === store.nextChapterId)?.title ?? '',
 )
@@ -325,11 +346,12 @@ function chapter(id: string | null) {
         work: ref.workKey,
         chapter: id,
         ...(fromReader.value ? { from: 'reader' } : {}),
+        ...(typeof route.query.origin === 'string' ? { origin: route.query.origin } : {}),
       },
     })
     return
   }
-  navigation.goToReader(id)
+  navigation.goToReader(id, typeof route.query.origin === 'string' ? { origin: route.query.origin } : {})
 }
 function openVideo() {
   if (online.value) return
@@ -339,6 +361,21 @@ function openVideo() {
 }
 function leave() {
   persist()
+  const fromList = route.query.origin === 'history' || route.query.origin === 'favorites'
+  if (fromList) {
+    if (online.value) {
+      const current = onlineRef.value
+      void router.replace({
+        name: 'online-catalog',
+        query: current ? { source: current.sourceId, work: current.workKey } : {},
+      })
+      return
+    }
+    if (store.comicId) {
+      void router.replace({ name: 'comic-detail', params: { id: String(store.comicId) } })
+      return
+    }
+  }
   if (online.value) {
     // 从在线工作区进入时沿浏览器历史回退，保留搜索关键词、来源范围与作品状态。
     backToWorkspace(() => {
@@ -448,12 +485,17 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div
+  <main
     ref="readerRoot"
     class="ca-scope cinema-reader"
-    :class="mode === 'strip' ? 'is-strip' : 'is-paged'"
+    :class="[
+      mode === 'strip' ? 'is-strip' : 'is-paged',
+      { 'has-chrome': toolbar, 'has-chapter-end': mode !== 'strip' && chapterEnd },
+    ]"
     tabindex="-1"
+    aria-label="阅读器"
   >
+    <h1 class="ca-sr-only">{{ workTitle || '漫画阅读' }}{{ store.chapterTitle ? ` · ${store.chapterTitle}` : '' }}</h1>
     <div v-if="store.loading" class="reader-loading" role="status" aria-label="正在加载本章">
       <div class="reader-loading-page" aria-hidden="true" />
       <p>载入本章</p>
@@ -490,6 +532,7 @@ onBeforeUnmount(() => {
         @position="position"
         @prepare-next="prepareNext"
         @toggle="showToolbar"
+        @open="revealToolbar"
         @chapter-end="chapterEnd = $event"
       />
       <ReaderChapterTransition
@@ -527,6 +570,7 @@ onBeforeUnmount(() => {
         :page-label="pageLabel"
         :page-label-for="pageLabelFor"
         :total="store.totalPages"
+        :media-type="currentMedia?.mediaType"
         :position="rulerPosition"
         :position-total="rulerPositionTotal"
         :page-for-position="rulerPageForPosition"
@@ -569,6 +613,7 @@ onBeforeUnmount(() => {
       :page-number="store.currentPage"
       :can-upgrade-page="canUpgradePage"
       :quality-available="!online"
+      :marks-available="!online"
       @close="sheet = ''"
       @update="applyPreferences"
       @upgrade-page="upgradeCurrentPage"
@@ -587,14 +632,32 @@ onBeforeUnmount(() => {
       :targets="markTargets"
       @close="sheet = ''"
     />
-  </div>
+  </main>
 </template>
 <style scoped>
 .cinema-reader {
+  --reader-video-bar-inset: 0px;
   min-height: 100dvh;
   background: #0b0b0a;
   padding-bottom: 50px;
   touch-action: manipulation;
+}
+/* 页底只有一张可用工作台：视频条让开阅读器底栏与章末过渡条，不互相覆盖。 */
+.cinema-reader.is-paged.has-chapter-end {
+  --reader-video-bar-inset: 88px;
+}
+.cinema-reader.has-chrome {
+  --reader-video-bar-inset: 68px;
+}
+@media (max-width: 899px) {
+  .cinema-reader.has-chrome {
+    --reader-video-bar-inset: 120px;
+  }
+}
+@media (max-width: 899px) and (max-height: 520px) and (orientation: landscape) {
+  .cinema-reader.has-chrome {
+    --reader-video-bar-inset: 50px;
+  }
 }
 .cinema-reader.is-paged {
   height: 100dvh;
@@ -623,7 +686,7 @@ onBeforeUnmount(() => {
   min-height: 100dvh;
 }
 .cinema-reader :deep(.ca-empty h2) {
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 24px;
   font-weight: 400;
   letter-spacing: 0.12em;

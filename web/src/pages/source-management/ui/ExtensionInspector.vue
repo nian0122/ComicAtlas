@@ -5,6 +5,7 @@ import { ManagementIcon, taskStageLabel } from '@/shared/ui/management'
 import { IdentityTile } from '@/shared/ui/identity-tile'
 import { extensionDisplayName, type ExtensionView } from '../model/extension-catalog'
 import type { ExtensionTask } from '../model/use-mihon-extensions'
+import SourceLoginCookieDialog from './SourceLoginCookieDialog.vue'
 import SourcePreferencesDialog from './SourcePreferencesDialog.vue'
 
 const props = defineProps<{
@@ -19,17 +20,23 @@ const emit = defineEmits<{ close: []; install: []; remove: []; sources: [] }>()
 
 const confirmingRemove = ref(false)
 const preferencesSource = ref<MihonSource | null>(null)
+const loginCookiesSource = ref<MihonSource | null>(null)
 
 watch(
   () => props.extension.packageName,
   () => {
     confirmingRemove.value = false
     preferencesSource.value = null
+    loginCookiesSource.value = null
   },
 )
 
 function openPreferences(source: MihonSource) {
   preferencesSource.value = source
+}
+
+function openLoginCookies(source: MihonSource) {
+  loginCookiesSource.value = source
 }
 
 function submitRemove() {
@@ -43,10 +50,15 @@ function submitRemove() {
     <header class="inspector-head">
       <IdentityTile :name="extensionDisplayName(extension)" :url="extension.iconUrl" :size="44" />
       <div class="inspector-title">
-        <h2>{{ extensionDisplayName(extension) }}</h2>
+        <h2 tabindex="-1" data-testid="extension-inspector-title">{{ extensionDisplayName(extension) }}</h2>
         <p class="inspector-package" :title="extension.packageName">{{ extension.packageName }}</p>
       </div>
-      <button class="mw-icon-button" aria-label="关闭扩展详情" @click="emit('close')">
+      <button
+        class="mw-icon-button"
+        aria-label="关闭扩展详情"
+        data-testid="extension-inspector-close"
+        @click="emit('close')"
+      >
         <ManagementIcon name="close" />
       </button>
     </header>
@@ -99,8 +111,8 @@ function submitRemove() {
       </button>
       <p v-if="pending?.stage" class="inspector-stage">{{ taskStageLabel(pending.stage) }}</p>
       <p v-if="error" class="mw-error inspector-error" role="alert">{{ error }}</p>
-      <button v-if="extension.installed" class="mw-button inspector-link" @click="emit('sources')">
-        在书源中查看这些来源
+      <button v-if="extension.installed" class="inspector-source-link" @click="emit('sources')">
+        在书源中查看这些来源<ManagementIcon name="right" :size="14" />
       </button>
     </div>
 
@@ -120,6 +132,16 @@ function submitRemove() {
         >
           {{ source.enabled ? '已启用' : '已停用' }}
         </span>
+        <button
+          v-if="extension.installed"
+          class="inspector-source-settings"
+          type="button"
+          :data-testid="`source-login-cookies-${source.id}`"
+          title="导入登录 Cookie"
+          @click="openLoginCookies(source)"
+        >
+          登录
+        </button>
         <button
           v-if="extension.installed"
           class="inspector-source-settings"
@@ -162,6 +184,13 @@ function submitRemove() {
       :source-name="preferencesSource?.name ?? ''"
       @close="preferencesSource = null"
     />
+
+    <SourceLoginCookieDialog
+      :open="loginCookiesSource !== null"
+      :source-id="loginCookiesSource?.id ?? ''"
+      :source-name="loginCookiesSource?.name ?? ''"
+      @close="loginCookiesSource = null"
+    />
   </section>
 </template>
 
@@ -184,16 +213,21 @@ function submitRemove() {
 }
 .inspector-title h2 {
   margin: 0 0 4px;
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 500;
   line-height: 1.35;
   overflow-wrap: anywhere;
+  border-radius: 4px;
+}
+.inspector-title h2:focus-visible {
+  outline: 2px solid var(--atlas-control-focus);
+  outline-offset: 3px;
 }
 .inspector-package {
   margin: 0;
   color: var(--atlas-faint);
   font-family: 'Cascadia Code', 'Consolas', monospace;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -248,9 +282,29 @@ function submitRemove() {
   font-size: 11px;
   text-align: center;
 }
-.inspector-link {
-  width: 100%;
-  margin-top: 4px;
+.inspector-source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--atlas-muted);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.inspector-source-link:hover {
+  color: var(--atlas-text);
+}
+.inspector-source-link:focus-visible {
+  outline: 2px solid var(--atlas-control-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 .inspector-error {
   margin: 0;
@@ -302,27 +356,27 @@ function submitRemove() {
   border: 1px solid var(--atlas-line);
   border-radius: 999px;
   color: var(--atlas-faint);
-  font-size: 10px;
-  line-height: 17px;
+  font-size: 11px;
+  line-height: 18px;
 }
 .inspector-source-state {
   flex: 0 0 auto;
   color: var(--atlas-success);
-  font-size: 10px;
+  font-size: 11px;
 }
 .inspector-source-state.is-off {
   color: var(--atlas-faint);
 }
 .inspector-source-settings {
   flex: 0 0 auto;
-  height: 24px;
-  padding: 0 8px;
+  height: 30px;
+  padding: 0 9px;
   border: 1px solid var(--atlas-line);
   border-radius: 4px;
   background: transparent;
   color: var(--atlas-muted);
   font: inherit;
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
 }
 .inspector-source-settings:hover {
@@ -361,7 +415,12 @@ function submitRemove() {
 .inspector-foot {
   margin: 22px 0 0;
   color: var(--atlas-faint);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.6;
+}
+@media (pointer: coarse) {
+  .inspector-source-settings {
+    min-height: 44px;
+  }
 }
 </style>

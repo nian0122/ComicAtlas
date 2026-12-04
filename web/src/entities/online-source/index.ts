@@ -45,6 +45,7 @@ export type {
   OnlineSearchRequest,
   OnlineSource,
   OnlineSourceFilter,
+  OnlineSourceLoginCookies,
   OnlineSourcePreference,
   OnlineSourcePreferences,
   OnlineSourcePreferenceType,

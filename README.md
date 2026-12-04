@@ -2,7 +2,7 @@
 
 ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地目录后，在浏览器里阅读图片和视频，管理章节、进度、收藏与评价。3.0 使用 Go + SQLite 后端和 Vue 前端，通过 Docker Compose 一键部署。
 
-**当前版本**：v3.0.0-rc.6（预发布）。变更与升级说明见 [3.0.0-rc.6 发布说明](docs/releases/v3.0.0-rc.6.md)，历史版本见 [Releases](https://github.com/nian0122/ComicAtlas/releases)。
+**当前版本**：v3.0.0（正式版）。变更与升级说明见 [3.0.0 发布说明](docs/releases/v3.0.0.md)，历史版本见 [Releases](https://github.com/nian0122/ComicAtlas/releases)。
 
 本仓库只包含发布所需的运行源码、构建配置、发布工具和公开文档；应用开发与测试在独立仓库维护。
 
@@ -28,10 +28,10 @@ ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地�
 
 ## 快速开始
 
-1. 获取源码：下载 [v3.0.0-rc.6 源码包](https://github.com/nian0122/ComicAtlas/archive/refs/tags/v3.0.0-rc.6.zip) 并解压，或克隆后检出标签：
+1. 获取源码：下载 [v3.0.0 源码包](https://github.com/nian0122/ComicAtlas/archive/refs/tags/v3.0.0.zip) 并解压，或克隆后检出标签：
 
    ```sh
-   git clone --branch v3.0.0-rc.6 https://github.com/nian0122/ComicAtlas.git
+   git clone --branch v3.0.0 https://github.com/nian0122/ComicAtlas.git
    ```
 
 2. 在项目目录执行一键启动：
@@ -130,10 +130,6 @@ Windows PowerShell 使用同样的 `docker run` 命令，把 `"$PWD"` 换成 `"$
 3. 执行 `start.cmd` 或 `sh start.sh`；启动时会应用数据库迁移。
 4. 回滚时恢复升级前的数据库和媒体备份，再使用旧版本源码启动。
 
-## 从 2.x 迁移
-
-2.x 使用 Java、MySQL、Redis 和 RabbitMQ，3.0 使用 Go 和 SQLite，数据库结构不兼容，**没有自动迁移**。可选的做法是在旧版管理后台把漫画导出为 ZIP/CBZ（产物在旧存储的 `export` 目录），再把文件放入 3.0 的 `imports` 重新导入；阅读进度、收藏和评价等数据库记录不会随之迁移。升级前请保留旧数据库和媒体备份。
-
 ## 可选 AI 分析
 
 AI 分析默认关闭。启用前准备一个 OpenAI 兼容的视觉模型服务（Base URL 不含 `/chat/completions`、模型名和 API Key），在 `.env` 中设置：
@@ -177,7 +173,7 @@ rm -rf storage
 
 ## 文档与反馈
 
-- [发布说明](docs/releases/v3.0.0-rc.6.md) · [历史版本](https://github.com/nian0122/ComicAtlas/releases)
+- [发布说明](docs/releases/v3.0.0.md) · [历史版本](https://github.com/nian0122/ComicAtlas/releases)
 - [OpenAPI 定义](go/docs/openapi.json)
 - 问题反馈请提交 [Issues](https://github.com/nian0122/ComicAtlas/issues)。这是个人项目，不承诺响应时间。
 

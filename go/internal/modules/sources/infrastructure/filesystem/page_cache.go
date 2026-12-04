@@ -319,7 +319,9 @@ func (cache *PageCache) load() error {
 			if !ok {
 				continue
 			}
-			info, statErr := cache.root.Lstat(name)
+			// 目录枚举已带回文件属性，不能再逐文件 Lstat：移动盘冷启动时几千次元数据
+			// 查询与启动快照等写入争用，会让缓存加载从亚秒级拖到数分钟，阻塞监听入口。
+			info, statErr := entry.Info()
 			if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 				continue
 			}

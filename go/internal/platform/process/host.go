@@ -3,19 +3,26 @@ package process
 import (
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // HostRequest 描述一个长期运行的 JVM 子进程；JAR、Java 与数据目录都必须是绝对路径。
 type HostRequest struct {
-	JarPath       string
-	JavaPath      string
-	DataDirectory string
-	Token         string
+	JarPath           string
+	JavaPath          string
+	DataDirectory     string
+	Token             string
+	Proxy             *url.URL
+	ChallengeSolver   *url.URL
+	ChallengeTimeout  time.Duration
+	ChallengeFallback bool
 }
 
 // Host 是受监管的长期子进程；调用方读取 Stdout 完成协议握手。
@@ -44,11 +51,59 @@ func ResolveJava(configured string) (string, error) {
 	return path, nil
 }
 
+func javaArguments(tmpDirectory, jarPath string, proxy *url.URL) []string {
+	arguments := []string{"-Djava.io.tmpdir=" + tmpDirectory}
+	if proxy != nil {
+		port := proxy.Port()
+		if port == "" {
+			port = "80"
+			if proxy.Scheme == "https" {
+				port = "443"
+			}
+		}
+		arguments = append(arguments,
+			"-Dhttp.proxyHost="+proxy.Hostname(),
+			"-Dhttp.proxyPort="+port,
+			"-Dhttps.proxyHost="+proxy.Hostname(),
+			"-Dhttps.proxyPort="+port,
+		)
+	}
+	return append(arguments, "-jar", jarPath)
+}
+
+// hostEnvironment 构造宿主子进程环境；求解器未配置时不注入相关变量。
+func hostEnvironment(request HostRequest) []string {
+	environment := []string{
+		"COMICATLAS_MIHON_TOKEN=" + request.Token,
+		"COMICATLAS_MIHON_DATA_DIR=" + request.DataDirectory,
+	}
+	if request.ChallengeSolver == nil {
+		return environment
+	}
+	return append(environment,
+		"COMICATLAS_MIHON_SOLVER_URL="+strings.TrimSuffix(request.ChallengeSolver.String(), "/"),
+		"COMICATLAS_MIHON_SOLVER_TIMEOUT_MS="+strconv.FormatInt(request.ChallengeTimeout.Milliseconds(), 10),
+		"COMICATLAS_MIHON_SOLVER_FALLBACK="+strconv.FormatBool(request.ChallengeFallback),
+	)
+}
+
 // StartHost 启动宿主；不设置超时，生命周期由 Stop 或上下文调用方管理。
 func StartHost(request HostRequest) (*Host, error) {
 	if !filepath.IsAbs(request.JarPath) || !filepath.IsAbs(request.JavaPath) ||
 		!filepath.IsAbs(request.DataDirectory) || strings.TrimSpace(request.Token) == "" {
 		return nil, ErrInvalid
+	}
+	if request.Proxy != nil {
+		if request.Proxy.User != nil || request.Proxy.Hostname() == "" ||
+			request.Proxy.Scheme != "http" && request.Proxy.Scheme != "https" {
+			return nil, ErrInvalid
+		}
+		if port := request.Proxy.Port(); port != "" {
+			number, err := strconv.Atoi(port)
+			if err != nil || number < 1 || number > 65535 {
+				return nil, ErrInvalid
+			}
+		}
 	}
 	// JVM 启动前工作目录必须已存在；新数据卷上宿主和下载器都可能先被调用。
 	if err := os.MkdirAll(request.DataDirectory, 0o750); err != nil {
@@ -69,12 +124,9 @@ func StartHost(request HostRequest) (*Host, error) {
 		outWrite.Close()
 		return nil, ErrStart
 	}
-	command := exec.Command(request.JavaPath, "-Djava.io.tmpdir="+tmpDirectory, "-jar", request.JarPath)
+	command := exec.Command(request.JavaPath, javaArguments(tmpDirectory, request.JarPath, request.Proxy)...)
 	command.Dir = request.DataDirectory
-	command.Env = []string{
-		"COMICATLAS_MIHON_TOKEN=" + request.Token,
-		"COMICATLAS_MIHON_DATA_DIR=" + request.DataDirectory,
-	}
+	command.Env = hostEnvironment(request)
 	command.Stdout, command.Stderr = outWrite, errWrite
 	tree, err := startTree(command)
 	if err != nil {

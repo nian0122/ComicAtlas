@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch, onMounted } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { RecycleScroller } from 'vue-virtual-scroller'
 import type { OnlineChapter, OnlineMangaSummary, OnlineSource, SourceIdentity } from '@/entities/online-source'
 import { languageLabel, onlineCoverUrl } from '@/entities/online-source'
 import { useOnlineFavorites } from '@/entities/online-favorite'
+import { historyApi, type HistoryEntry } from '@/entities/history'
 import { AppButton } from '@/shared/ui/button'
 import { AppSearch } from '@/shared/ui/search'
 import { RetryImage } from '@/shared/ui/reading'
@@ -35,20 +36,11 @@ const {
   chapters,
   detailLoading,
   detailError,
-  chapterStates,
-  statesLoading,
-  statesError,
-  stateNotice,
-  readCount,
-  bookmarkedCount,
   bindingError,
   activeBinding,
   genres,
   openWork,
   retryDetail,
-  retryStates,
-  toggleRead,
-  toggleBookmarked,
 } = useWorkDetail({ downloads: false })
 
 const expanded = ref(false)
@@ -56,10 +48,45 @@ const descriptionEl = ref<HTMLElement>()
 const descriptionLong = ref(false)
 const chapterQuery = ref('')
 const reverse = ref(false)
-const chapterFilter = ref<'all' | 'unread'>('all')
 const seenRequested = ref(false)
 const topCta = ref<HTMLElement>()
 const showStickyCta = ref(false)
+const onlineProgress = ref<Extract<HistoryEntry, { kind: 'online' }> | null>(null)
+const progressReady = ref(props.surface !== 'reader')
+const progressError = ref('')
+async function loadOnlineProgress() {
+  progressError.value = ''
+  if (props.surface !== 'reader') {
+    progressReady.value = true
+    return
+  }
+  progressReady.value = false
+  onlineProgress.value = null
+  let total = 0
+  try {
+    for (let page = 1; page <= 10; page++) {
+      const data = await historyApi.page(page, 50, 'online')
+      total = data.total
+      const found = data.items.find(
+        (item): item is Extract<HistoryEntry, { kind: 'online' }> =>
+          item.kind === 'online' && item.sourceId === props.sourceId && item.workKey === props.work.workKey,
+      )
+      if (found) {
+        onlineProgress.value = found
+        break
+      }
+      if (data.items.length < 50 || page * 50 >= data.total) break
+    }
+    if (!onlineProgress.value && total > 500) {
+      progressError.value = '上次位置不在最近 500 条记录中'
+    }
+  } catch {
+    progressError.value = '上次位置读取失败'
+  } finally {
+    progressReady.value = true
+  }
+}
+onMounted(() => void loadOnlineProgress())
 
 watch(topCta, (element, _, onCleanup) => {
   if (!element || typeof IntersectionObserver === 'undefined') return
@@ -79,16 +106,25 @@ watch(
 )
 
 const ordered = computed(() => chapters.value.map((chapter, index) => ({ ...chapter, position: index + 1 })))
-const unreadCount = computed(() => chapters.value.filter((chapter) => !chapterStates.value[chapter.key]?.read).length)
 const visibleChapters = computed(() => {
   const keyword = chapterQuery.value.trim().toLocaleLowerCase()
-  const filtered = ordered.value.filter((chapter) => {
-    if (chapterFilter.value === 'unread' && chapterStates.value[chapter.key]?.read) return false
-    return keyword ? `${chapter.position} ${chapter.title}`.toLocaleLowerCase().includes(keyword) : true
-  })
+  const filtered = ordered.value.filter((chapter) =>
+    keyword ? `${chapter.position} ${chapter.title}`.toLocaleLowerCase().includes(keyword) : true,
+  )
   return reverse.value ? [...filtered].reverse() : filtered
 })
 const firstChapter = computed(() => ordered.value[0] ?? null)
+const progressChapter = computed(() =>
+  onlineProgress.value
+    ? (ordered.value.find((chapter) => chapter.key === onlineProgress.value?.chapterKey) ?? null)
+    : null,
+)
+const startChapter = computed(() => progressChapter.value ?? firstChapter.value)
+const startLabel = computed(() => {
+  if (!progressReady.value) return '读取上次阅读…'
+  if (progressError.value) return '从第一话读起（位置未读取）'
+  return progressChapter.value ? '继续阅读' : '从第一话读起'
+})
 const title = computed(() => detail.value?.title || selectedWork.value?.title || props.work.title)
 const author = computed(() => detail.value?.author || selectedWork.value?.author || props.work.author)
 const status = computed(() => detail.value?.status || '')
@@ -97,16 +133,14 @@ const sourceLanguage = computed(() => (props.source?.language ? languageLabel(pr
 const sourceExtension = computed(() => props.identity?.extensionName || '')
 const workKey = computed(() => selectedWork.value?.workKey ?? props.work.workKey)
 const stamp = computed(() => (sourceLabel.value || '来源').slice(0, 1))
-const byline = computed(() =>
-  [author.value, status.value, chapters.value.length ? `${chapters.value.length} 话` : ''].filter(Boolean).join(' · '),
-)
+const byline = computed(() => [author.value, status.value].filter(Boolean).join(' · '))
 const favorite = computed(() => favorites.isFavorite(props.sourceId, workKey.value))
 const favoritePending = computed(() => favorites.isPending(props.sourceId, workKey.value))
 const favoriteItem = computed(() =>
   favorites.items.find((item) => item.sourceId === props.sourceId && item.workKey === workKey.value),
 )
 const readerLink = computed(() => {
-  const chapter = firstChapter.value
+  const chapter = startChapter.value
   if (!chapter) return null
   return {
     name: 'reader-online',
@@ -154,23 +188,6 @@ function readChapter(chapter: OnlineChapter) {
     query: { source: props.sourceId, work: workKey.value, chapter: chapter.key, from: 'reader' },
   })
 }
-
-function clearChapterFilters() {
-  chapterQuery.value = ''
-  chapterFilter.value = 'all'
-}
-
-/** 章节筛选页签遵循 tablist 约定：左右键移动焦点并切换筛选。 */
-function onFilterKey(event: KeyboardEvent) {
-  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-  const tabs = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"]')]
-  const index = tabs.indexOf(document.activeElement as HTMLElement)
-  if (index < 0) return
-  event.preventDefault()
-  const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]
-  next?.focus()
-  next?.click()
-}
 </script>
 
 <template>
@@ -207,22 +224,30 @@ function onFilterKey(event: KeyboardEvent) {
         />
         <h1>{{ title }}</h1>
         <p v-if="byline" class="reader-byline">{{ byline }}</p>
+        <p v-if="onlineProgress" class="reader-progress-note">
+          上次读到 {{ onlineProgress.chapterTitle }} · 第 {{ onlineProgress.pageNumber }} 页
+        </p>
         <p class="reader-source-line">
           <span class="reader-stamp">{{ stamp }}</span
           >{{ sourceLabel }}
           <template v-if="sourceExtension"> · {{ sourceExtension }}</template>
         </p>
         <div ref="topCta" class="reader-work-actions">
-          <RouterLink
-            v-if="readerLink"
-            :to="readerLink"
-            class="app-button app-button--primary reader-start"
-            data-testid="online-start"
-          >
-            开始阅读
-          </RouterLink>
+          <template v-if="progressReady">
+            <RouterLink
+              v-if="readerLink"
+              :to="readerLink"
+              class="app-button app-button--primary reader-start"
+              data-testid="online-start"
+            >
+              {{ startLabel }}
+            </RouterLink>
+            <span v-else class="app-button app-button--primary reader-start is-disabled" aria-disabled="true"
+              >暂无章节</span
+            >
+          </template>
           <span v-else class="app-button app-button--primary reader-start is-disabled" aria-disabled="true"
-            >暂无章节</span
+            >读取上次阅读…</span
           >
           <AppButton
             variant="secondary"
@@ -234,9 +259,12 @@ function onFilterKey(event: KeyboardEvent) {
             data-testid="online-work-favorite"
             @click="toggleFavorite"
           >
-            <OnlineIcon name="heart" />
+            <OnlineIcon name="bookmark" />
           </AppButton>
         </div>
+        <p v-if="progressError" class="reader-progress-note is-error" role="alert">
+          {{ progressError }}<AppButton variant="text" @click="loadOnlineProgress">重试</AppButton>
+        </p>
         <p
           v-if="favorites.message"
           class="reader-favorite-status"
@@ -267,39 +295,13 @@ function onFilterKey(event: KeyboardEvent) {
           <h2>
             章节目录 <span>{{ chapters.length }}</span>
           </h2>
-          <span class="reader-chapter-summary">已读 {{ readCount }} · 书签 {{ bookmarkedCount }}</span>
         </header>
         <div class="reader-chapter-tools">
           <AppSearch v-model="chapterQuery" label="搜索章节" placeholder="搜索章节" data-testid="work-chapter-search" />
-          <div class="reader-chapter-filter" role="tablist" aria-label="章节筛选" @keydown="onFilterKey">
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="chapterFilter === 'all'"
-              :tabindex="chapterFilter === 'all' ? 0 : -1"
-              @click="chapterFilter = 'all'"
-            >
-              全部 {{ chapters.length }}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="chapterFilter === 'unread'"
-              :tabindex="chapterFilter === 'unread' ? 0 : -1"
-              @click="chapterFilter = 'unread'"
-            >
-              未读 {{ unreadCount }}
-            </button>
-          </div>
           <AppButton variant="text" class="reader-chapter-sort" @click="reverse = !reverse"
             >{{ reverse ? '最新在前' : '最早在前' }}<OnlineIcon name="down" :size="13"
           /></AppButton>
         </div>
-        <p v-if="statesLoading" class="reader-state-note" role="status">正在读取已读与书签…</p>
-        <p v-else-if="statesError" class="reader-inline-error" role="alert">
-          {{ statesError }}<AppButton variant="text" @click="retryStates">重试</AppButton>
-        </p>
-        <p v-if="stateNotice" class="reader-state-note" role="status">{{ stateNotice }}</p>
 
         <RecycleScroller
           v-if="visibleChapters.length"
@@ -315,13 +317,10 @@ function onFilterKey(event: KeyboardEvent) {
               :position="item.position"
               :selected="false"
               :imported="undefined"
-              :read="chapterStates[item.key]?.read ?? false"
-              :bookmarked="chapterStates[item.key]?.bookmarked ?? false"
-              :status-pending="statesLoading"
+              :current="item.key === progressChapter?.key"
+              :current-page="onlineProgress?.pageNumber"
               surface="reader"
               @open="readChapter"
-              @toggle-read="toggleRead($event.key)"
-              @toggle-bookmark="toggleBookmarked($event.key)"
             />
           </template>
         </RecycleScroller>
@@ -329,25 +328,24 @@ function onFilterKey(event: KeyboardEvent) {
           v-else-if="chapters.length"
           :surface="surface"
           title="没有匹配的章节"
-          message="试试其他章节名称，或切换筛选。"
-          action="清除章节筛选"
-          @action="clearChapterFilters"
+          message="试试其他章节名称。"
+          action="清除搜索"
+          @action="chapterQuery = ''"
         />
         <OnlineState v-else :surface="surface" title="作品暂无章节" message="来源没有返回章节内容。" />
       </section>
     </div>
 
-    <div v-if="showStickyCta && readerLink" class="reader-sticky-cta">
-      <span>{{ title }} · {{ chapters.length }} 话</span>
-      <RouterLink class="app-button app-button--primary" :to="readerLink">开始阅读</RouterLink>
+    <div v-if="showStickyCta && progressReady && readerLink" class="reader-sticky-cta">
+      <span>{{ title }}</span>
+      <RouterLink class="app-button app-button--primary" :to="readerLink">{{ startLabel }}</RouterLink>
     </div>
   </article>
 </template>
 
 <style scoped>
 .work-stage--reader {
-  width: min(1120px, 100%);
-  margin-inline: auto;
+  width: 100%;
   padding: 32px 0 72px;
 }
 .reader-work-back {
@@ -389,7 +387,7 @@ function onFilterKey(event: KeyboardEvent) {
   height: 16px;
   border: 1px solid var(--atlas-text);
   color: var(--atlas-text);
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 9px;
   line-height: 1;
 }
@@ -419,7 +417,7 @@ function onFilterKey(event: KeyboardEvent) {
 .reader-work-side h1 {
   margin: 22px 0 10px;
   color: var(--atlas-text);
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 32px;
   font-weight: 400;
   line-height: 1.3;
@@ -430,6 +428,19 @@ function onFilterKey(event: KeyboardEvent) {
   color: var(--atlas-muted);
   font-size: 12px;
   letter-spacing: 0.08em;
+}
+.reader-progress-note {
+  margin: 2px 0 0;
+  color: var(--atlas-faint);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.reader-progress-note.is-error {
+  color: var(--atlas-error);
+}
+.reader-progress-note .app-button {
+  margin-left: 4px;
+  min-height: 44px;
 }
 .reader-source-line {
   display: flex;
@@ -447,7 +458,7 @@ function onFilterKey(event: KeyboardEvent) {
   margin: 20px 0 12px;
 }
 .reader-start {
-  height: 46px;
+  height: 44px;
   padding: 0 30px;
   font-size: 11.5px;
   letter-spacing: 0.16em;
@@ -457,8 +468,8 @@ function onFilterKey(event: KeyboardEvent) {
   cursor: not-allowed;
 }
 .reader-work-actions .app-button.is-icon {
-  width: 46px;
-  height: 46px;
+  width: 44px;
+  height: 44px;
 }
 /* 已收藏用实心心形，不引入第二个强调色；描边按钮保持纸白表面。 */
 .reader-work-actions .app-button.is-active :deep(svg) {
@@ -524,7 +535,7 @@ function onFilterKey(event: KeyboardEvent) {
 .reader-chapters-head h2 {
   margin: 0;
   color: var(--atlas-text);
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 20px;
   font-weight: 400;
   letter-spacing: 0.06em;
@@ -535,12 +546,6 @@ function onFilterKey(event: KeyboardEvent) {
   font-family: 'Noto Sans SC', sans-serif;
   font-size: 11px;
   letter-spacing: 0.06em;
-  font-variant-numeric: tabular-nums;
-}
-.reader-chapter-summary {
-  color: var(--atlas-faint);
-  font-size: 10.5px;
-  letter-spacing: 0.08em;
   font-variant-numeric: tabular-nums;
 }
 .reader-chapter-tools {
@@ -554,47 +559,12 @@ function onFilterKey(event: KeyboardEvent) {
 .reader-chapter-tools :deep(.atlas-search) {
   flex: 0 1 300px;
 }
-.reader-chapter-filter {
-  display: flex;
-  gap: 18px;
-  height: 44px;
-  align-items: stretch;
-}
-.reader-chapter-filter button {
-  min-width: 44px;
-  height: 44px;
-  padding: 0 8px;
-  border: 0;
-  border-bottom: 1.5px solid transparent;
-  background: none;
-  color: var(--atlas-muted);
-  font: inherit;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  cursor: pointer;
-}
 .reader-chapter-sort {
+  min-height: 44px;
+  margin-left: auto;
   color: var(--atlas-muted);
   font-size: 11px;
   letter-spacing: 0.08em;
-}
-.reader-chapter-filter button[aria-selected='true'] {
-  color: var(--atlas-text);
-  border-bottom-color: var(--atlas-text);
-}
-.reader-state-note {
-  margin: 10px 0 0;
-  color: var(--atlas-faint);
-  font-size: 10.5px;
-}
-.reader-inline-error {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0 8px;
-  margin: 10px 0 0;
-  color: var(--atlas-error);
-  font-size: 11px;
 }
 .reader-chapter-list {
   margin-top: 4px;
@@ -627,7 +597,7 @@ function onFilterKey(event: KeyboardEvent) {
 }
 .reader-sticky-cta .app-button {
   flex: none;
-  height: 40px;
+  height: 44px;
   padding: 0 20px;
   font-size: 11px;
 }
@@ -696,9 +666,6 @@ function onFilterKey(event: KeyboardEvent) {
   .reader-chapter-tools :deep(.atlas-search) {
     flex: 1 1 100%;
     max-width: none;
-  }
-  .reader-chapter-summary {
-    display: none;
   }
 }
 </style>

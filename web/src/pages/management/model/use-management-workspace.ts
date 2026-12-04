@@ -281,12 +281,18 @@ export function useManagementWorkspace() {
   } = dialogs
   const { beginOrder, cancelOrder, reorder, saveOrder, move } = order
   const statistics = ref<Statistics | null>(null)
+  const termsError = ref('')
+  const forbidden = ref(false)
   let polling = false
   async function refreshTerms() {
-    await run(async () => {
+    termsError.value = ''
+    try {
       await library.loadCategoriesAndTags()
-      await loadScope()
-    })
+    } catch (e) {
+      termsError.value = message(e)
+      return
+    }
+    await loadScope()
   }
   const heading = computed(() =>
     section.value === 'tasks'
@@ -340,6 +346,7 @@ export function useManagementWorkspace() {
     }
     loading.value = true
     scopeFailed.value = false
+    forbidden.value = false
     error.value = ''
     if (!keepLibraryContext) {
       selection.clear()
@@ -365,7 +372,10 @@ export function useManagementWorkspace() {
     } catch (e) {
       if (generation === ctx.generation.scope && !ctx.isDisposed()) {
         scopeFailed.value = true
-        error.value = message(e)
+        forbidden.value = e instanceof ApiError && e.status === 403
+        error.value = forbidden.value
+          ? '此地址仅开放阅读接口，无法管理资料。管理端仅在本机回环地址开放，请使用本机管理入口。'
+          : message(e)
       }
     } finally {
       if (generation === ctx.generation.scope && !ctx.isDisposed()) loading.value = false
@@ -430,18 +440,24 @@ export function useManagementWorkspace() {
     },
   )
   async function boot() {
+    ready.value = true
     loading.value = true
-    try {
-      ready.value = true
-      await Promise.all([library.loadCategoriesAndTags(), loadTasks()])
-      await loadScope()
-    } catch (e) {
-      error.value =
-        e instanceof ApiError && e.status === 403
-          ? '此地址仅开放阅读接口，无法管理资料。请使用本机管理入口。'
-          : message(e)
+    // 分类、标签与任务角标是辅助信息：普通读取失败只降级自身，不把漫画库变成“没有作品”。
+    const [terms, taskList] = await Promise.allSettled([library.loadCategoriesAndTags(), loadTasks()])
+    const denied = [terms, taskList].some(
+      (result) => result.status === 'rejected' && result.reason instanceof ApiError && result.reason.status === 403,
+    )
+    // 403 表示当前入口只开放阅读接口，管理端整体不可用；此时不继续请求资料。
+    if (denied) {
+      scopeFailed.value = true
+      forbidden.value = true
+      error.value = '此地址仅开放阅读接口，无法管理资料。管理端仅在本机回环地址开放，请使用本机管理入口。'
       loading.value = false
+      return
     }
+    if (terms.status === 'rejected') termsError.value = message(terms.reason)
+    if (taskList.status === 'rejected') taskError.value = message(taskList.reason)
+    await loadScope()
   }
   void boot()
   const timer = window.setInterval(async () => {
@@ -512,6 +528,8 @@ export function useManagementWorkspace() {
     acceptExternalTask: (task: Task, batch: BatchPreview | null = null) => run(() => accepted(task, batch)),
     openTask,
     refreshTerms,
+    termsError,
+    forbidden,
     deletingCatalogs,
     canBatchDeleteCatalogs,
     showBatchDeleteCatalogs,

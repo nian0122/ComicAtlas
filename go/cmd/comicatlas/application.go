@@ -92,12 +92,20 @@ func runServer(configuration config.Config) error {
 	onlineFavorites := sourcesapp.NewFavorites(sourcesqlite.NewFavorites(database), favoriteTracking, sourceService)
 	onlineChapterStates := sourcesapp.NewChapterStates(sourcesqlite.NewChapterStates(database), sourceService)
 	if extensions != nil {
-		// 宿主不可用不阻止服务启动：状态随后在管理页展示，安装与恢复可重试。
-		restoreContext, stopRestore := context.WithTimeout(ctx, 10*time.Second)
-		if err = extensions.Restore(restoreContext); err != nil {
-			logger.Warn("扩展来源恢复未完成", "error", err)
-		}
-		stopRestore()
+		// 宿主冷启动后逐包加载扩展需要数十秒；放到后台恢复，避免监听入口被阻塞。
+		// 宿主不可用不阻止服务启动：状态随后在管理页展示，失败只记录日志。
+		logger.Info("开始后台恢复扩展来源")
+		go func() {
+			restoreContext, stopRestore := context.WithTimeout(ctx, 5*time.Minute)
+			defer stopRestore()
+			if restoreErr := extensions.Restore(restoreContext); restoreErr != nil {
+				if ctx.Err() == nil {
+					logger.Warn("扩展来源恢复未完成", "error", restoreErr)
+				}
+				return
+			}
+			logger.Info("扩展来源已恢复")
+		}()
 	}
 	runner, err := process.New(configuration.ImageConcurrency+1, 64<<10)
 	if err != nil {
@@ -355,6 +363,7 @@ func runServer(configuration config.Config) error {
 	defer scheduler.Close()
 	engine.ObserveCompletion(func() { maintenance.WakeCommands(); importBatches.Wake(); scheduler.Notify("storage-metrics") })
 	var onlinePages *sourcesapp.PageImages
+	var onlineCovers *sourcesapp.CoverImages
 	if configuration.OnlineImageCacheBytes > 0 {
 		pageCache, cacheErr := sourcesfiles.NewPageCache(filepath.Join(configuration.MediaDirectory, "online-cache"), sourcesfiles.PageCacheOptions{
 			MaxBytes:      configuration.OnlineImageCacheBytes,
@@ -362,13 +371,14 @@ func runServer(configuration config.Config) error {
 			TTL:           configuration.OnlineImageCacheTTL,
 		})
 		if cacheErr != nil {
-			logger.Warn("在线阅读页图缓存初始化失败，将直接回源", "error", cacheErr)
+			logger.Warn("在线阅读图片缓存初始化失败，将直接回源", "error", cacheErr)
 		} else {
 			defer pageCache.Close()
 			onlinePages = sourcesapp.NewPageImages(sourceService, pageCache)
+			onlineCovers = sourcesapp.NewCoverImages(sourceService, pageCache)
 		}
 	}
-	application := &httpapi.Application{UploadPublishing: uploadPublishing, Uploads: uploads, Transcode: transcode, Exports: exports, Scans: scans, HQ: hq, Storage: storage, Scheduler: scheduler, Library: books, Jobs: engine, DownloadJobs: downloadEngine, Directory: directories, LQ: lq, ToolCapabilities: mediaapp.NewCapabilities(mediatools.NewCapabilityReader(runner, configuration.FFmpegPath, configuration.FFprobePath, configuration.CwebpPath, configuration.DjpegPath)), Reading: readingapp.New(readingsqlite.New(database)), Settings: settingsapp.New(settingssqlite.New(database)), Sources: sourceService, OnlinePages: onlinePages, OnlineFavorites: onlineFavorites, OnlineChapterStates: onlineChapterStates, OnlineImports: onlineImports, OnlineDownloads: onlineDownloads, SourceRules: sourceRules, Extensions: extensions}
+	application := &httpapi.Application{UploadPublishing: uploadPublishing, Uploads: uploads, Transcode: transcode, Exports: exports, Scans: scans, HQ: hq, Storage: storage, Scheduler: scheduler, Library: books, Jobs: engine, DownloadJobs: downloadEngine, Directory: directories, LQ: lq, ToolCapabilities: mediaapp.NewCapabilities(mediatools.NewCapabilityReader(runner, configuration.FFmpegPath, configuration.FFprobePath, configuration.CwebpPath, configuration.DjpegPath)), Reading: readingapp.New(readingsqlite.New(database)), Settings: settingsapp.New(settingssqlite.New(database)), Sources: sourceService, OnlinePages: onlinePages, OnlineCovers: onlineCovers, OnlineFavorites: onlineFavorites, OnlineChapterStates: onlineChapterStates, OnlineImports: onlineImports, OnlineDownloads: onlineDownloads, SourceRules: sourceRules, Extensions: extensions}
 	application.Covers = coverService
 	application.Analysis = analysis.service
 	application.AnalysisJobs = analysis.engine

@@ -9,7 +9,12 @@ export * from './model/reader-page-measures'
 export * from './model/reader-shortcuts'
 export { useReaderStore } from './model/reader-store'
 export { localReaderProvider } from './model/local-provider'
-export { createOnlineReaderProvider, type OnlineReaderRef } from './model/online-provider'
+export {
+  createOnlineReaderProvider,
+  createOnlineReaderProviders,
+  type OnlineReaderRef,
+  type OnlineWorkRef,
+} from './model/online-provider'
 export type {
   ReaderCatalog,
   ReaderCatalogChapter,

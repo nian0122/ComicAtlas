@@ -8,6 +8,10 @@ export interface ComicListQuery {
   page?: number
   pageSize?: number
 }
+export interface NodePreviewRef {
+  type: 'catalog' | 'chapter'
+  id: string
+}
 export interface NodePreview {
   type: 'catalog' | 'chapter'
   id: string

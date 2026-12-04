@@ -60,6 +60,12 @@ type MihonPageStream struct {
 	ContentType string
 }
 
+// MihonLoginCookies 是登录 Cookie 导入结果；只回传域名与数量，不回传 Cookie 值。
+type MihonLoginCookies struct {
+	Domain string
+	Count  int
+}
+
 // SourcePreference 是扩展声明的来源偏好控件；Value/Default 为 bool、string 或 []string。
 type SourcePreference struct {
 	Type          string   `json:"type"`

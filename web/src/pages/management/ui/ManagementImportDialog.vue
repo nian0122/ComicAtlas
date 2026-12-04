@@ -39,6 +39,7 @@ function changeKind(value: AppSelectValue) {
     :busy="busy"
     :error="error"
     submit-label="开始导入"
+    :disabled="!sourcePath.trim()"
     @close="emit('close')"
     @submit="emit('submit')"
   >
@@ -60,7 +61,14 @@ function changeKind(value: AppSelectValue) {
         placeholder="例如 D:\ComicAtlas-import\一本漫画 或 D:\ComicAtlas-import\book.cbz"
         @input="emit('update:sourcePath', ($event.target as HTMLInputElement).value)"
     /></label>
-    <p class="mw-muted">填写已配置导入目录内的完整路径。目录导入会移动来源媒体；压缩包导入保留原包。</p>
+    <p v-if="kind === 'directories'" class="mw-import-warning">
+      <ManagementIcon
+        name="warning"
+        :size="14"
+      />目录导入会移动来源媒体文件，原目录不再保留；请先确认路径与导入后的作品名称。
+    </p>
+    <p v-else class="mw-muted">压缩包导入保留原包，导入后按归档内容建立目录与章节。</p>
+    <p class="mw-muted">填写已配置导入目录内的完整路径。路径在服务器所在机器上解析，不会上传本机文件。</p>
     <label class="mw-field"
       >作品名称（可选）<input
         :value="workTitle"
@@ -68,3 +76,23 @@ function changeKind(value: AppSelectValue) {
     /></label>
   </ManagementDialogShell>
 </template>
+
+<style scoped>
+.mw-import-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--atlas-line);
+  border-radius: var(--atlas-radius-control);
+  background: var(--atlas-raised);
+  color: var(--atlas-warning);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.mw-import-warning svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+</style>

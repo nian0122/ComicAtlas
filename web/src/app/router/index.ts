@@ -40,7 +40,7 @@ const router = createRouter({
     },
     {
       path: '/manage/reactions',
-      // 标记整理已并入本地收藏；旧链接回到收藏页。
+      // 标记整理已并入本地标记；旧链接回到收藏页。
       redirect: { name: 'management-favorites' },
     },
     {

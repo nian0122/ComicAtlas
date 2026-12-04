@@ -21,8 +21,9 @@ const props = withDefaults(
     pageNumber?: number
     canUpgradePage?: boolean
     qualityAvailable?: boolean
+    marksAvailable?: boolean
   }>(),
-  { qualityAvailable: true },
+  { qualityAvailable: true, marksAvailable: true },
 )
 const emit = defineEmits<{ close: []; update: [value: ReaderPreferences]; upgradePage: [] }>()
 const draft = reactive({ ...props.preferences })
@@ -84,6 +85,67 @@ const qualities: { value: ReaderQuality; label: string }[] = [
 <template>
   <AppDialog scope="reading" layout="sheet" :open="open" title="阅读设置" @close="emit('close')">
     <div class="reader-settings">
+      <details class="reader-field reader-help">
+        <summary>手势与快捷键</summary>
+        <dl>
+          <div>
+            <dt>唤出工具栏</dt>
+            <dd>点画面中央<span class="is-keyboard-text">，或 Space</span></dd>
+          </div>
+          <div class="is-keyboard">
+            <dt>上一页 / 下一页</dt>
+            <dd>← / →（随阅读方向反转）</dd>
+          </div>
+          <div class="is-keyboard">
+            <dt>上一章 / 下一章</dt>
+            <dd>Shift + ← / →</dd>
+          </div>
+          <div>
+            <dt>触屏翻页</dt>
+            <dd>点左右两侧或滑动；首次点按只唤出工具栏</dd>
+          </div>
+          <div>
+            <dt>跳到某页</dt>
+            <dd>点底栏页码，或拖动页尺后松手</dd>
+          </div>
+          <div>
+            <dt>视频暂停 / 继续</dt>
+            <dd>分页中央点按，连续滚动点画面</dd>
+          </div>
+          <div class="is-keyboard">
+            <dt>视频播放 / 暂停</dt>
+            <dd>K（只作用于当前视频页）</dd>
+          </div>
+          <div>
+            <dt>视频页工具栏</dt>
+            <dd>暂停时点视频控制条右侧「⋯」，目录、设置与切章都在里面</dd>
+          </div>
+          <div>
+            <dt>视频进度 / 静音</dt>
+            <dd>暂停后使用视频页底部控制层；拖动松手提交，播放中自动收起</dd>
+          </div>
+          <div class="is-keyboard">
+            <dt>全屏 / 目录</dt>
+            <dd>F / C</dd>
+          </div>
+          <div v-if="marksAvailable" class="is-keyboard">
+            <dt>喜好</dt>
+            <dd>M（作品 / 本章 / 当前页）</dd>
+          </div>
+          <div v-if="qualityAvailable" class="is-keyboard">
+            <dt>当前页高清</dt>
+            <dd>H，或长按页面</dd>
+          </div>
+          <div>
+            <dt>连续滚动</dt>
+            <dd>上滑收起工具栏，下滑唤回</dd>
+          </div>
+          <div class="is-keyboard">
+            <dt>退出面板</dt>
+            <dd>Esc 逐层退出</dd>
+          </div>
+        </dl>
+      </details>
       <div class="reader-field">
         <span class="reader-field-label">阅读模式</span>
         <AppSegmented
@@ -135,32 +197,34 @@ const qualities: { value: ReaderQuality; label: string }[] = [
         </div>
         <p v-if="draft.mode !== 'strip'" class="reader-field-help">仅连续滚动可调。</p>
       </div>
-      <div class="reader-field">
+      <div v-if="qualityAvailable" class="reader-field">
         <span class="reader-field-label">图片画质</span>
         <AppSegmented
           :model-value="draft.quality"
           label="图片画质"
-          :options="qualities.map((item) => ({ ...item, disabled: !qualityAvailable }))"
+          :options="qualities"
           @update:model-value="set('quality', $event as ReaderQuality)"
         />
         <p class="reader-field-help">
           {{
-            !qualityAvailable
-              ? '在线源直接使用源站原图，省流图需要先把作品下载到书库。'
-              : draft.quality === 'lq'
-                ? '先加载轻量图；长按页面可看高清。没有轻量图时使用高清原件。'
-                : '直接加载高清原件，流量明显增加；没有高清原件时回落到轻量图。'
+            draft.quality === 'lq'
+              ? '先加载轻量图；长按页面可看高清。没有轻量图时使用高清原件。'
+              : '直接加载高清原件，流量明显增加；没有高清原件时回落到轻量图。'
           }}
         </p>
       </div>
-      <div class="reader-field">
+      <div v-else class="reader-field">
+        <span class="reader-field-label">图片画质</span>
+        <p class="reader-field-help">在线源直接使用源站原图；省流与高清在作品下载到书库后可用。</p>
+      </div>
+      <div v-if="qualityAvailable" class="reader-field">
         <div class="reader-field-row">
           <span class="reader-field-label">当前页高清</span>
           <AppButton
             variant="ghost"
             size="sm"
             class="reader-page-upgrade"
-            :disabled="!canUpgradePage || draft.quality !== 'lq' || !qualityAvailable"
+            :disabled="!canUpgradePage || draft.quality !== 'lq'"
             @click="emit('upgradePage')"
             >第 {{ pageNumber ?? '—' }} 页</AppButton
           >
@@ -169,7 +233,10 @@ const qualities: { value: ReaderQuality; label: string }[] = [
       </div>
       <div v-if="fullscreenAvailable" class="reader-field">
         <AppButton variant="ghost" class="reader-fullscreen" @click="fullscreen">进入全屏</AppButton>
-        <p class="reader-field-help">{{ fullscreenError || '快捷键 F；退出用浏览器原生方式。' }}</p>
+        <p class="reader-field-help">
+          <span class="is-pointer">{{ fullscreenError || 'F 或点击进入全屏；Esc 退出全屏。' }}</span>
+          <span class="is-touch">{{ fullscreenError || '点击按钮进入全屏；退出用浏览器原生方式。' }}</span>
+        </p>
       </div>
       <p class="reader-settings-foot">偏好保存在本机，切换章节后仍生效。</p>
     </div>
@@ -183,6 +250,10 @@ const qualities: { value: ReaderQuality; label: string }[] = [
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.reader-settings :deep(.app-segmented button:disabled) {
+  color: var(--reader-disabled);
+  opacity: 1;
 }
 .reader-field {
   padding: 16px 20px 18px;
@@ -248,5 +319,88 @@ const qualities: { value: ReaderQuality; label: string }[] = [
   color: #8e8b86;
   font-size: 11px;
   letter-spacing: 0.04em;
+}
+/* 快捷键与手势不常驻银幕，但要在设置里查得到；详情折叠，避免首屏变成说明书。 */
+.reader-help summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--reader-bone);
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  list-style: none;
+}
+.reader-help summary::-webkit-details-marker {
+  display: none;
+}
+.reader-help summary::after {
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  content: '';
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 140ms ease;
+}
+.reader-help[open] summary::after {
+  transform: rotate(-135deg) translateY(-2px);
+}
+.reader-help dl {
+  display: grid;
+  gap: 0;
+  margin: 4px 0 0;
+}
+.reader-help dl > div {
+  display: grid;
+  grid-template-columns: 7.5em minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.reader-help dt {
+  color: #8e8b86;
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+.reader-help dd {
+  margin: 0;
+  color: #cfcbc4;
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+/* 触屏上键盘行是噪音：只保留手势、跳页与滚动。 */
+.is-touch {
+  display: none;
+}
+@media (hover: none) {
+  .reader-help .is-keyboard,
+  .reader-help .is-keyboard-text {
+    display: none;
+  }
+  .is-pointer {
+    display: none;
+  }
+  .is-touch {
+    display: inline;
+  }
+}
+@media (max-width: 899px) {
+  .reader-help .is-keyboard,
+  .reader-help .is-keyboard-text {
+    display: none;
+  }
+  .is-pointer {
+    display: none;
+  }
+  .is-touch {
+    display: inline;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader-help summary::after {
+    transition: none;
+  }
 }
 </style>

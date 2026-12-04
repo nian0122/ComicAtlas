@@ -27,7 +27,16 @@ const orderOptions: AppSelectOption[] = [
 ]
 const removing = ref<string[]>([])
 const actionError = ref('')
-const undoItem = ref<FavoriteItem | null>(null)
+type UndoAction = { kind: 'local'; item: FavoriteItem } | { kind: 'online'; item: OnlineFavorite }
+const undo = ref<UndoAction | null>(null)
+const undoKey = ref(0)
+const undoLabel = computed(() =>
+  undo.value
+    ? undo.value.kind === 'local'
+      ? `已取消喜欢《${undo.value.item.comicTitle}》`
+      : `已取消收藏《${undo.value.item.title}》`
+    : '',
+)
 let undoTimer: ReturnType<typeof setTimeout> | undefined
 const scope = computed<FavoritesScope>(() => readFavoritesScope(route.query))
 const localCount = computed(() => (store.loaded && !store.error ? store.total : null))
@@ -107,12 +116,30 @@ function browseLibrary() {
   void router.push('/library')
 }
 function removeOnlineFavorite(favorite: OnlineFavorite) {
-  void online.remove(favorite.sourceId, favorite.workKey)
+  const snapshot = { ...favorite }
+  clearUndo()
+  void online.remove(favorite.sourceId, favorite.workKey).then(() => {
+    if (online.messageError) return
+    undo.value = { kind: 'online', item: snapshot }
+    undoKey.value++
+    undoTimer = setTimeout(clearUndo, 8000)
+  })
 }
 function clearUndo() {
   clearTimeout(undoTimer)
   undoTimer = undefined
-  undoItem.value = null
+  undo.value = null
+}
+/** 悬停或键盘焦点落在撤销带上时暂停计时，慢速用户不会在读屏/瞄准时错过。 */
+function pauseUndo() {
+  clearTimeout(undoTimer)
+  undoTimer = undefined
+}
+function resumeUndo() {
+  if (!undo.value || undoTimer) return
+  // 横线与计时器共用同一个 8 秒窗口；恢复时同时从满格重新开始。
+  undoKey.value++
+  undoTimer = setTimeout(clearUndo, 8000)
 }
 /** 本地喜欢在列表内直接取消；取消后重读已加载窗口，后续页面前移不会留下空位。 */
 async function unlike(item: FavoriteItem) {
@@ -123,7 +150,8 @@ async function unlike(item: FavoriteItem) {
     await reactionApi.set('comic', item.comicId, 'none')
     await store.reloadLoaded()
     clearUndo()
-    undoItem.value = item
+    undo.value = { kind: 'local', item }
+    undoKey.value++
     undoTimer = setTimeout(clearUndo, 8000)
   } catch (reason) {
     actionError.value = getApiErrorMessage(reason, '取消喜欢失败，请重试')
@@ -131,13 +159,26 @@ async function unlike(item: FavoriteItem) {
     removing.value = removing.value.filter((id) => id !== item.targetId)
   }
 }
-async function undoUnlike() {
-  const item = undoItem.value
-  if (!item) return
+/** 本地喜欢与在线收藏共用一条撤销带，误触后的恢复规则一致。 */
+async function runUndo() {
+  const action = undo.value
+  if (!action) return
   actionError.value = ''
   try {
-    await reactionApi.set('comic', item.comicId, 'like')
-    await store.reloadLoaded()
+    if (action.kind === 'local') {
+      await reactionApi.set('comic', action.item.comicId, 'like')
+      await store.reloadLoaded()
+    } else {
+      await online.toggle({
+        sourceId: action.item.sourceId,
+        workKey: action.item.workKey,
+        title: action.item.title,
+        author: action.item.author,
+        cover: action.item.cover,
+        sourceName: action.item.sourceName,
+      })
+      if (online.messageError) throw new Error(online.message || '撤销失败')
+    }
     clearUndo()
   } catch (reason) {
     actionError.value = getApiErrorMessage(reason, '撤销失败，请重试')
@@ -149,15 +190,17 @@ function retryOnline() {
 }
 watch(
   scope,
-  (next) => {
-    if (next === 'local') store.ensureLoaded()
-    else if (!online.loaded && !online.loading) void online.load()
+  () => {
+    // 两个页签的计数要同进同出；进入页面时并行取两侧，避免「在线收藏」先空一格。
+    void store.ensureFresh()
+    if (!online.loaded && !online.loading) void online.load()
   },
   { immediate: true },
 )
 </script>
 <template>
   <section class="ca-collection favorites-hub" aria-label="收藏">
+    <h1 class="ca-sr-only">收藏</h1>
     <header class="favorites-head">
       <nav class="favorites-tabs" role="tablist" aria-label="收藏范围">
         <button
@@ -205,7 +248,7 @@ watch(
     </div>
 
     <div v-if="scope === 'local'" id="favorites-panel-local" role="tabpanel" aria-labelledby="favorites-tab-local">
-      <ReadingState v-if="store.loading && !store.items.length" loading />
+      <ReadingState v-if="store.loading && !store.items.length" loading :columns="5" />
       <div v-if="store.error" class="ca-inline-error" role="alert">
         {{ store.error }}<AppButton variant="text" @click="store.fetchPage(1)">重试</AppButton>
       </div>
@@ -275,9 +318,21 @@ watch(
       />
     </div>
 
-    <div v-if="undoItem" class="favorites-undo" role="status">
-      <span>已取消喜欢《{{ undoItem.comicTitle }}》</span>
-      <AppButton variant="text" @click="undoUnlike">撤销</AppButton>
+    <div
+      v-if="undo"
+      class="favorites-undo"
+      role="status"
+      @pointerenter="pauseUndo"
+      @pointerleave="resumeUndo"
+      @focusin="pauseUndo"
+      @focusout="resumeUndo"
+    >
+      <span>{{ undoLabel }}</span>
+      <span class="favorites-undo-actions">
+        <AppButton variant="text" @click="runUndo">撤销</AppButton>
+        <button type="button" class="favorites-undo-close" aria-label="关闭撤销提示" @click="clearUndo">×</button>
+      </span>
+      <span :key="undoKey" class="favorites-undo-timer" aria-hidden="true"></span>
     </div>
   </section>
 </template>
@@ -317,10 +372,15 @@ watch(
   font-variant-numeric: tabular-nums;
 }
 .favorites-tools {
+  position: sticky;
+  top: 0;
+  z-index: 6;
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 14px 0 20px;
+  margin: 0 0 20px;
+  padding: 14px 0 10px;
+  background: var(--atlas-bg);
 }
 .favorites-tools .atlas-search {
   flex: 1;
@@ -343,11 +403,58 @@ watch(
   justify-content: space-between;
   gap: 12px;
   min-height: 48px;
-  padding: 0 14px;
+  padding: 0 6px 0 14px;
+  overflow: hidden;
   background: var(--atlas-raised);
   border: 1px solid var(--atlas-control-border);
-  box-shadow: 0 12px 32px var(--atlas-shadow);
   font-size: 12px;
+}
+.favorites-undo-timer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--atlas-text);
+  transform-origin: left center;
+  animation: favorites-undo-timer 8s linear forwards;
+}
+@keyframes favorites-undo-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .favorites-undo-timer {
+    animation: none;
+    opacity: 0.35;
+    transform: none;
+  }
+}
+.favorites-undo:hover .favorites-undo-timer,
+.favorites-undo:focus-within .favorites-undo-timer {
+  animation-play-state: paused;
+}
+.favorites-undo-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.favorites-undo-close {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--atlas-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
 }
 @media (min-width: 900px) {
   .favorites-undo {

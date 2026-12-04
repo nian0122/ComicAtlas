@@ -5,3 +5,4 @@ export const readerApi = {
     request<ChapterResponse>(`/chapters/${encodeURIComponent(id)}/reader`, { signal }),
 }
 export type { ChapterResponse } from './model/types'
+export { chapterDisplayTitle } from './model/title'

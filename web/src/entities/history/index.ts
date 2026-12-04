@@ -8,4 +8,4 @@ export type {
   Progress,
 } from './model/types'
 export { historyApi } from './api'
-export { useHistoryStore } from './model/store'
+export { HISTORY_PAGE_SIZE, useHistoryStore } from './model/store'

@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -27,10 +29,21 @@ type Config struct {
 	Schema             int    `json:"schema"`
 	ReadingPort        int    `json:"readingPort"`
 	ManagementPort     int    `json:"managementPort"`
+	ReadingBind        string `json:"readingBind"`
+	ManagementBind     string `json:"managementBind"`
+	StrictPorts        bool   `json:"strictPorts"`
 	DataRoot           string `json:"dataRoot"`
 	LogLevel           string `json:"logLevel"`
 	Autostart          bool   `json:"autostart"`
 	OpenBrowserOnStart bool   `json:"openBrowserOnStart"`
+	// ChallengeSolver 是 Cloudflare 求解器地址（FlareSolverr /v1 协议）；空表示禁用。
+	ChallengeSolver string `json:"challengeSolver"`
+	// ChallengeTimeout 是单次求解超时，取值 5s..180s。
+	ChallengeTimeout string `json:"challengeTimeout"`
+	// ChallengeFallback 决定求解器已取到正文时是否直接作为响应返回。
+	ChallengeFallback bool `json:"challengeFallback"`
+	// Proxy 是本次运行解析出的书源代理，只传给后端子进程，不写入 config.json。
+	Proxy *url.URL `json:"-"`
 }
 
 // Default 返回默认配置。数据根解析失败时留空，由 Validate 和托盘报告错误。
@@ -43,10 +56,16 @@ func Default() Config {
 		Schema:             SchemaVersion,
 		ReadingPort:        DefaultReadingPort,
 		ManagementPort:     DefaultManagementPort,
+		ReadingBind:        "127.0.0.1",
+		ManagementBind:     "127.0.0.1",
+		StrictPorts:        false,
 		DataRoot:           dataRoot,
 		LogLevel:           "INFO",
 		Autostart:          true,
 		OpenBrowserOnStart: true,
+		ChallengeSolver:    "",
+		ChallengeTimeout:   "60s",
+		ChallengeFallback:  true,
 	}
 }
 
@@ -114,13 +133,42 @@ func (c Config) Validate() error {
 	if c.ReadingPort == c.ManagementPort {
 		return fmt.Errorf("阅读端口与管理端口不能相同")
 	}
+	if err := ValidateBind("阅读端", c.ReadingBind); err != nil {
+		return err
+	}
+	if err := ValidateBind("管理端", c.ManagementBind); err != nil {
+		return err
+	}
 	if !filepath.IsAbs(c.DataRoot) {
 		return fmt.Errorf("数据根 %q 必须为绝对路径", c.DataRoot)
 	}
 	if strings.TrimSpace(c.LogLevel) == "" {
 		return fmt.Errorf("日志级别不能为空")
 	}
+	if c.ChallengeSolver != "" && parseProxyURL(c.ChallengeSolver) == nil {
+		return fmt.Errorf("求解器地址 %q 必须是不含凭据、路径或查询的 HTTP(S) 地址", c.ChallengeSolver)
+	}
+	challengeTimeout, err := time.ParseDuration(c.ChallengeTimeout)
+	if err != nil || challengeTimeout < 5*time.Second || challengeTimeout > 180*time.Second {
+		return fmt.Errorf("求解超时 %q 必须为 5s..180s 的时长", c.ChallengeTimeout)
+	}
 	return nil
+}
+
+// ValidateBind 要求监听地址为 IPv4 字面量；通配地址与具体本机地址均可。
+func ValidateBind(name, value string) error {
+	if ip := net.ParseIP(value); ip == nil || ip.To4() == nil {
+		return fmt.Errorf("%s绑定地址 %q 必须是 IPv4 地址", name, value)
+	}
+	return nil
+}
+
+// ConnectHost 返回从本机连接该监听地址时使用的主机：通配地址回退到回环。
+func ConnectHost(bind string) string {
+	if bind == "0.0.0.0" {
+		return "127.0.0.1"
+	}
+	return bind
 }
 
 // retainedEnvironment 是允许传递给后端的系统必需变量。
@@ -154,8 +202,9 @@ func (c Config) Env(installDir string) []string {
 	}
 	dataRoot := c.DataRoot
 	tools := filepath.Join(installDir, "tools")
-	managementAddress := net.JoinHostPort("127.0.0.1", strconv.Itoa(c.ManagementPort))
-	readingAddress := net.JoinHostPort("127.0.0.1", strconv.Itoa(c.ReadingPort))
+	managementAddress := net.JoinHostPort(c.ManagementBind, strconv.Itoa(c.ManagementPort))
+	managementConnectAddress := net.JoinHostPort(ConnectHost(c.ManagementBind), strconv.Itoa(c.ManagementPort))
+	readingAddress := net.JoinHostPort(c.ReadingBind, strconv.Itoa(c.ReadingPort))
 	environment = append(environment,
 		"COMICATLAS_HTTP_ADDR="+managementAddress,
 		"COMICATLAS_READING_HTTP_ADDR="+readingAddress,
@@ -175,8 +224,16 @@ func (c Config) Env(installDir string) []string {
 		"COMICATLAS_LOG_LEVEL="+c.LogLevel,
 		"COMICATLAS_TRANSCODE_ENCODER=auto",
 		"COMICATLAS_SHUTDOWN_TIMEOUT=15s",
-		"COMICATLAS_MANAGEMENT_URL=http://"+managementAddress+"/manage",
+		"COMICATLAS_MANAGEMENT_URL=http://"+managementConnectAddress+"/manage",
+		"COMICATLAS_MIHON_CHALLENGE_TIMEOUT="+c.ChallengeTimeout,
+		"COMICATLAS_MIHON_CHALLENGE_FALLBACK="+strconv.FormatBool(c.ChallengeFallback),
 	)
+	if solver := parseProxyURL(c.ChallengeSolver); solver != nil {
+		environment = append(environment, "COMICATLAS_MIHON_CHALLENGE_SOLVER="+solver.String())
+	}
+	if c.Proxy != nil {
+		environment = append(environment, "COMICATLAS_SOURCE_PROXY="+c.Proxy.String())
+	}
 	return environment
 }
 

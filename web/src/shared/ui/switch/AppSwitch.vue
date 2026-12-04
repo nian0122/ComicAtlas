@@ -4,7 +4,7 @@ withDefaults(
     modelValue: boolean
     label: string
     disabled?: boolean
-    variant?: 'default' | 'reader'
+    variant?: 'default' | 'reader' | 'quiet'
   }>(),
   { disabled: false, variant: 'default' },
 )
@@ -15,7 +15,11 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
   <button
     type="button"
     class="app-switch"
-    :class="{ 'is-on': modelValue, 'app-switch--reader': variant === 'reader' }"
+    :class="{
+      'is-on': modelValue,
+      'app-switch--reader': variant === 'reader',
+      'app-switch--quiet': variant === 'quiet',
+    }"
     role="switch"
     :aria-checked="modelValue"
     :aria-label="label"

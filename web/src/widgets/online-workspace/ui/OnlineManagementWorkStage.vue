@@ -1,44 +1,37 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { RecycleScroller } from 'vue-virtual-scroller'
-import type { OnlineChapter, OnlineMangaSummary, OnlineSource, SourceIdentity } from '@/entities/online-source'
-import { onlineCoverUrl } from '@/entities/online-source'
+import type { OnlineChapter, OnlineMangaSummary } from '@/entities/online-source'
 import { useOnlineFavorites } from '@/entities/online-favorite'
+import { ManagementPagedFeed } from '@/shared/ui/pagination'
 import { AppDialog } from '@/shared/ui/dialog'
-import { IdentityTile } from '@/shared/ui/identity-tile'
 import { AppSearch } from '@/shared/ui/search'
-import { ManagementIcon, ManagementImage } from '@/shared/ui/management'
-import type { OnlineSurface } from '../model/surface'
+import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
+import { ManagementIcon } from '@/shared/ui/management'
 import ImportTargetPicker from './ImportTargetPicker.vue'
-import OnlineChapterRow from './OnlineChapterRow.vue'
-import { useWorkDetail } from '../model/use-work-detail'
+import OnlineChapterCard from './OnlineChapterCard.vue'
+import { useChapterNavigation } from '../model/chapter-navigation'
+import { MAX_SELECTED_CHAPTERS, type WorkDetailModel } from '../model/use-work-detail'
 import type { DownloadTaskState } from '../model/use-work-downloads'
 
 const props = defineProps<{
   sourceId: string
-  source: OnlineSource | null
-  sourceName: string
-  identity?: SourceIdentity
   work: OnlineMangaSummary
-  surface?: OnlineSurface
+  model: WorkDetailModel
 }>()
-const emit = defineEmits<{ close: [] }>()
-const router = useRouter()
-const favorites = useOnlineFavorites()
 
 const {
   selectedWork,
-  detail,
   chapters,
   detailLoading,
   detailError,
   selectedChapters,
+  inspectedChapterKey,
   chapterImports,
   pendingImports,
   chapterStates,
   importsLoading,
-  importsLoaded,
   importsError,
   statesLoading,
   statesError,
@@ -46,7 +39,6 @@ const {
   downloadedCount,
   readCount,
   bookmarkedCount,
-  undownloadedChapters,
   downloading,
   downloadProgress,
   downloadNotice,
@@ -54,8 +46,9 @@ const {
   submittedTaskId,
   taskStates,
   downloadQueue,
-  bindingError,
-  activeBinding,
+  batchConfirmOpen,
+  batchConfirmCount,
+  batchConfirmTarget,
   targetPickerOpen,
   targetMode,
   targetKeyword,
@@ -63,19 +56,22 @@ const {
   targetSelected,
   targetSearching,
   targetError,
-  genres,
   openWork,
   retryDetail,
   retryImports,
   retryStates,
   toggleChapter,
+  inspectChapter,
   loadChapterStatus,
   toggleRead,
   toggleBookmarked,
-  markPreviousRead,
+  pendingMarkRead,
+  requestMarkPreviousRead,
+  confirmMarkPreviousRead,
+  cancelMarkPreviousRead,
   downloadChapter,
-  downloadSelected,
-  downloadUndownloaded,
+  confirmPendingBatch,
+  cancelPendingBatch,
   pauseTask,
   resumeTask,
   chooseTargetMode,
@@ -83,14 +79,73 @@ const {
   selectTarget,
   confirmTarget,
   closeTargetPicker,
-} = useWorkDetail()
+} = props.model
+const favorites = useOnlineFavorites()
+const { openChapter, openInBrowser } = useChapterNavigation()
 
-const expanded = ref(false)
-const descriptionEl = ref<HTMLElement>()
-const descriptionLong = ref(false)
+const workKey = computed(() => selectedWork.value?.workKey ?? props.work.workKey)
+const favoriteItem = computed(() =>
+  favorites.items.find((item) => item.sourceId === props.sourceId && item.workKey === workKey.value),
+)
+const seenRequested = ref(false)
+watch(
+  () => favoriteItem.value?.newChapters ?? 0,
+  (count) => {
+    if (count <= 0 || !favoriteItem.value || seenRequested.value) return
+    seenRequested.value = true
+    void favorites.seen(props.sourceId, workKey.value)
+  },
+  { immediate: true },
+)
+
+watch(
+  [() => props.sourceId, () => props.work.workKey],
+  ([sourceId, workKeyValue]) => {
+    if (sourceId && workKeyValue) void openWork(sourceId, props.work)
+  },
+  { immediate: true },
+)
+
+const selectionMode = ref(false)
+const choosing = computed(() => selectionMode.value || selectedChapters.value.length > 0)
 const chapterQuery = ref('')
-const reverse = ref(false)
 const chapterFilter = ref<'all' | 'undownloaded' | 'downloaded'>('all')
+const sort = ref<'earliest' | 'latest'>('earliest')
+const sortOptions: AppSelectOption[] = [
+  { value: 'earliest', label: '最早在前' },
+  { value: 'latest', label: '最新在前' },
+]
+
+const ordered = computed(() => chapters.value.map((chapter, index) => ({ ...chapter, position: index + 1 })))
+const visibleChapters = computed(() => {
+  const keyword = chapterQuery.value.trim().toLocaleLowerCase()
+  const filtered = ordered.value.filter((chapter) => {
+    if (chapterFilter.value === 'downloaded' && !chapterImports.value[chapter.key]) return false
+    if (chapterFilter.value === 'undownloaded' && chapterImports.value[chapter.key]) return false
+    return keyword ? `${chapter.position} ${chapter.title}`.toLocaleLowerCase().includes(keyword) : true
+  })
+  return sort.value === 'latest' ? [...filtered].reverse() : filtered
+})
+const undownloadedCount = computed(() => chapters.value.length - downloadedCount.value)
+const selectedCount = computed(() => selectedChapters.value.length)
+const selectionLimit = MAX_SELECTED_CHAPTERS
+const selectableChapters = computed(() =>
+  visibleChapters.value.filter(
+    (chapter) =>
+      !chapterImports.value[chapter.key] && !pendingImports.value.has(chapter.key) && !taskStates.value[chapter.key],
+  ),
+)
+const allVisibleSelected = computed(
+  () =>
+    selectableChapters.value.length > 0 &&
+    selectableChapters.value.every((chapter) => selectedChapters.value.includes(chapter.key)),
+)
+const someVisibleSelected = computed(
+  () =>
+    !allVisibleSelected.value &&
+    selectableChapters.value.some((chapter) => selectedChapters.value.includes(chapter.key)),
+)
+const queueHeight = computed(() => `${Math.min(downloadQueue.value.length, 7) * 44}px`)
 
 function queueStateLabel(state: DownloadTaskState) {
   switch (state.status) {
@@ -109,106 +164,42 @@ function queueStateLabel(state: DownloadTaskState) {
   }
 }
 
-watch(
-  [() => props.sourceId, () => props.work.workKey],
-  ([sourceId, workKey]) => {
-    if (sourceId && workKey) void openWork(sourceId, props.work)
-  },
-  { immediate: true },
-)
-
-watch(
-  () => detail.value?.description,
-  async () => {
-    expanded.value = false
-    await nextTick()
-    descriptionLong.value = descriptionEl.value
-      ? descriptionEl.value.scrollHeight > descriptionEl.value.clientHeight + 1
-      : false
-  },
-  { immediate: true },
-)
-
-const ordered = computed(() => chapters.value.map((chapter, index) => ({ ...chapter, position: index + 1 })))
-const visibleChapters = computed(() => {
-  const keyword = chapterQuery.value.trim().toLocaleLowerCase()
-  const filtered = ordered.value.filter((chapter) => {
-    if (chapterFilter.value === 'downloaded' && !chapterImports.value[chapter.key]) return false
-    if (chapterFilter.value === 'undownloaded' && chapterImports.value[chapter.key]) return false
-    return keyword ? `${chapter.position} ${chapter.title}`.toLocaleLowerCase().includes(keyword) : true
-  })
-  return reverse.value ? [...filtered].reverse() : filtered
-})
-const undownloadedCount = computed(() => chapters.value.length - downloadedCount.value)
-const selectedCount = computed(() => selectedChapters.value.length)
-const allVisibleSelected = computed(
-  () =>
-    visibleChapters.value.length > 0 &&
-    visibleChapters.value.every((chapter) => selectedChapters.value.includes(chapter.key)),
-)
-const firstChapter = computed(() => ordered.value[0] ?? null)
-const title = computed(() => detail.value?.title || selectedWork.value?.title || props.work.title)
-const author = computed(() => detail.value?.author || selectedWork.value?.author || props.work.author)
-const status = computed(() => detail.value?.status || '')
-const sourceLabel = computed(() => props.source?.name || props.sourceName)
-const sourceLanguage = computed(() => props.source?.language || '')
-const sourceExtension = computed(() => props.identity?.extensionName || '')
-const workKey = computed(() => selectedWork.value?.workKey ?? props.work.workKey)
-const favorite = computed(() => favorites.isFavorite(props.sourceId, workKey.value))
-const favoritePending = computed(() => favorites.isPending(props.sourceId, workKey.value))
-const favoriteItem = computed(() =>
-  favorites.items.find((item) => item.sourceId === props.sourceId && item.workKey === workKey.value),
-)
-const trackingSaving = ref(false)
-const seenRequested = ref(false)
-
-watch(
-  () => favoriteItem.value?.newChapters ?? 0,
-  (count) => {
-    if (count <= 0 || !favoriteItem.value || seenRequested.value) return
-    seenRequested.value = true
-    void favorites.seen(props.sourceId, workKey.value)
-  },
-  { immediate: true },
-)
-
-async function toggleTracking() {
-  if (!favoriteItem.value || trackingSaving.value) return
-  trackingSaving.value = true
-  await favorites.saveTracking(props.sourceId, workKey.value, !favoriteItem.value.autoDownload)
-  trackingSaving.value = false
-}
-const readerLink = computed(() => {
-  const chapter = firstChapter.value
-  if (!chapter) return null
-  return {
-    name: 'reader-online',
-    query: { source: props.sourceId, work: workKey.value, chapter: chapter.key },
-  }
-})
-
-function toggleFavorite() {
-  void favorites.toggle({
-    sourceId: props.sourceId,
-    workKey: workKey.value,
-    title: title.value || workKey.value,
-    author: author.value,
-    cover: props.work.cover || '',
-    sourceName: sourceLabel.value,
-  })
-}
-
 function toggleAllVisible() {
-  const keys = visibleChapters.value.map((chapter) => chapter.key)
+  const keys = selectableChapters.value.map((chapter) => chapter.key)
   if (!keys.length) return
   if (allVisibleSelected.value) {
     selectedChapters.value = selectedChapters.value.filter((key) => !keys.includes(key))
     return
   }
-  selectedChapters.value = [...new Set([...selectedChapters.value, ...keys])]
+  const merged = [...new Set([...selectedChapters.value, ...keys])]
+  if (merged.length > MAX_SELECTED_CHAPTERS) {
+    selectedChapters.value = merged.slice(0, MAX_SELECTED_CHAPTERS)
+    stateNotice.value = `一次最多选择 ${MAX_SELECTED_CHAPTERS} 章`
+    return
+  }
+  selectedChapters.value = merged
+}
+
+function onStatusKey(event: KeyboardEvent) {
+  const order = ['all', 'undownloaded', 'downloaded'] as const
+  const current = order.indexOf(chapterFilter.value)
+  let next = -1
+  if (event.key === 'ArrowRight') next = (current + 1) % order.length
+  else if (event.key === 'ArrowLeft') next = (current + order.length - 1) % order.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = order.length - 1
+  if (next < 0) return
+  event.preventDefault()
+  chapterFilter.value = order[next]!
+  void nextTick(() => document.getElementById(`chapter-filter-${order[next]}-tab`)?.focus())
+}
+
+function confirmBatch() {
+  void confirmPendingBatch()
 }
 
 function clearSelection() {
+  selectionMode.value = false
   selectedChapters.value = []
 }
 
@@ -217,333 +208,270 @@ function clearChapterFilters() {
   chapterFilter.value = 'all'
 }
 
-function readChapter(chapter: OnlineChapter) {
-  if (!props.sourceId || !workKey.value) return
-  void router.push({
-    name: 'reader-online',
-    query: { source: props.sourceId, work: workKey.value, chapter: chapter.key },
-  })
+function openRow(chapter: OnlineChapter) {
+  openChapter(chapter, props.sourceId, workKey.value, chapterImports.value)
 }
 
-function openChapter(chapter: OnlineChapter) {
-  const chapterID = chapterImports.value[chapter.key]
-  if (chapterID) {
-    void router.push(`/reader/${encodeURIComponent(chapterID)}`)
-    return
-  }
-  readChapter(chapter)
-}
-
-function openInBrowser(chapter: OnlineChapter) {
-  const target = router.resolve({
-    name: 'reader-online',
-    query: { source: props.sourceId, work: workKey.value, chapter: chapter.key },
-  })
-  window.open(target.href, '_blank', 'noopener,noreferrer')
+function browserOpenRow(chapter: OnlineChapter) {
+  openInBrowser(chapter, props.sourceId, workKey.value)
 }
 </script>
 
 <template>
   <article class="work-stage" data-testid="online-detail">
-    <div class="work-back-row">
-      <button class="work-back" data-testid="work-stage-back" @click="emit('close')">
-        <ManagementIcon name="back" :size="15" />返回
-      </button>
-      <span class="work-crumb">
-        {{ sourceLabel }}<template v-if="sourceLanguage"> · {{ sourceLanguage }}</template>
-      </span>
+    <div v-if="detailLoading" class="mw-loading" role="status">
+      <ManagementIcon name="loading" class="mw-spin" />正在读取作品与章节…
     </div>
+    <p v-else-if="detailError" class="mw-error" role="alert">
+      {{ detailError }}<button class="mw-button" @click="retryDetail()">重试</button>
+    </p>
 
-    <div class="work-layout">
-      <aside class="work-side">
-        <div class="work-cover">
-          <ManagementImage :src="onlineCoverUrl(sourceId, work.cover)" :alt="title" />
-        </div>
-
-        <div class="work-source-line">
-          <IdentityTile :name="sourceLabel" :url="identity?.iconUrl" :size="24" />
-          <span>{{ sourceLabel }}</span>
-          <span v-if="sourceExtension && sourceExtension !== sourceLabel" class="work-faint">{{
-            sourceExtension
-          }}</span>
-        </div>
-
-        <div class="work-actions">
-          <button
-            type="button"
-            class="mw-button work-action"
-            :class="{ 'is-favorite': favorite }"
-            :aria-pressed="favorite"
-            :disabled="favoritePending"
-            data-testid="online-work-favorite"
-            @click="toggleFavorite()"
-          >
-            <ManagementIcon name="heart" :size="15" />{{ favorite ? '已收藏' : '收藏' }}
-          </button>
-          <RouterLink
-            v-if="readerLink"
-            :to="readerLink"
-            class="mw-button mw-button-primary work-action"
-            data-testid="online-start"
-          >
-            <ManagementIcon name="book" :size="16" />开始阅读
-          </RouterLink>
-          <span v-else class="mw-button work-action is-disabled" aria-disabled="true">
-            <ManagementIcon name="book" :size="16" />暂无章节
-          </span>
-        </div>
-
-        <label v-if="favoriteItem" class="work-tracking">
-          <input
-            type="checkbox"
-            :checked="favoriteItem.autoDownload"
-            :disabled="trackingSaving"
-            data-testid="online-favorite-auto-download"
-            @change="toggleTracking()"
-          />
-          自动下载新章节
-        </label>
-        <p v-if="favoriteItem?.lastError" class="work-tracking-note is-error" role="alert">
-          {{ favoriteItem.lastError }}
-        </p>
-        <p v-else-if="favoriteItem?.lastCheckedAt" class="work-tracking-note">
-          <template v-if="favoriteItem.newChapters">新章节 {{ favoriteItem.newChapters }} · </template>
-          上次检查 {{ favoriteItem.lastCheckedAt }}
-        </p>
-        <RouterLink v-if="favoriteItem?.autoDownload" to="/manage/timers" class="work-tracking-note">
-          定时器设置
-        </RouterLink>
-
-        <p v-if="activeBinding" class="work-binding" data-testid="online-binding">
-          <RouterLink :to="`/comic/${encodeURIComponent(activeBinding.comicId)}`">
-            已绑定到本地作品：{{ activeBinding.title }}
-          </RouterLink>
-        </p>
-        <p v-else-if="bindingError" class="work-muted" data-testid="online-binding-error">{{ bindingError }}</p>
-
-        <template v-if="detail?.description">
-          <p ref="descriptionEl" class="work-description" :class="{ collapsed: !expanded }">
-            {{ detail.description }}
-          </p>
-          <button
-            v-if="descriptionLong"
-            type="button"
-            class="work-expand"
-            :aria-expanded="expanded"
-            @click="expanded = !expanded"
-          >
-            {{ expanded ? '收起简介' : '展开简介' }}<ManagementIcon name="down" :size="13" />
-          </button>
+    <div class="work-toolbar-sticky">
+      <div class="work-toolbar" role="toolbar" aria-label="章节整理">
+        <template v-if="choosing">
+          <div class="work-selection" role="group" aria-label="选择范围">
+            <label class="work-select-all">
+              <input
+                type="checkbox"
+                :checked="allVisibleSelected"
+                :indeterminate="someVisibleSelected"
+                :disabled="!selectableChapters.length"
+                @change="toggleAllVisible()"
+              />全选
+            </label>
+            <strong class="work-selected-count" aria-live="polite"
+              >已选 {{ selectedCount }} / {{ selectionLimit }}</strong
+            >
+            <button class="mw-button" @click="clearSelection()">退出选择</button>
+          </div>
         </template>
 
-        <div v-if="genres.length" class="work-genres">
-          <span v-for="genre in genres" :key="genre">{{ genre }}</span>
-        </div>
-      </aside>
-
-      <div class="work-main">
-        <header class="work-title">
-          <h2>{{ title }}</h2>
-          <p class="work-byline">
-            <template v-if="author">{{ author }}</template>
-            <template v-if="author && status"> · </template>
-            <template v-if="status">{{ status }}</template>
-            <template v-if="(author || status) && chapters.length"> · </template>
-            <template v-if="chapters.length">{{ chapters.length }} 章</template>
-            <template v-if="chapters.length"> · 已下载 {{ downloadedCount }}</template>
-          </p>
-        </header>
-
-        <p v-if="detailLoading" class="mw-loading" role="status">正在读取作品与章节…</p>
-        <p v-else-if="detailError" class="mw-error" role="alert">
-          {{ detailError }}<button class="mw-button" @click="retryDetail()">重试</button>
-        </p>
-
-        <section class="work-chapters" aria-label="在线章节目录">
-          <header class="work-chapters-head">
-            <h2>
-              章节目录 <span>{{ chapters.length }}</span>
-            </h2>
-            <span class="work-chapter-summary"
-              >已下载 {{ downloadedCount }} · 未下载 {{ undownloadedCount }} · 已读 {{ readCount }} · 书签
-              {{ bookmarkedCount }}</span
+        <template v-else>
+          <button class="mw-button" @click="selectionMode = true">
+            <ManagementIcon name="check" :size="15" />选择章节
+          </button>
+          <AppSearch
+            v-model="chapterQuery"
+            class="work-chapter-search"
+            label="搜索章节"
+            placeholder="搜索章节名称"
+            data-testid="work-chapter-search"
+          />
+          <div class="work-status-filter" role="tablist" aria-label="章节下载状态" @keydown="onStatusKey">
+            <button
+              id="chapter-filter-all-tab"
+              type="button"
+              role="tab"
+              :class="{ 'is-active': chapterFilter === 'all' }"
+              :aria-selected="chapterFilter === 'all'"
+              aria-controls="work-chapter-panel"
+              :tabindex="chapterFilter === 'all' ? 0 : -1"
+              data-testid="chapter-filter-all"
+              @click="chapterFilter = 'all'"
             >
-          </header>
-
-          <div class="work-toolbar-sticky">
-            <div class="work-toolbar">
-              <div class="work-toolbar-row">
-                <AppSearch
-                  v-model="chapterQuery"
-                  label="搜索章节"
-                  placeholder="搜索章节名称"
-                  data-testid="work-chapter-search"
-                />
-                <div class="work-status-filter" role="tablist" aria-label="章节下载状态">
-                  <button
-                    type="button"
-                    :class="{ 'is-active': chapterFilter === 'all' }"
-                    :aria-selected="chapterFilter === 'all'"
-                    data-testid="chapter-filter-all"
-                    @click="chapterFilter = 'all'"
-                  >
-                    全部 {{ chapters.length }}
-                  </button>
-                  <button
-                    type="button"
-                    :class="{ 'is-active': chapterFilter === 'undownloaded' }"
-                    :aria-selected="chapterFilter === 'undownloaded'"
-                    data-testid="chapter-filter-undownloaded"
-                    @click="chapterFilter = 'undownloaded'"
-                  >
-                    未下载 {{ undownloadedCount }}
-                  </button>
-                  <button
-                    type="button"
-                    :class="{ 'is-active': chapterFilter === 'downloaded' }"
-                    :aria-selected="chapterFilter === 'downloaded'"
-                    data-testid="chapter-filter-downloaded"
-                    @click="chapterFilter = 'downloaded'"
-                  >
-                    已下载 {{ downloadedCount }}
-                  </button>
-                </div>
-                <button class="mw-button" data-testid="work-chapter-sort" @click="reverse = !reverse">
-                  <ManagementIcon name="down" :size="14" />{{ reverse ? '最新在前' : '最早在前' }}
-                </button>
-              </div>
-              <div class="work-toolbar-row work-toolbar-actions">
-                <button class="mw-button" :disabled="!visibleChapters.length" @click="toggleAllVisible()">
-                  {{ allVisibleSelected ? '取消全选' : '全选' }}
-                </button>
-                <button v-if="selectedCount" class="mw-button" @click="clearSelection()">清空选择</button>
-                <span class="work-toolbar-count">{{ visibleChapters.length }} 章</span>
-                <span class="work-toolbar-selected">已选 {{ selectedCount }}</span>
-                <button
-                  class="mw-button work-download"
-                  :disabled="!selectedCount || downloading"
-                  data-testid="online-download"
-                  @click="downloadSelected()"
-                >
-                  {{ downloading ? '正在保存…' : '下载到书库' }}
-                </button>
-                <button
-                  class="mw-button work-download-all"
-                  :disabled="!importsLoaded || !undownloadedChapters.length || downloading"
-                  data-testid="online-download-undownloaded"
-                  @click="downloadUndownloaded()"
-                >
-                  下载全部未下载 ({{ undownloadedChapters.length }})
-                </button>
-              </div>
-            </div>
-            <p v-if="importsLoading" class="work-muted" role="status">正在读取章节状态…</p>
-            <p v-else-if="importsError" class="mw-error" role="alert">
-              {{ importsError }}
-              <button class="mw-button" @click="retryImports()">重试状态</button>
-            </p>
-            <p v-if="statesLoading" class="work-muted" role="status">正在读取已读与书签…</p>
-            <p v-else-if="statesError" class="mw-error" role="alert">
-              {{ statesError }}
-              <button class="mw-button" @click="retryStates()">重试已读与书签</button>
-            </p>
-            <p v-if="stateNotice" class="work-muted" role="status">{{ stateNotice }}</p>
-            <p v-if="downloading" class="mw-muted" role="status" data-testid="online-download-progress">
-              正在提交 {{ downloadProgress.done }} / {{ downloadProgress.total }}
-            </p>
-            <p v-if="downloadNotice" class="mw-muted" role="status" data-testid="online-download-notice">
-              {{ downloadNotice }}
-              <RouterLink v-if="submittedTaskId" class="work-task-link" to="/manage/tasks">查看任务</RouterLink>
-            </p>
-            <p v-if="downloadError" class="mw-error" role="alert" data-testid="online-download-error">
-              {{ downloadError }}
-            </p>
+              全部 {{ chapters.length }}
+            </button>
+            <button
+              id="chapter-filter-undownloaded-tab"
+              type="button"
+              role="tab"
+              :class="{ 'is-active': chapterFilter === 'undownloaded' }"
+              :aria-selected="chapterFilter === 'undownloaded'"
+              aria-controls="work-chapter-panel"
+              :tabindex="chapterFilter === 'undownloaded' ? 0 : -1"
+              data-testid="chapter-filter-undownloaded"
+              @click="chapterFilter = 'undownloaded'"
+            >
+              未下载 {{ undownloadedCount }}
+            </button>
+            <button
+              id="chapter-filter-downloaded-tab"
+              type="button"
+              role="tab"
+              :class="{ 'is-active': chapterFilter === 'downloaded' }"
+              :aria-selected="chapterFilter === 'downloaded'"
+              aria-controls="work-chapter-panel"
+              :tabindex="chapterFilter === 'downloaded' ? 0 : -1"
+              data-testid="chapter-filter-downloaded"
+              @click="chapterFilter = 'downloaded'"
+            >
+              已下载 {{ downloadedCount }}
+            </button>
           </div>
+          <AppSelect
+            :model-value="sort"
+            :options="sortOptions"
+            class="work-sort"
+            label="章节排序"
+            @update:model-value="sort = $event as 'earliest' | 'latest'"
+          />
+        </template>
+      </div>
 
-          <section v-if="downloadQueue.length" class="online-download-queue" data-testid="download-queue">
-            <header class="online-download-queue-head">
-              <h3>下载队列</h3>
-              <span class="mw-muted">{{ downloadQueue.length }} 章</span>
-            </header>
-            <ul class="online-download-queue-list">
-              <li
-                v-for="item in downloadQueue"
-                :key="item.chapterKey"
-                :data-testid="`download-task-${item.chapterKey}`"
-              >
-                <span class="online-download-queue-title">{{ item.title || item.chapterKey }}</span>
-                <span class="online-download-queue-state">{{ queueStateLabel(item.state) }}</span>
-                <progress
-                  v-if="item.state.totalCount"
-                  class="online-download-queue-progress"
-                  :value="item.state.completedCount"
-                  :max="item.state.totalCount"
-                />
-                <button
-                  v-if="item.state.status === 'queued' || item.state.status === 'running'"
-                  type="button"
-                  class="mw-button"
-                  :data-testid="`pause-task-${item.chapterKey}`"
-                  @click="pauseTask(item.chapterKey)"
-                >
-                  暂停
-                </button>
-                <button
-                  v-if="item.state.status === 'cancelled' || item.state.status === 'failed'"
-                  type="button"
-                  class="mw-button"
-                  :data-testid="`resume-task-${item.chapterKey}`"
-                  @click="resumeTask(item.chapterKey)"
-                >
-                  继续
-                </button>
-              </li>
-            </ul>
-          </section>
-
-          <RecycleScroller
-            v-if="visibleChapters.length"
-            class="work-chapter-list"
-            :items="visibleChapters"
-            :item-size="52"
-            key-field="key"
-            page-mode
-            data-testid="online-chapters"
-          >
-            <template #default="{ item }">
-              <OnlineChapterRow
-                :chapter="item"
-                :position="item.position"
-                :selected="selectedChapters.includes(item.key)"
-                :imported="chapterImports[item.key]"
-                :pending="pendingImports.has(item.key)"
-                :task-state="taskStates[item.key]"
-                :status-pending="importsLoading"
-                :read="chapterStates[item.key]?.read ?? false"
-                :bookmarked="chapterStates[item.key]?.bookmarked ?? false"
-                @toggle="toggleChapter"
-                @status="loadChapterStatus"
-                @open="openChapter"
-                @toggle-read="toggleRead($event.key)"
-                @toggle-bookmark="toggleBookmarked($event.key)"
-                @mark-previous-read="markPreviousRead($event.key)"
-                @download="downloadChapter($event.key)"
-                @open-in-browser="openInBrowser"
-              />
-            </template>
-          </RecycleScroller>
-
-          <div v-else-if="!detailLoading" class="mw-empty work-chapter-empty">
-            <ManagementIcon name="search" :size="22" />
-            <h2>{{ chapters.length ? '没有匹配的章节' : '作品暂无章节' }}</h2>
-            <p>{{ chapters.length ? '试试其他章节名称，或切换下载状态。' : '来源没有返回章节内容。' }}</p>
-            <button v-if="chapters.length" class="mw-button" @click="clearChapterFilters()">清除筛选</button>
-          </div>
-        </section>
+      <div class="work-toolbar-status">
+        <p v-if="importsLoading" class="work-toolbar-note" role="status">正在读取章节状态…</p>
+        <p v-else-if="importsError" class="mw-error" role="alert">
+          {{ importsError }}<button class="mw-button" @click="retryImports()">重试状态</button>
+        </p>
+        <p v-if="statesLoading" class="work-toolbar-note" role="status">正在读取已读与书签…</p>
+        <p v-else-if="statesError" class="mw-error" role="alert">
+          {{ statesError }}<button class="mw-button" @click="retryStates()">重试已读与书签</button>
+        </p>
+        <p v-if="stateNotice" class="work-toolbar-note" role="status">{{ stateNotice }}</p>
+        <p v-if="downloading" class="work-toolbar-note" role="status" data-testid="online-download-progress">
+          正在提交 {{ downloadProgress.done }} / {{ downloadProgress.total }}
+        </p>
+        <p v-if="downloadNotice" class="work-toolbar-note" role="status" data-testid="online-download-notice">
+          {{ downloadNotice }}
+          <RouterLink v-if="submittedTaskId" class="work-task-link" to="/manage/tasks">查看任务</RouterLink>
+        </p>
+        <p v-if="downloadError" class="mw-error" role="alert" data-testid="online-download-error">
+          {{ downloadError }}
+        </p>
       </div>
     </div>
 
-    <AppDialog :open="targetPickerOpen" title="保存到书库" @close="closeTargetPicker()">
+    <section v-if="downloadQueue.length" class="online-download-queue" data-testid="download-queue">
+      <header class="online-download-queue-head">
+        <h3>下载队列</h3>
+        <span class="mw-muted">{{ downloadQueue.length }} 章</span>
+      </header>
+      <RecycleScroller
+        class="online-download-queue-list"
+        :items="downloadQueue"
+        :item-size="44"
+        key-field="chapterKey"
+        :style="{ height: queueHeight }"
+      >
+        <template #default="{ item }">
+          <div class="online-download-queue-row" :data-testid="`download-task-${item.chapterKey}`">
+            <span class="online-download-queue-title">{{ item.title || item.chapterKey }}</span>
+            <span class="online-download-queue-state">{{ queueStateLabel(item.state) }}</span>
+            <progress
+              v-if="item.state.totalCount"
+              class="online-download-queue-progress"
+              :value="item.state.completedCount"
+              :max="item.state.totalCount"
+            />
+            <button
+              v-if="item.state.status === 'queued' || item.state.status === 'running'"
+              type="button"
+              class="mw-button"
+              :data-testid="`pause-task-${item.chapterKey}`"
+              @click="pauseTask(item.chapterKey)"
+            >
+              暂停
+            </button>
+            <button
+              v-if="item.state.status === 'cancelled' || item.state.status === 'failed'"
+              type="button"
+              class="mw-button"
+              :data-testid="`resume-task-${item.chapterKey}`"
+              @click="resumeTask(item.chapterKey)"
+            >
+              继续
+            </button>
+          </div>
+        </template>
+      </RecycleScroller>
+    </section>
+
+    <div id="work-chapter-panel" role="tabpanel" :aria-labelledby="`chapter-filter-${chapterFilter}-tab`">
+      <ManagementPagedFeed
+        v-if="visibleChapters.length"
+        class="work-chapter-feed"
+        :items="visibleChapters"
+        :page="1"
+        :total="visibleChapters.length"
+        :page-size="50"
+        :infinite="false"
+        :pager="false"
+        :loading="detailLoading"
+        label="章节分页"
+        data-testid="online-chapters"
+      >
+        <template #default="{ items }">
+          <div class="mw-file-collection mw-file-grid" :class="{ 'mw-selection-mode': choosing }">
+            <OnlineChapterCard
+              v-for="item in items"
+              :key="item.key"
+              :source-id="sourceId"
+              :work-key="workKey"
+              :chapter="item"
+              :position="item.position"
+              :selected="selectedChapters.includes(item.key)"
+              :inspected="inspectedChapterKey === item.key"
+              :imported="chapterImports[item.key]"
+              :pending="pendingImports.has(item.key)"
+              :task-state="taskStates[item.key]"
+              :status-pending="importsLoading"
+              :read="chapterStates[item.key]?.read ?? false"
+              :bookmarked="chapterStates[item.key]?.bookmarked ?? false"
+              @toggle="toggleChapter"
+              @inspect="inspectChapter($event.key)"
+              @status="loadChapterStatus"
+              @open="openRow($event)"
+              @toggle-read="toggleRead($event.key)"
+              @toggle-bookmark="toggleBookmarked($event.key)"
+              @mark-previous-read="requestMarkPreviousRead($event.key)"
+              @download="downloadChapter($event.key)"
+              @open-in-browser="browserOpenRow($event)"
+            />
+          </div>
+        </template>
+      </ManagementPagedFeed>
+
+      <div v-else-if="!detailLoading" class="mw-empty work-chapter-empty">
+        <ManagementIcon name="search" :size="22" />
+        <h2>{{ chapters.length ? '没有匹配的章节' : '作品暂无章节' }}</h2>
+        <p>{{ chapters.length ? '试试其他章节名称，或切换下载状态。' : '来源没有返回章节内容。' }}</p>
+        <button v-if="chapters.length" class="mw-button" @click="clearChapterFilters()">清除筛选</button>
+      </div>
+
+      <footer v-if="!detailLoading && !detailError && chapters.length" class="mw-pagination work-footer">
+        <span
+          >共 {{ chapters.length }} 章 · 已下载 {{ downloadedCount }} · 已读 {{ readCount }} · 书签
+          {{ bookmarkedCount }} · 单击阅读，勾选后下载</span
+        >
+      </footer>
+    </div>
+
+    <AppDialog :open="batchConfirmOpen" title="保存到本地作品" @close="cancelPendingBatch()">
+      <div class="work-batch-confirm" data-testid="online-batch-confirm">
+        <p>
+          将 <strong>{{ batchConfirmCount }}</strong> 章保存到《{{ batchConfirmTarget }}》。
+        </p>
+        <p class="mw-muted">任务可以暂停或取消；完成后章节会出现在本地作品。</p>
+        <div class="work-batch-actions">
+          <button class="mw-button" data-testid="online-batch-cancel" @click="cancelPendingBatch()">取消</button>
+          <button
+            class="mw-button mw-button-primary"
+            data-testid="online-batch-submit"
+            :disabled="downloading"
+            @click="confirmBatch()"
+          >
+            开始下载
+          </button>
+        </div>
+      </div>
+    </AppDialog>
+
+    <AppDialog :open="Boolean(pendingMarkRead)" title="标记为已读" @close="cancelMarkPreviousRead()">
+      <div class="work-batch-confirm" data-testid="mark-read-confirm">
+        <p>
+          将把之前的 <strong>{{ pendingMarkRead?.count }}</strong> 章标记为已读。
+        </p>
+        <p class="mw-muted">已读状态会同步到来源，操作后可以逐章取消。</p>
+        <div class="work-batch-actions">
+          <button class="mw-button" data-testid="mark-read-cancel" @click="cancelMarkPreviousRead()">取消</button>
+          <button class="mw-button mw-button-primary" data-testid="mark-read-submit" @click="confirmMarkPreviousRead()">
+            标记为已读
+          </button>
+        </div>
+      </div>
+    </AppDialog>
+
+    <AppDialog :open="targetPickerOpen" title="保存到本地作品" @close="closeTargetPicker()">
       <ImportTargetPicker
         :mode="targetMode"
         :keyword="targetKeyword"
@@ -564,254 +492,41 @@ function openInBrowser(chapter: OnlineChapter) {
 
 <style scoped>
 .work-stage {
-  width: min(1120px, 100%);
-  margin-inline: auto;
-  padding: 2px 0 72px;
-}
-.work-back-row {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  margin-bottom: 14px;
-}
-.work-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--atlas-muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.work-back:hover {
-  color: var(--atlas-text);
-}
-.work-back:focus-visible {
-  outline: 2px solid var(--atlas-control-focus);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-.work-crumb {
-  color: var(--atlas-faint);
-  font-size: 11px;
-}
-.work-layout {
-  display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  align-items: start;
-  column-gap: clamp(32px, 4vw, 58px);
-}
-.work-side {
-  position: sticky;
-  top: calc(var(--mw-appbar-height) + 16px);
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100dvh - var(--mw-appbar-height) - 32px);
-  overflow-y: auto;
-  padding-right: 4px;
-  scrollbar-width: thin;
-}
-.work-cover {
-  width: 100%;
-  aspect-ratio: 2 / 3;
-  overflow: hidden;
-  border: 1px solid var(--atlas-line);
-  border-radius: var(--atlas-radius-cover);
-  background: var(--atlas-surface);
-}
-.work-cover :deep(img),
-.work-cover :deep(.mw-image-empty) {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.work-source-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 14px;
-  color: var(--atlas-muted);
-  font-size: 12px;
-}
-.work-faint {
-  color: var(--atlas-faint);
-  font-size: 11px;
-}
-.work-actions {
-  display: grid;
-  gap: 8px;
-  margin-top: 14px;
-}
-.work-action {
-  width: 100%;
-  min-height: 42px;
-}
-.work-action.is-favorite {
-  border-color: var(--atlas-accent);
-  background: var(--atlas-accent-soft);
-  color: var(--atlas-accent);
-}
-.work-action.is-favorite :deep(svg) {
-  fill: currentColor;
-}
-.work-action.is-disabled {
-  border: 1px solid var(--atlas-line);
-  background: var(--atlas-surface);
-  color: var(--atlas-faint);
-  cursor: default;
-}
-.work-binding {
-  margin: 12px 0 0;
-  color: var(--atlas-accent);
-  font-size: 12px;
-}
-.work-binding a {
-  color: var(--atlas-accent);
-}
-.work-description {
-  margin: 16px 0 0;
-  color: var(--atlas-muted);
-  font-size: 12px;
-  line-height: 1.8;
-  white-space: pre-line;
-}
-.work-description.collapsed {
-  display: -webkit-box;
-  -webkit-line-clamp: 5;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.work-expand {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  align-self: flex-start;
-  margin-top: 3px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--atlas-faint);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-.work-expand:hover {
-  color: var(--atlas-text);
-}
-.work-genres {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 14px;
-}
-.work-genres span {
-  padding: 2px 8px;
-  border: 1px solid var(--atlas-line);
-  border-radius: 4px;
-  color: var(--atlas-muted);
-  font-size: 11px;
-}
-.work-main {
   min-width: 0;
-}
-.work-title h2 {
-  margin: 0;
-  font-size: clamp(28px, 3vw, 34px);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-.work-byline {
-  margin: 9px 0 0;
-  color: var(--atlas-muted);
-  font-size: 12px;
-}
-.work-muted {
-  color: var(--atlas-muted);
-  font-size: 12px;
-}
-.work-chapters {
-  margin-top: 22px;
-}
-.work-chapters-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px 14px;
-  margin-bottom: 10px;
-}
-.work-chapters-head h2 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-}
-.work-chapters-head h2 span {
-  margin-left: 7px;
-  color: var(--atlas-faint);
-  font-size: 12px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-.work-chapter-summary {
-  color: var(--atlas-faint);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
+  padding-bottom: 40px;
 }
 .work-toolbar-sticky {
   position: sticky;
   top: var(--mw-appbar-height);
   z-index: 6;
-  padding-top: 2px;
+  padding: 10px 0 8px;
+  border-bottom: 1px solid var(--atlas-line);
   background: var(--mw-canvas);
 }
-.work-toolbar-sticky > p {
-  margin: 0;
-  padding: 4px 0 6px;
-  font-size: 11px;
-}
 .work-toolbar {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 0;
-  border-top: 1px solid var(--atlas-line);
-  border-bottom: 1px solid var(--atlas-line);
-}
-.work-toolbar-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-height: var(--atlas-control-height);
 }
-.work-toolbar :deep(.atlas-search) {
-  flex: 1 1 200px;
-  max-width: 300px;
-}
-.work-toolbar .mw-button {
-  min-height: 32px;
-  padding: 5px 10px;
-  font-size: 12px;
+.work-toolbar :deep(.work-chapter-search) {
+  flex: 1 1 220px;
+  max-width: 340px;
 }
 .work-status-filter {
   display: inline-flex;
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--atlas-control-border);
-  border-radius: 8px;
+  border-radius: var(--atlas-radius-control);
   background: var(--atlas-control-fill);
 }
 .work-status-filter button {
-  min-height: 26px;
-  padding: 0 9px;
+  min-height: 30px;
+  padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 4px;
   background: transparent;
   color: var(--atlas-muted);
   font: inherit;
@@ -831,90 +546,93 @@ function openInBrowser(chapter: OnlineChapter) {
   outline: 2px solid var(--atlas-control-focus);
   outline-offset: 2px;
 }
-.work-toolbar-count,
-.work-toolbar-selected {
-  color: var(--atlas-faint);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
+.work-sort {
+  max-width: 140px;
 }
-.work-toolbar-actions .work-download {
+.work-toolbar-spacer {
+  flex: 1;
+}
+.work-selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-right: 16px;
+  border-right: 1px solid var(--atlas-line);
+}
+.work-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--atlas-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.work-select-all input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--atlas-accent);
+}
+.work-selected-count {
+  color: var(--atlas-text);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.work-selection-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-left: auto;
 }
-.work-download-all {
-  color: var(--atlas-muted);
+.work-toolbar-status {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
 }
-.work-download-all:disabled {
-  border-color: var(--atlas-line);
-  background: var(--atlas-surface);
-  color: var(--atlas-faint);
+.work-toolbar-status > p {
+  margin: 0;
+  font-size: 11px;
+}
+.work-toolbar-status .mw-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.work-toolbar-note {
+  color: var(--atlas-muted);
+  line-height: 1.6;
 }
 .work-task-link {
   margin-left: 6px;
   color: var(--atlas-accent);
 }
-.work-chapter-list {
+.work-chapter-feed {
   margin-top: 4px;
 }
 .work-chapter-empty {
   margin-top: 24px;
 }
-@media (max-width: 899px) {
-  .work-layout {
-    grid-template-columns: 1fr;
-    row-gap: 26px;
-  }
-  .work-side {
-    position: static;
-    max-height: none;
-    overflow: visible;
-    padding-right: 0;
-  }
-  .work-cover {
-    width: min(160px, 46vw);
-  }
-  .work-title h2 {
-    font-size: 26px;
-  }
-  .work-toolbar-sticky {
-    position: static;
-  }
-  .work-toolbar-actions .work-download {
-    margin-left: 0;
-  }
+.work-footer {
+  border-top: 1px solid var(--atlas-line);
+  margin-top: 0;
 }
-.work-tracking {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  color: var(--atlas-muted);
-  font-size: 12px;
-  cursor: pointer;
-}
-.work-tracking input {
-  width: 15px;
-  height: 15px;
-  accent-color: var(--atlas-accent);
-}
-.work-tracking-note {
-  margin: 8px 0 0;
+.work-footer > span {
   color: var(--atlas-faint);
   font-size: 11px;
-}
-.work-tracking-note.is-error {
-  color: var(--atlas-warning);
-}
-@media (max-width: 760px) {
-  .work-tracking {
-    margin-top: 8px;
-  }
+  font-variant-numeric: tabular-nums;
 }
 .online-download-queue {
-  margin: 14px 0 4px;
-  padding: 12px 14px;
-  border: 1px solid rgba(127, 127, 127, 0.25);
-  border-radius: 12px;
-  background: rgba(127, 127, 127, 0.06);
+  margin: 12px 0 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--atlas-line);
+  border-radius: var(--atlas-radius-control);
+  background: var(--atlas-raised);
 }
 .online-download-queue-head {
   display: flex;
@@ -925,35 +643,73 @@ function openInBrowser(chapter: OnlineChapter) {
 }
 .online-download-queue-head h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: 12px;
+  font-weight: 600;
 }
 .online-download-queue-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  overflow-y: auto;
 }
-.online-download-queue-list li {
+.online-download-queue-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex-wrap: wrap;
+  height: 44px;
+  flex-wrap: nowrap;
 }
 .online-download-queue-title {
   min-width: 120px;
   flex: 1;
   overflow: hidden;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .online-download-queue-state {
   color: var(--atlas-muted);
-  font-size: 12px;
+  font-size: 11px;
 }
 .online-download-queue-progress {
   width: 120px;
   height: 6px;
   accent-color: var(--atlas-accent);
+}
+@media (max-width: 900px) {
+  .work-toolbar-sticky {
+    position: static;
+  }
+  .work-selection {
+    border-right: 0;
+    padding-right: 0;
+  }
+  .work-status-filter {
+    gap: 4px;
+  }
+  .work-status-filter button {
+    min-height: 44px;
+  }
+}
+@media (hover: none) {
+  .work-status-filter {
+    gap: 4px;
+  }
+  .work-status-filter button {
+    min-height: 44px;
+  }
+}
+.work-batch-confirm {
+  display: grid;
+  gap: 10px;
+}
+.work-batch-confirm p {
+  margin: 0;
+  color: var(--atlas-text);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.work-batch-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
 }
 </style>

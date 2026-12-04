@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { MediaItemInfo, MediaPageSize } from '@/entities/media'
+import { resolveMediaPageSize } from '@/entities/media'
 import type { ReaderDirection, ReaderFit, ReaderPageMeasures, ReaderQuality } from '@/features/reader-navigation'
 import {
   buildSpreads,
@@ -31,6 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   position: [page: number]
   toggle: []
+  open: []
   prepareNext: []
   chapterEnd: [value: boolean]
 }>()
@@ -70,6 +72,21 @@ watch(chapterEnd, (value) => emit('chapterEnd', value), { immediate: true })
 function pageAspect(index: number) {
   const page = props.pages[index]
   return page ? readerPageAspectRatio(page, props.measures.get(page)) : '2 / 3'
+}
+
+/** 分页视频页高于视口（适应宽度）或宽于视口（适应高度）时，控制条交给视口底边。 */
+function fixedBar(page: MediaItemInfo) {
+  if (page.mediaType !== 'video') return false
+  const size = resolveMediaPageSize(page, props.measures.get(page))
+  if (!size.width || !size.height) return false
+  if (props.fit === 'width') {
+    const width = root.value?.clientWidth ?? props.width
+    return Math.round((width * size.height) / size.width) > window.innerHeight + 1
+  }
+  if (props.fit === 'height') {
+    return Math.round((window.innerHeight * size.width) / size.height) > props.width + 1
+  }
+  return false
 }
 
 /** 实测尺寸可能改变宽图判定与跨页分组；只同步取图与适配，不重放入场动画。 */
@@ -209,6 +226,8 @@ function finishDrag(event: PointerEvent) {
 
 function visualTap(side: 'left' | 'center' | 'right') {
   if (side === 'center') {
+    // 视频页中央触区与暂停对称：暂停时点中央开始播放，播放时点中央暂停。
+    if (togglePlayingVideo()) return
     emit('toggle')
     return
   }
@@ -221,10 +240,17 @@ function visualTap(side: 'left' | 'center' | 'right') {
   if (forward) next()
   else previous()
 }
+function togglePlayingVideo() {
+  const video = root.value?.querySelector<HTMLVideoElement>(`[data-reader-page="${props.current}"] video`)
+  if (!video) return false
+  if (video.paused) void video.play().catch(() => undefined)
+  else video.pause()
+  return true
+}
 
 function down(event: PointerEvent) {
   if (event.pointerType === 'mouse' && event.button !== 0) return
-  if ((event.target as HTMLElement).closest('button,a,input,video')) return
+  if ((event.target as HTMLElement).closest('button,a,input')) return
   clearTimeout(dragTimer)
   dragTimer = undefined
   dragReleasing.value = false
@@ -274,7 +300,7 @@ function up(event: PointerEvent) {
   if (pressPointer !== event.pointerId) return
   pressPointer = undefined
   const target = event.target as HTMLElement
-  if (target.closest('button,a,input,video')) {
+  if (target.closest('button,a,input')) {
     panActive = false
     resetDrag()
     return
@@ -305,7 +331,7 @@ function cancelPointer() {
 function tap(event: MouseEvent) {
   if (event.detail > 1) return
   if (dragging.value || dragReleasing.value) return
-  if ((event.target as HTMLElement).closest('button,a,input,video')) return
+  if ((event.target as HTMLElement).closest('button,a,input')) return
   if (suppressClick) {
     suppressClick = false
     return
@@ -451,15 +477,21 @@ defineExpose({
           :src="images.get(index)?.source"
           :overlay-src="cache.overlaySource(pages[index]!)"
           :visible="activeIndices.has(index) && enabled"
+          :active="activeIndices.has(index)"
           :gap="false"
           :fit="fit"
           :measured="measures.get(pages[index]!)"
           :preloaded="cache.isLoaded(index)"
+          :tall="fixedBar(pages[index]!)"
+          :paged="true"
+          :video-page-gestures="true"
           @upgrade="cache.upgrade(pages[index]!, $event)"
           @image-settled="cache.settle(index, images.get(index)?.source, $event)"
           @measured="measuredImage(pages[index]!, $event)"
           @high-quality-loaded="cache.confirmHighQuality(pages[index]!)"
           @high-quality-failed="cache.dropHighQuality(pages[index]!)"
+          @toggle="emit('toggle')"
+          @open="emit('open')"
         />
       </div>
     </div>
@@ -472,10 +504,12 @@ defineExpose({
         :src="images.get(index)?.source"
         :overlay-src="cache.overlaySource(pages[index]!)"
         :visible="false"
+        :active="false"
         :gap="false"
         :fit="fit"
         :measured="measures.get(pages[index]!)"
         :preloaded="cache.isLoaded(index)"
+        :video-page-gestures="true"
         @image-settled="cache.settle(index, images.get(index)?.source, $event)"
         @measured="measuredImage(pages[index]!, $event)"
       />

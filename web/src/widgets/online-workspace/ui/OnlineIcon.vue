@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowUpRight,
+  Bookmark,
   BookOpen,
   Check,
   CheckCircle2,
@@ -25,6 +26,7 @@ import {
 
 const icons = {
   heart: Heart,
+  bookmark: Bookmark,
   image: Image,
   left: ChevronLeft,
   right: ChevronRight,

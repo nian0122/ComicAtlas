@@ -7,6 +7,7 @@ import { ManagementIcon, ManagementTabs } from '@/shared/ui/management'
 import ExtensionInspector from './ExtensionInspector.vue'
 import SourceCatalog from './SourceCatalog.vue'
 import SourceGroupDialog from './SourceGroupDialog.vue'
+import SourceHelpDialog from './SourceHelpDialog.vue'
 import SourceImportDialog from './SourceImportDialog.vue'
 import SourceList from './SourceList.vue'
 import SourceRuleDialog from './SourceRuleDialog.vue'
@@ -39,9 +40,11 @@ const {
   importRules,
   exportRules,
   setEnabled,
+  setEnabledMany,
   setHidden,
   toggleSelect,
   selectAll,
+  deselectAll,
   clearSelection,
   openGroupDialog,
   closeGroupDialog,
@@ -89,7 +92,9 @@ type Tab = 'sources' | 'extensions'
 const tab = ref<Tab>('sources')
 const selectedPackage = ref('')
 const packageFilter = ref('')
+const helpOpen = ref(false)
 const catalog = ref<InstanceType<typeof SourceCatalog>>()
+let lastInspected = ''
 
 const selectedExtension = computed(() => views.value.find((view) => view.packageName === selectedPackage.value) ?? null)
 const selectedPending = computed(() => pending.value[selectedPackage.value] ?? null)
@@ -104,10 +109,38 @@ const packageLabel = computed(
   () => sources.value.find((source) => source.packageName === packageFilter.value)?.extensionName ?? '',
 )
 const installedCount = computed(() => status.value?.installed.length ?? 0)
-const extensionCount = computed(() => (catalogLoaded.value ? views.value.length : installedCount.value))
+const enabledCount = computed(() => sources.value.filter((source) => source.enabled).length)
+const hiddenCount = computed(() => sources.value.filter((source) => source.hidden).length)
+const extensionIcons = computed(() => {
+  const icons: Record<string, string> = {}
+  for (const view of views.value) if (view.iconUrl) icons[view.packageName] = view.iconUrl
+  return icons
+})
+const pageMeta = computed(() => {
+  if (tab.value === 'sources')
+    return sources.value.length ? `${enabledCount.value} 个启用 · ${hiddenCount.value} 个已隐藏` : ''
+  if (!installedCount.value) return ''
+  return catalogLoaded.value
+    ? `${views.value.length} 个扩展 · ${installedCount.value} 个已安装`
+    : `${installedCount.value} 个扩展已安装`
+})
 const refreshing = computed(() =>
   tab.value === 'sources' ? sourcesLoading.value : catalogLoading.value || statusLoading.value,
 )
+
+function clearSelectionAndFocus() {
+  clearSelection()
+  void nextTick(() => {
+    const target =
+      document.querySelector<HTMLElement>('[data-testid="source-select-all"]') ??
+      document.querySelector<HTMLElement>('[data-testid="source-search"] input')
+    target?.focus()
+  })
+}
+
+async function focusInspector() {
+  document.querySelector<HTMLElement>('[data-testid="extension-inspector-title"]')?.focus()
+}
 
 async function ensureCatalog() {
   if (catalogLoaded.value) return
@@ -115,8 +148,12 @@ async function ensureCatalog() {
 }
 
 const tabs = computed(() => [
-  { id: 'sources', label: '书源', count: sources.value.length },
-  { id: 'extensions', label: '扩展', count: extensionCount.value },
+  {
+    id: 'sources',
+    label: '书源',
+    count: sourcesError.value && !sources.value.length ? null : sources.value.length,
+  },
+  { id: 'extensions', label: '扩展', count: null },
 ])
 
 function selectTab(next: string) {
@@ -137,19 +174,29 @@ function navigate(section: string) {
 }
 
 async function openExtension(packageName: string) {
+  lastInspected = packageName
   selectTab('extensions')
   selectedPackage.value = packageName
   await ensureCatalog()
   await nextTick()
   void catalog.value?.reveal(packageName)
+  await focusInspector()
 }
 
-function inspectExtension(packageName: string) {
+async function inspectExtension(packageName: string) {
+  lastInspected = packageName
   selectedPackage.value = packageName
+  await nextTick()
+  await focusInspector()
 }
 
 function closeInspector() {
   selectedPackage.value = ''
+  const packageName = lastInspected
+  if (!packageName) return
+  void nextTick(() =>
+    document.querySelector<HTMLElement>(`[data-testid="extension-row-${packageName}"] .extension-open`)?.focus(),
+  )
 }
 
 async function submitImport() {
@@ -169,6 +216,7 @@ function showPackageSources() {
   tab.value = 'sources'
   packageFilter.value = selectedExtension.value.packageName
   selectedPackage.value = ''
+  void nextTick(() => document.querySelector<HTMLElement>('[data-testid="source-search"] input')?.focus())
 }
 
 function clearPackageFilter() {
@@ -184,6 +232,7 @@ function openSource(source: OnlineRule) {
   <ManagementShell
     section="sources"
     title="书源管理"
+    :meta="pageMeta"
     :active-tasks="0"
     :busy="false"
     :inspector="tab === 'extensions' && !!selectedExtension"
@@ -191,10 +240,30 @@ function openSource(source: OnlineRule) {
     :refreshing="refreshing"
     @section="navigate"
     @refresh="refreshCurrent()"
+    @inspector-close="closeInspector()"
   >
     <template #actions>
-      <button class="mw-button" data-testid="source-import" @click="openImport">
+      <button
+        class="mw-button"
+        type="button"
+        aria-label="书源与扩展帮助"
+        title="书源与扩展帮助"
+        data-testid="source-help"
+        @click="helpOpen = true"
+      >
+        <ManagementIcon name="info" :size="16" />帮助
+      </button>
+      <button v-if="tab === 'sources'" class="mw-button" data-testid="source-import" @click="openImport">
         <ManagementIcon name="upload" :size="15" />导入书源规则
+      </button>
+      <button
+        v-if="tab === 'sources' && sources.length"
+        class="mw-button"
+        :disabled="exporting"
+        data-testid="source-export"
+        @click="exportRules()"
+      >
+        <ManagementIcon name="download" :size="15" />{{ exporting ? '正在导出…' : '导出规则' }}
       </button>
     </template>
     <div class="mw-content">
@@ -215,17 +284,18 @@ function openSource(source: OnlineRule) {
           :notice="sourceNotice"
           :action-error="sourceActionError"
           :pending="sourcePending"
-          :exporting="exporting"
           :package-name="packageFilter"
           :package-label="packageLabel"
+          :extension-icons="extensionIcons"
           :selected="sourceSelected"
           @refresh="loadSources()"
-          @export="exportRules()"
           @enable="setEnabled"
+          @enable-many="setEnabledMany"
           @hide="setHidden"
           @toggle-select="toggleSelect"
           @select-all="selectAll"
-          @clear-select="clearSelection"
+          @deselect-all="deselectAll"
+          @clear-select="clearSelectionAndFocus"
           @request-group="openGroupDialog"
           @ungroup="moveToUngrouped"
           @open="openSource"
@@ -286,6 +356,7 @@ function openSource(source: OnlineRule) {
         @files="changeBatchFiles"
         @import="submitImport()"
       />
+      <SourceHelpDialog :open="helpOpen" @close="helpOpen = false" />
       <SourceRuleDialog
         :open="ruleOpen"
         :name="ruleSource?.name ?? ''"

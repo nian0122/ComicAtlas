@@ -203,6 +203,12 @@ export interface OnlineSourcePreferences {
   items: OnlineSourcePreference[]
 }
 
+/** 登录 Cookie 导入结果；只包含域名与数量，不回传 Cookie 值。 */
+export interface OnlineSourceLoginCookies {
+  domain: string
+  count: number
+}
+
 export interface MihonExtension {
   packageName: string
   name?: string

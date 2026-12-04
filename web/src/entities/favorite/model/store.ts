@@ -10,6 +10,7 @@ export const useFavoritesStore = defineStore('favorites', () => {
   const items = ref<FavoriteItem[]>([])
   const total = ref(0)
   const loaded = ref(false)
+  const stale = ref(false)
   const oldest = ref(false)
   const basePage = ref(1)
   const page = ref(0)
@@ -31,6 +32,7 @@ export const useFavoritesStore = defineStore('favorites', () => {
       total.value = data.total
       page.value = target
       if (!append) basePage.value = target
+      if (!append) stale.value = false
       loaded.value = true
     } catch (reason) {
       const message = getApiErrorMessage(reason, '收藏加载失败')
@@ -41,9 +43,17 @@ export const useFavoritesStore = defineStore('favorites', () => {
     }
   }
 
-  function ensureLoaded() {
-    if (loaded.value || loading.value) return
-    void fetchPage(1)
+  /** 写操作成功后标记过期；收藏页进入时重读，避免沿用操作前的列表与计数。 */
+  function markStale() {
+    if (loaded.value) stale.value = true
+  }
+
+  async function ensureFresh() {
+    if (!loaded.value) {
+      if (!loading.value) await fetchPage(1)
+      return
+    }
+    if (stale.value && !loading.value) await reloadLoaded()
   }
 
   async function changeOrder() {
@@ -68,6 +78,7 @@ export const useFavoritesStore = defineStore('favorites', () => {
       items.value = collected
       total.value = latest.total
       loaded.value = true
+      stale.value = false
       page.value = last
       if (!collected.length && latest.total > 0) {
         basePage.value = 1
@@ -86,6 +97,7 @@ export const useFavoritesStore = defineStore('favorites', () => {
     items,
     total,
     loaded,
+    stale,
     oldest,
     basePage,
     page,
@@ -94,7 +106,8 @@ export const useFavoritesStore = defineStore('favorites', () => {
     loadMoreError,
     hasMore,
     fetchPage,
-    ensureLoaded,
+    markStale,
+    ensureFresh,
     changeOrder,
     reloadLoaded,
   }

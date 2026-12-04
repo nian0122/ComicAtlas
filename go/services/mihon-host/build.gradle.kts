@@ -43,6 +43,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp-brotli:5.5.1")
     implementation("com.squareup.okhttp3:okhttp-zstd:5.5.1")
     implementation("com.squareup.zstd:zstd-kmp-okio:0.4.0")
+    // OpenJDK 的 ImageIO 不带 WebP 解码器；取图拦截器按 Android 语义解码上游 WebP。
+    // 与 Suwayomi 参考实现相同，使用 TwelveMonkeys 的 ImageIO WebP 插件。
+    implementation("com.twelvemonkeys.imageio:imageio-webp:3.15.3")
 
     testImplementation(kotlin("test"))
 }
@@ -61,3 +64,11 @@ tasks.shadowJar {
     mergeServiceFiles()
     filesMatching("META-INF/services/**") { duplicatesStrategy = DuplicatesStrategy.INCLUDE }
 }
+
+// 本工程只交付 shadow 包，镜像构建与桌面安装都直接使用 build/libs/mihon-host-all.jar。
+// application 插件默认还会压出 dist/shadowDist 的 tar/zip，没有消费者；禁用后 build 不再在
+// Windows 绑定挂载上重复压缩上百 MB。
+tasks.named("distTar") { enabled = false }
+tasks.named("distZip") { enabled = false }
+tasks.named("shadowDistTar") { enabled = false }
+tasks.named("shadowDistZip") { enabled = false }

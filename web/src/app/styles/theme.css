@@ -22,7 +22,9 @@
   --atlas-success-surface: #102019;
   --atlas-shadow: #00000066;
   --atlas-backdrop: #000b;
-  --atlas-font: 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+  --atlas-font: 'Noto Sans SC', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+  /* 阅读端显示字面：品牌与书名统一楷体；管理端不使用。 */
+  --reader-display-font: 'STKaiti', 'Kaiti SC', 'KaiTi', '楷体', 'Noto Serif SC', 'Songti SC', serif;
   --atlas-space-1: 4px;
   --atlas-space-2: 8px;
   --atlas-space-3: 12px;

@@ -110,7 +110,7 @@ onBeforeUnmount(() => {
   margin: 16px 0;
   padding: 14px;
   border: 1px solid var(--atlas-line);
-  border-radius: 10px;
+  border-radius: var(--atlas-popup-radius);
   background: var(--atlas-bg);
 }
 .batch-outcome-title {

@@ -37,7 +37,7 @@ watch(
 <template>
   <AppDialog :open="open" title="设置书源分组" size="compact" @close="emit('close')">
     <div class="group-body" data-testid="source-group-dialog">
-      <p class="group-intro">为 {{ count }} 个来源设置分组。</p>
+      <p class="group-intro">为 {{ count }} 个书源设置分组。</p>
       <p class="group-intro group-intro-note">
         分组会出现在在线浏览页的「搜索范围」中，搜索时只请求该组来源；选择「未分组」即移回默认分组。
       </p>
@@ -108,14 +108,14 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
-  padding: 0 9px;
+  min-height: 32px;
+  padding: 0 10px;
   border: 1px solid var(--atlas-line);
   border-radius: 6px;
   background: transparent;
   color: var(--atlas-muted);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 .group-chip:hover {
@@ -146,6 +146,12 @@ watch(
 .group-hint {
   margin: 8px 0 0;
   color: var(--atlas-faint);
-  font-size: 11px;
+  font-size: 12px;
+}
+@media (pointer: coarse) {
+  .group-chip,
+  .group-body input {
+    min-height: 44px;
+  }
 }
 </style>

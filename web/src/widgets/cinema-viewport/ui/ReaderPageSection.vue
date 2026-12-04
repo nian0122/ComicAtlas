@@ -15,6 +15,14 @@ const props = defineProps<{
   measured?: MediaPageSize
   /** 该页地址在阅读器缓存里已加载过，复用 DOM 时直接显示图片。 */
   preloaded?: boolean
+  /** 视频页高于视口时，播放键跟随视口中心。 */
+  tall?: boolean
+  /** 分页模式把画面触区交还阅读器（侧边翻页、中央唤出），只保留播放键。 */
+  videoPageGestures?: boolean
+  /** 当前页：视频控制层只为正在读的页常驻。 */
+  active?: boolean
+  /** 分页模式：视频条需要跟随阅读器底栏让位。 */
+  paged?: boolean
 }>()
 const emit = defineEmits<{
   upgrade: [event: MouseEvent]
@@ -22,6 +30,8 @@ const emit = defineEmits<{
   highQualityFailed: []
   imageSettled: [loaded: boolean]
   measured: [size: MediaPageSize]
+  toggle: []
+  open: []
 }>()
 const aspectRatio = computed(() => readerPageAspectRatio(props.page, props.measured))
 const size = computed(() => resolveMediaPageSize(props.page, props.measured))
@@ -85,7 +95,18 @@ onBeforeUnmount(clearPress)
       class="cinema-reader-video-frame"
       :style="fit === 'width' || !fit ? { aspectRatio } : undefined"
     >
-      <ReadingVideo :src="page.autoContentUrl" :preload="visible ? 'metadata' : 'none'" />
+      <ReadingVideo
+        :src="page.autoContentUrl"
+        :preload="visible ? 'metadata' : 'none'"
+        :visible="visible"
+        :tall="tall"
+        :active="active"
+        :page-number="pageNumber"
+        :paged="paged"
+        :tap-to-play="!videoPageGestures"
+        @toggle="emit('toggle')"
+        @open="emit('open')"
+      />
     </div>
     <div v-else class="cinema-reader-stack" :style="fit === 'width' || !fit ? { aspectRatio } : undefined">
       <RetryImage

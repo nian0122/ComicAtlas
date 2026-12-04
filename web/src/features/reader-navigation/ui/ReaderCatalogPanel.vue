@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { RecycleScroller } from 'vue-virtual-scroller'
 import type { ReaderCatalogChapter } from '@/features/reader-navigation'
+import { chapterDisplayTitle } from '@/entities/chapter'
 import { AppDialog } from '@/shared/ui/dialog'
 import { AppSearch } from '@/shared/ui/search'
 
@@ -70,7 +71,7 @@ watch(
             @click="emit('select', item.id)"
           >
             <span class="reader-chapter-no">第 {{ String(item.globalOrder).padStart(3, '0') }} 话</span>
-            <span class="reader-chapter-name">{{ item.title }}</span>
+            <span class="reader-chapter-name">{{ chapterDisplayTitle(item.title) }}</span>
             <span v-if="item.id === currentId" class="reader-chapter-state">在读</span>
           </button>
         </template>

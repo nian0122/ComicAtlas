@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ReaderRuler } from '@/features/reader-navigation'
+import { chapterDisplayTitle } from '@/entities/chapter'
 import { ReadingIcon } from '@/shared/ui/reading'
 
 const props = defineProps<{
@@ -15,6 +16,7 @@ const props = defineProps<{
   position: number
   positionTotal: number
   pageForPosition: (position: number) => number
+  mediaType?: 'image' | 'video'
   chapterOrder: number
   chapterTotal: number
   canPrev: boolean
@@ -28,6 +30,12 @@ const props = defineProps<{
   status: { text: string; action?: string } | null
 }>()
 const statusAction = computed(() => (props.status?.action === 'settings' ? '设置' : '重试'))
+/** 章节标题若已自带「第 N 话」，不再前置一次话序。 */
+const chapterLine = computed(() => {
+  const title = chapterDisplayTitle(props.chapterTitle)
+  if (!title) return props.chapterOrder > 0 ? `第 ${props.chapterOrder} 话` : ''
+  return props.chapterOrder > 0 ? `第 ${props.chapterOrder} 话 · ${title}` : title
+})
 const previewPage = ref<number | null>(null)
 const shownPageLabel = computed(() =>
   previewPage.value === null ? props.pageLabel : props.pageLabelFor(previewPage.value),
@@ -60,14 +68,20 @@ function seek(page: number) {
       @focusin="emit('pause')"
       @focusout="emit('resume')"
     >
-      <button type="button" class="reader-icon" :aria-label="backLabel || '返回'" @click="emit('back')">
+      <button
+        type="button"
+        class="reader-icon"
+        :class="{ 'is-labeled': backLabel !== '返回' }"
+        :aria-label="backLabel || '返回'"
+        @click="emit('back')"
+      >
         <ReadingIcon name="back" :size="19" />
+        <span v-if="backLabel !== '返回'" class="reader-back-text">{{ backLabel }}</span>
       </button>
       <div class="reader-title">
         <b :title="workTitle">{{ workTitle || '漫画阅读' }}</b>
         <span :title="chapterTitle"
-          ><template v-if="sourceName">{{ sourceName }} · </template
-          ><template v-if="chapterOrder > 0">第 {{ chapterOrder }} 话 · </template>{{ chapterTitle }}</span
+          ><template v-if="sourceName">{{ sourceName }} · </template>{{ chapterLine }}</span
         >
       </div>
       <button
@@ -95,9 +109,10 @@ function seek(page: number) {
         <button
           type="button"
           class="reader-page-indicator"
-          :aria-label="`跳到页码，当前 ${shownPageLabel} / ${total} 页`"
+          :aria-label="`跳到页码，当前 ${shownPageLabel} / ${total} 页${mediaType === 'video' ? '，视频' : ''}`"
           @click="emit('jump')"
         >
+          <span v-if="mediaType === 'video'" class="reader-page-media" aria-hidden="true">视频</span>
           <b>{{ shownPageLabel }}</b> <span>/ {{ total }}</span>
         </button>
         <button v-if="status" type="button" class="reader-status" @click="emit('retry')">
@@ -121,7 +136,7 @@ function seek(page: number) {
       </div>
       <div class="reader-rail-actions">
         <button v-if="marks" type="button" class="reader-rail-btn reader-mark" @click="emit('mark')">
-          <ReadingIcon name="heart" :size="19" /><span>标记</span>
+          <ReadingIcon name="heart" :size="19" /><span>喜好</span>
         </button>
         <button
           type="button"
@@ -134,8 +149,7 @@ function seek(page: number) {
         </button>
         <button type="button" class="reader-rail-btn" @click="emit('catalog')">
           <ReadingIcon name="list" :size="19" /><span class="reader-catalog-label"
-            ><template v-if="chapterTotal > 0">第 {{ chapterOrder }} / {{ chapterTotal }} 话</template
-            ><template v-else>目录</template></span
+            >目录<template v-if="chapterTotal > 0"> · 第 {{ chapterOrder }} / {{ chapterTotal }} 话</template></span
           ><span class="reader-catalog-mobile">目录</span>
         </button>
         <button
@@ -209,6 +223,28 @@ function seek(page: number) {
 .reader-icon:hover {
   background: #ffffff0f;
 }
+.reader-icon.is-labeled {
+  display: inline-flex;
+  width: auto;
+  min-width: 44px;
+  gap: 6px;
+  padding: 0 10px;
+}
+.reader-back-text {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+@media (max-width: 899px) {
+  .reader-back-text {
+    display: none;
+  }
+  .reader-icon.is-labeled {
+    display: grid;
+    width: 44px;
+    padding: 0;
+  }
+}
 .reader-title {
   display: flex;
   flex: 1;
@@ -219,7 +255,7 @@ function seek(page: number) {
 }
 .reader-title b {
   overflow: hidden;
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 14px;
   font-weight: 400;
   letter-spacing: 0.1em;
@@ -273,7 +309,14 @@ function seek(page: number) {
   font: inherit;
   font-variant-numeric: tabular-nums;
   text-align: left;
+  text-decoration: underline;
+  text-decoration-color: #ffffff33;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
   cursor: pointer;
+}
+.reader-page-indicator:hover {
+  text-decoration-color: #f2f0ec;
 }
 .reader-page-indicator:hover span {
   color: #f2f0ec;
@@ -287,6 +330,12 @@ function seek(page: number) {
   color: #8e8b86;
   font-size: 11.5px;
   letter-spacing: 0.04em;
+}
+.reader-page-media {
+  flex: none;
+  color: #8e8b86;
+  font-size: 11px;
+  letter-spacing: 0.12em;
 }
 .reader-status {
   flex: none;
@@ -339,7 +388,7 @@ function seek(page: number) {
   gap: 8px;
   height: 44px;
   padding: 0 10px;
-  color: #cfcbc4;
+  color: var(--reader-tool);
   background: none;
   border: 0;
   font: inherit;
@@ -352,7 +401,7 @@ function seek(page: number) {
   background: #ffffff0f;
 }
 .reader-rail-btn:disabled {
-  color: #6b6760;
+  color: var(--reader-disabled);
   cursor: default;
 }
 .reader-catalog-mobile {
@@ -377,11 +426,16 @@ function seek(page: number) {
   .reader-top-tool {
     width: 44px;
     flex: none;
+    flex-direction: column;
     justify-content: center;
+    gap: 2px;
     padding: 0;
   }
   .reader-top-tool span {
-    display: none;
+    display: block;
+    font-size: 11px;
+    line-height: 1.2;
+    letter-spacing: 0.02em;
   }
   .reader-chrome-bottom {
     display: block;

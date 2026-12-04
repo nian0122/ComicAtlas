@@ -67,7 +67,7 @@ const batchStatusLabels: Record<string, string> = {
   cancelled: '已取消',
 }
 
-/** 批量预览逐项的通用状态文案；漫画库、回收与本地收藏共用。 */
+/** 批量预览逐项的通用状态文案；漫画库、回收与本地标记共用。 */
 export function batchItemStatusLabel(item: BatchItem) {
   if (item.coveredBy) return `由第 ${item.coveredBy} 项一并处理`
   if (item.errorCode) return batchErrorLabels[item.errorCode] ?? '暂时无法处理，请查看诊断详情'

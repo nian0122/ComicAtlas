@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http/cookiejar"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -48,12 +49,17 @@ type ehentaiSource struct {
 
 // NewEHentaiSource 接入公开图库；不携带账号 Cookie，不访问 ExHentai。
 func NewEHentaiSource(proxy *url.URL, imageMaxBytes int64, imageTimeout time.Duration) (application.Source, error) {
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		return nil, err
+	}
 	client, err := fetch.New(fetch.Options{
 		Hosts:        []string{"e-hentai.org"},
 		HostSuffixes: []string{"ehgt.org", "hath.network", "e-hentai.org"},
 		MaxBytes:     32 << 20, MaxConcurrent: 4,
 		MaxImageBytes: imageMaxBytes, StreamTimeout: imageTimeout,
 		Proxy: proxy,
+		Jar:   jar,
 	})
 	if err != nil {
 		return nil, err
@@ -271,7 +277,7 @@ func (source *ehentaiSource) galleryPage(ctx context.Context, key string, page i
 	if document, ok := source.cachedDocument(cacheKey); ok {
 		return document, nil
 	}
-	document, err := source.document(ctx, source.base+"/g/"+match[1]+"/"+match[2]+"/?p="+strconv.Itoa(page)+"&nw=always")
+	document, err := source.document(ctx, source.base+"/g/"+match[1]+"/"+match[2]+"/?p="+strconv.Itoa(page))
 	if err != nil {
 		return nil, err
 	}

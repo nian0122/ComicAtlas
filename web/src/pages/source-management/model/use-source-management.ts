@@ -143,6 +143,35 @@ export function useSourceManagement() {
     })
   }
 
+  /** 批量启停只提交真正变化的来源；成功才统一提示，失败项回滚并保留其他结果。 */
+  async function setEnabledMany(sourceIds: string[], enabled: boolean) {
+    const targets = sources.value.filter((source) => sourceIds.includes(source.id) && source.enabled !== enabled)
+    if (!targets.length) {
+      showNotice(enabled ? '所选书源已全部启用' : '所选书源已全部停用')
+      return
+    }
+    beginAction()
+    const version = mutationVersion
+    const changedIds = targets.map((source) => source.id)
+    for (const source of targets) patch(source.id, { enabled })
+    pending.value = { ...pending.value, ...Object.fromEntries(changedIds.map((id) => [id, true])) }
+    const results = await Promise.allSettled(
+      targets.map((source) => onlineSourceApi.setRuleEnabled(source.id, enabled)),
+    )
+    const failed = targets.filter((_, index) => results[index]!.status === 'rejected')
+    const next = { ...pending.value }
+    for (const id of changedIds) delete next[id]
+    pending.value = next
+    if (failed.length) {
+      for (const source of failed) patch(source.id, { enabled: !enabled })
+      const reason = results.find((result) => result.status === 'rejected') as PromiseRejectedResult | undefined
+      showActionError(reason?.reason, enabled ? '批量启用书源失败' : '批量停用书源失败')
+    } else {
+      showNotice(enabled ? `已启用 ${targets.length} 个书源` : `已停用 ${targets.length} 个书源`)
+    }
+    await refreshAfterMutation(version)
+  }
+
   function setHidden(source: OnlineRule, hidden: boolean) {
     if (source.hidden === hidden) return
     return runPending(source, { hidden }, async () => {
@@ -158,7 +187,12 @@ export function useSourceManagement() {
   }
 
   function selectAll(sourceIds: string[]) {
-    selected.value = [...new Set(sourceIds)]
+    selected.value = [...new Set([...selected.value, ...sourceIds])]
+  }
+
+  function deselectAll(sourceIds: string[]) {
+    const removed = new Set(sourceIds)
+    selected.value = selected.value.filter((id) => !removed.has(id))
   }
 
   function clearSelection() {
@@ -197,7 +231,7 @@ export function useSourceManagement() {
     const changed = targets.filter((source) => sourceGroupName(source) !== group)
     if (!changed.length) {
       groupOpen.value = false
-      showNotice(group === UNGROUPED ? '所选来源已在未分组' : `所选来源已在分组 ${group}`)
+      showNotice(group === UNGROUPED ? '所选书源已在未分组' : `所选书源已在分组 ${group}`)
       return
     }
     groupOpen.value = false
@@ -220,12 +254,12 @@ export function useSourceManagement() {
       clearSelection()
       if (group === UNGROUPED) {
         showNotice(
-          changed.length === 1 ? `已将 ${changed[0]!.name} 移到未分组` : `已将 ${changed.length} 个来源移到未分组`,
+          changed.length === 1 ? `已将 ${changed[0]!.name} 移到未分组` : `已将 ${changed.length} 个书源移到未分组`,
         )
       } else if (changed.length === 1) {
         showNotice(`已将 ${changed[0]!.name} 分组到 ${group}`)
       } else {
-        showNotice(`已将 ${changed.length} 个来源分组到 ${group}`)
+        showNotice(`已将 ${changed.length} 个书源分组到 ${group}`)
       }
     } catch (cause) {
       for (const [sourceId, previousGroup] of previous) patch(sourceId, { group: previousGroup })
@@ -402,9 +436,11 @@ export function useSourceManagement() {
     importRules,
     exportRules,
     setEnabled,
+    setEnabledMany,
     setHidden,
     toggleSelect,
     selectAll,
+    deselectAll,
     clearSelection,
     openGroupDialog,
     closeGroupDialog,

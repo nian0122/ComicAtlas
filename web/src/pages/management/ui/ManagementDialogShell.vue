@@ -12,8 +12,9 @@ withDefaults(
     submitLabel: string
     busyLabel?: string
     disabled?: boolean
+    danger?: boolean
   }>(),
-  { placement: 'center', busyLabel: '正在提交…', disabled: false },
+  { placement: 'center', busyLabel: '正在提交…', disabled: false, danger: false },
 )
 const emit = defineEmits<{ close: []; submit: [] }>()
 </script>
@@ -25,7 +26,11 @@ const emit = defineEmits<{ close: []; submit: [] }>()
       <slot />
       <footer class="mw-dialog-footer">
         <button type="button" class="mw-button" :disabled="busy" @click="emit('close')">取消</button>
-        <button type="submit" class="mw-button mw-button-primary" :disabled="busy || disabled">
+        <button
+          type="submit"
+          :class="['mw-button', danger ? 'mw-button-danger' : 'mw-button-primary']"
+          :disabled="busy || disabled"
+        >
           <ManagementIcon v-if="busy" name="loading" class="mw-spin" :size="14" />{{ busy ? busyLabel : submitLabel }}
         </button>
       </footer>
