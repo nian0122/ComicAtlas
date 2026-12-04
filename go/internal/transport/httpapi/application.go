@@ -68,6 +68,7 @@ type Application struct {
 	Settings            *settingsapp.Service
 	Sources             *sourcesapp.Service
 	OnlinePages         *sourcesapp.PageImages
+	OnlineCovers        *sourcesapp.CoverImages
 	OnlineFavorites     *sourcesapp.Favorites
 	OnlineChapterStates *sourcesapp.ChapterStates
 	OnlineImports       *ingestionapp.OnlineImports
@@ -494,6 +495,14 @@ func applicationError(response http.ResponseWriter, err error) int {
 		return fail(response, 502, "SOURCE_PAGE_TOO_LARGE", "页面图片超过配置的单页上限")
 	case errors.Is(err, sourcesdomain.ErrPageInvalid):
 		return fail(response, 502, "SOURCE_PAGE_INVALID", "书源返回的页面不是图片")
+	case errors.Is(err, sourcesapp.ErrSourceChallenge):
+		return fail(response, 502, "SOURCE_CHALLENGE_REQUIRED", "该来源需要人机校验，请确认已配置并运行 Cloudflare 求解器后重试")
+	case errors.Is(err, sourcesapp.ErrSourceLoginRequired):
+		return fail(response, 502, "SOURCE_LOGIN_REQUIRED", "该来源需要登录，请在书源管理中导入登录 Cookie 后重试")
+	case errors.Is(err, sourcesapp.ErrLoginUnsupported):
+		return fail(response, http.StatusNotImplemented, "SOURCE_LOGIN_COOKIES_UNSUPPORTED", "书源不支持导入登录 Cookie")
+	case errors.Is(err, sourcesapp.ErrLoginCookieInvalid):
+		return fail(response, 400, "VALIDATION_ERROR", "登录 Cookie 格式无效")
 	case errors.Is(err, sourcesapp.ErrUpstream):
 		return fail(response, 502, "SOURCE_FAILED", "书源请求失败，请稍后重试")
 	case errors.Is(err, sourcesapp.ErrUnknownExtension):

@@ -1,0 +1,43 @@
+ComicAtlas Mihon 扩展宿主 - TwelveMonkeys ImageIO WebP 插件来源与许可证说明
+
+宿主用 OpenJDK 的 ImageIO 承接扩展的 android.graphics.BitmapFactory 解码，OpenJDK
+自带的 ImageIO 不带 WebP 解码器。宿主按 Suwayomi-Server（固定参考提交
+4081b05f02456ec099c85127dfa5253e968d48a7，AndroidCompat/build.gradle.kts）的做法，
+引入 TwelveMonkeys ImageIO WebP 插件，按扩展通用的图片解码能力接入，不针对单个
+扩展或单个站点做特判。
+
+依赖坐标: com.twelvemonkeys.imageio:imageio-webp:3.15.3
+（随宿主 JAR 一并分发，含同版本的 imageio-core、imageio-metadata、
+common-image、common-io、common-lang）
+项目主页: https://github.com/haraldk/TwelveMonkeys
+许可证: BSD 3-Clause
+
+BSD 3-Clause License
+
+Copyright (c) 2008-2020, Harald Kuhr
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

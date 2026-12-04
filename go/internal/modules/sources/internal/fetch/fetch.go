@@ -48,6 +48,8 @@ type Options struct {
 	AllowLoopback bool
 	// Proxy 是可选代理；配置后拨号目标是代理，读取目标仍受主机允许清单约束。
 	Proxy *url.URL
+	// Jar 让需要站点偏好 cookie 的书源在重定向和后续请求中保留会话。
+	Jar http.CookieJar
 }
 
 // Client 是并发安全的书源 HTTP 客户端。
@@ -148,6 +150,10 @@ func New(options Options) (*Client, error) {
 	client.http = &http.Client{Timeout: options.Timeout, Transport: transport, CheckRedirect: redirect}
 	// 流式取图不使用 Client.Timeout（它包含 body 读取），由 StreamTimeout 控制。
 	client.stream = &http.Client{Transport: transport, CheckRedirect: redirect}
+	if options.Jar != nil {
+		client.http.Jar = options.Jar
+		client.stream.Jar = options.Jar
+	}
 	return client, nil
 }
 

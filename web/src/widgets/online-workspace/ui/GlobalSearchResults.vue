@@ -230,6 +230,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncShelves))
               :stamp="sourceName(group.sourceId, group.sourceName).slice(0, 1)"
               :metadata="surface === 'reader' ? [] : [item.author || '未知作者']"
               :favorite="favorites.isFavorite(group.sourceId, item.workKey)"
+              favorite-icon="bookmark"
               :pending="favorites.isPending(group.sourceId, item.workKey)"
               :surface="surface"
               @open="emit('openWork', group.sourceId, $event)"
@@ -392,7 +393,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncShelves))
   font-size: 12px;
 }
 .global-results--reader .global-results-head h2 {
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 20px;
   font-weight: 400;
   letter-spacing: 0.06em;
@@ -409,7 +410,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncShelves))
 }
 .global-results--reader .global-source-identity {
   color: var(--atlas-text);
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 14px;
   font-weight: 400;
   letter-spacing: 0.08em;

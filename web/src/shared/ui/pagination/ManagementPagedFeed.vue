@@ -24,9 +24,20 @@ const props = withDefaults(
     appendError?: string
     disabled?: boolean
     label: string
+    /** 关闭页码入口，供一次渲染全部页块、只保留连续滚动的场景使用。 */
+    pager?: boolean
     restore?: { top: number; token: number } | null
   }>(),
-  { pageSize: 20, infinite: true, loading: false, loadingMore: false, appendError: '', disabled: false, restore: null },
+  {
+    pageSize: 20,
+    infinite: true,
+    loading: false,
+    loadingMore: false,
+    appendError: '',
+    disabled: false,
+    pager: true,
+    restore: null,
+  },
 )
 const emit = defineEmits<{
   'page-change': [page: number]
@@ -110,7 +121,7 @@ onBeforeUnmount(() => {
         <DynamicScrollerItem :item="item" :active="active" :index="index">
           <section class="mpf-page" :data-mpf-block="item.key">
             <slot :items="item.items" :page="item.page" />
-            <footer v-if="pageCount > 1" class="mpf-pager">
+            <footer v-if="pager && pageCount > 1" class="mpf-pager">
               <AppPagination
                 :page="item.page"
                 :pages="pageCount"

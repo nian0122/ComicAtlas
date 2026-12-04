@@ -27,6 +27,15 @@ var (
 
 const handshakeTimeout = 10 * time.Second
 
+// hostClientBaseTimeout 是不做挑战求解时控制请求的基线超时。
+const hostClientBaseTimeout = 30 * time.Second
+
+// hostClientTimeout 让控制请求超时覆盖求解耗时：求解默认 60s、最长 180s，
+// 固定 30s 会让求解期间的宿主请求先被客户端取消。
+func hostClientTimeout(challengeTimeout time.Duration) time.Duration {
+	return max(hostClientBaseTimeout, hostClientBaseTimeout+challengeTimeout)
+}
+
 type Client struct {
 	mutex    sync.Mutex
 	launcher Launcher
@@ -76,14 +85,14 @@ func (client *Client) Start(ctx context.Context) error {
 			return fmt.Errorf("%w: %v", ErrProtocol, received.err)
 		}
 		var value handshake
-		if err := json.Unmarshal([]byte(strings.TrimSpace(received.line)), &value); err != nil || value.Protocol != 4 || value.Port < 1 {
+		if err := json.Unmarshal([]byte(strings.TrimSpace(received.line)), &value); err != nil || value.Protocol != 5 || value.Port < 1 {
 			process.Stop()
 			return ErrProtocol
 		}
 		client.process = process
 		client.baseURL = "http://127.0.0.1:" + strconv.Itoa(value.Port)
 		client.protocol = value.Protocol
-		client.http = &http.Client{Timeout: 30 * time.Second}
+		client.http = &http.Client{Timeout: hostClientTimeout(client.request.ChallengeTimeout)}
 		go drain(process.Stderr())
 		go client.watch(process)
 		return nil
@@ -298,6 +307,20 @@ func (client *Client) Preferences(ctx context.Context, sourceID string, values m
 		return nil, err
 	}
 	return response.Items, nil
+}
+
+// ImportLoginCookies 把浏览器 Cookie 头交给宿主，按来源主机写入共享 Cookie 存储。
+func (client *Client) ImportLoginCookies(ctx context.Context, sourceID, cookie string) (domain.MihonLoginCookies, error) {
+	var response loginCookiesPayload
+	if err := client.post(ctx, "/v1/cookies", map[string]string{"sourceId": sourceID, "cookie": cookie}, &response); err != nil {
+		return domain.MihonLoginCookies{}, err
+	}
+	return domain.MihonLoginCookies{Domain: response.Domain, Count: response.Count}, nil
+}
+
+// ClearLoginCookies 清除来源主机已保存的登录 Cookie。
+func (client *Client) ClearLoginCookies(ctx context.Context, sourceID string) error {
+	return client.call(ctx, http.MethodDelete, "/v1/cookies?sourceId="+url.QueryEscape(sourceID), nil, nil)
 }
 
 // Browse 按栏目浏览。

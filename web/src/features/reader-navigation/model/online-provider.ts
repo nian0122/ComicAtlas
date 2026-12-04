@@ -1,4 +1,5 @@
 import type { ChapterResponse } from '@/entities/chapter'
+import { useHistoryStore } from '@/entities/history'
 import {
   onlineSourceApi,
   readWorkSummary,
@@ -8,14 +9,18 @@ import {
 } from '@/entities/online-source'
 import type { ReaderDataProvider } from './provider'
 
-export interface OnlineReaderRef {
+/** 在线作品的最小引用；provider 只依赖来源与作品，不随章节重建。 */
+export interface OnlineWorkRef {
   sourceId: string
   workKey: string
+}
+
+export interface OnlineReaderRef extends OnlineWorkRef {
   chapterKey: string
 }
 
 /** 在线书源数据来源：页面取同源地址，进度按来源作品键与章节键读写。 */
-export function createOnlineReaderProvider(ref: OnlineReaderRef): ReaderDataProvider {
+export function createOnlineReaderProvider(ref: OnlineWorkRef): ReaderDataProvider {
   let chapters: OnlineChapter[] | null = null
   let detail: OnlineMangaDetail | null = null
 
@@ -77,6 +82,8 @@ export function createOnlineReaderProvider(ref: OnlineReaderRef): ReaderDataProv
         value.pageNumber,
         snapshot(value.chapterId),
       )
+      // 在线阅读进度同样改变历史时间线与页码，返回历史时重新读取。
+      useHistoryStore().markStale()
     },
     saveProgressKeepalive(value) {
       void onlineSourceApi
@@ -90,6 +97,31 @@ export function createOnlineReaderProvider(ref: OnlineReaderRef): ReaderDataProv
         title: detail.title,
         chapters: list.map((chapter, index) => ({ id: chapter.key, title: chapter.title, globalOrder: index + 1 })),
       }
+    },
+  }
+}
+
+export interface OnlineReaderProviderCache {
+  providerFor: (ref: OnlineWorkRef) => ReaderDataProvider
+  reset: () => void
+}
+
+/**
+ * 同一作品的 provider 缓存：换章只换章节数据，不重建 provider，
+ * 使阅读器预取的章节列表、详情与页清单继续复用。
+ */
+export function createOnlineReaderProviders(): OnlineReaderProviderCache {
+  let cached: { key: string; provider: ReaderDataProvider } | undefined
+  return {
+    providerFor(ref) {
+      const key = `${ref.sourceId}\u0000${ref.workKey}`
+      if (cached?.key !== key) {
+        cached = { key, provider: createOnlineReaderProvider(ref) }
+      }
+      return cached.provider
+    },
+    reset() {
+      cached = undefined
     },
   }
 }

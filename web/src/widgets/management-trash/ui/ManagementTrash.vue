@@ -16,6 +16,7 @@ const props = defineProps<{
   page: number
   keyword: string
   appendError: string
+  failed: boolean
 }>()
 const emit = defineEmits<{
   audit: [id: string]
@@ -131,6 +132,9 @@ function syncScrollLock() {
 function onKeydown(event: KeyboardEvent) {
   if (!current.value) return
   if (event.key === 'Escape') {
+    // 原生对话框先处理 Esc；不能把背景详情一起关掉。
+    if (event.defaultPrevented || document.querySelector('dialog[open]')) return
+    if ((event.target as Element | null)?.closest?.('dialog')) return
     event.preventDefault()
     close()
     return
@@ -182,6 +186,11 @@ onBeforeUnmount(() => {
   <p v-if="loading && !entries.length" class="mw-trash-loading" role="status">
     <ManagementIcon name="loading" class="mw-spin" :size="16" />正在读取回收内容…
   </p>
+  <div v-else-if="!entries.length && failed" class="mw-empty mw-trash-empty">
+    <ManagementIcon name="warning" :size="40" />
+    <h2>暂时无法读取回收内容</h2>
+    <p>读取失败不代表没有内容；请使用上方“重试读取”重新读取。</p>
+  </div>
   <div v-else-if="!entries.length" class="mw-empty mw-trash-empty">
     <ManagementIcon name="trash" :size="40" />
     <h2>{{ keyword ? '没有匹配的回收内容' : '回收站是空的' }}</h2>
@@ -209,7 +218,12 @@ onBeforeUnmount(() => {
         <span v-if="loading" class="mw-trash-refreshing" role="status">正在刷新…</span>
         <div v-if="selected.length" class="mw-trash-batch">
           <button class="mw-button" :disabled="!writable" @click="emit('restore', [...selected])">恢复所选</button>
-          <button class="mw-button mw-button-danger" :disabled="!writable" @click="emit('purge', [...selected])">
+          <button
+            class="mw-button mw-button-danger"
+            title="核对回收文件与登记的对应关系，不删除内容"
+            :disabled="!writable"
+            @click="emit('purge', [...selected])"
+          >
             核对永久清理
           </button>
           <button class="mw-trash-clear" type="button" @click="selection.clear">取消选择</button>
@@ -426,7 +440,7 @@ onBeforeUnmount(() => {
   background: var(--atlas-selected);
 }
 .mw-trash-row.active {
-  box-shadow: inset 3px 0 var(--atlas-accent);
+  box-shadow: inset 1px 0 var(--atlas-text);
 }
 .mw-trash-check {
   display: flex;
@@ -479,7 +493,7 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   padding: 1px 7px;
   border: 1px solid var(--atlas-line);
-  border-radius: 999px;
+  border-radius: 3px;
   color: var(--atlas-muted);
   font-size: 11px;
   line-height: 1.6;
@@ -487,6 +501,7 @@ onBeforeUnmount(() => {
 .mw-trash-title {
   display: -webkit-box;
   min-width: 0;
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -501,7 +516,8 @@ onBeforeUnmount(() => {
   -webkit-line-clamp: 2;
 }
 .mw-trash-title:hover {
-  color: var(--atlas-accent);
+  color: var(--atlas-text);
+  text-decoration: underline;
 }
 .mw-trash-meta {
   margin: 4px 0 0;
@@ -532,7 +548,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   padding: 18px;
   border: 1px solid var(--atlas-line);
-  border-radius: 10px;
+  border-radius: var(--atlas-popup-radius);
   background: var(--atlas-surface);
 }
 .mw-trash-detail-head {

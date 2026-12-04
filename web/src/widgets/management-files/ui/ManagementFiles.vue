@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { ManagementIcon, ManagementImage } from '@/shared/ui/management'
+import { ManagementIcon, ManagementImage, formatBytes } from '@/shared/ui/management'
 import ManagementVideoSample from './ManagementVideoSample.vue'
 import type { FileRow } from '../model/types'
 const props = defineProps<{
@@ -11,6 +11,7 @@ const props = defineProps<{
   busy: boolean
   loading: boolean
   selectionMode: boolean
+  inspecting: boolean
   tileSize: number
   emptyTitle: string
   emptyMessage: string
@@ -68,8 +69,61 @@ function reloadImage(id: string) {
   imageVersions.value[id] = (imageVersions.value[id] ?? 0) + 1
 }
 const icons = { comic: 'book', catalog: 'folder', chapter: 'openFolder', image: 'image', video: 'video' } as const
+const hqLabels: Record<string, string> = {
+  available: '原件齐全',
+  mixed: '原件不全',
+  releasing: '释放中',
+  released: '已释放',
+  empty: '无原件',
+}
+const lqLabels: Record<string, string> = {
+  ready: '副本就绪',
+  partial: '副本不全',
+  missing: '缺副本',
+  empty: '无副本',
+}
+function ledgerHq(row: FileRow) {
+  return row.hq ? (hqLabels[row.hq] ?? row.hq) : '—'
+}
+function ledgerLq(row: FileRow) {
+  return row.lq ? (lqLabels[row.lq] ?? row.lq) : '—'
+}
 function activate(row: FileRow) {
   emit('open', row)
+}
+/** 网格内用方向键在封面间移动；标题与详情仍保留自己的键盘语义。 */
+function onGridKeydown(event: KeyboardEvent) {
+  if (props.mode !== 'grid') return
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+  const current = (event.target as HTMLElement | null)?.closest<HTMLElement>('.mw-tile-cover')
+  if (!current) return
+  const covers = [...(collection.value?.querySelectorAll<HTMLElement>('.mw-tile-cover') ?? [])].filter(
+    (item) => item.offsetParent !== null,
+  )
+  const index = covers.indexOf(current)
+  if (index < 0) return
+  const next = (() => {
+    if (event.key === 'Home') return 0
+    if (event.key === 'End') return covers.length - 1
+    if (event.key === 'ArrowLeft') return index - 1
+    if (event.key === 'ArrowRight') return index + 1
+    const from = current.getBoundingClientRect()
+    const candidates = covers
+      .map((item, i) => ({ item, i, rect: item.getBoundingClientRect() }))
+      .filter((entry) => {
+        if (entry.i === index) return false
+        const vertical = event.key === 'ArrowUp' ? entry.rect.bottom <= from.top + 8 : entry.rect.top >= from.bottom - 8
+        if (!vertical) return false
+        return entry.rect.right > from.left && entry.rect.left < from.right
+      })
+    const ordered = candidates.sort((a, b) =>
+      event.key === 'ArrowUp' ? b.rect.bottom - a.rect.bottom : a.rect.top - b.rect.top,
+    )
+    return ordered[0]?.i ?? -1
+  })()
+  if (next < 0 || next >= covers.length) return
+  event.preventDefault()
+  covers[next]?.focus()
 }
 </script>
 <template>
@@ -78,7 +132,7 @@ function activate(row: FileRow) {
   </div>
   <div v-else-if="!rows.length" class="mw-empty mw-files-empty">
     <ManagementIcon name="folder" :size="40" />
-    <h3>{{ emptyTitle }}</h3>
+    <h2>{{ emptyTitle }}</h2>
     <p>{{ emptyMessage }}</p>
   </div>
   <div
@@ -87,12 +141,17 @@ function activate(row: FileRow) {
     class="mw-file-collection"
     :class="[mode === 'grid' ? 'mw-file-grid' : 'mw-file-list', { 'mw-selection-mode': selectionMode }]"
     :style="{ '--mw-tile-size': `${tileSize}px` }"
+    @keydown="onGridKeydown"
   >
     <article
       v-for="row in rows"
       :key="row.id"
       :data-file-id="row.id"
-      :class="{ active: active === row.id, selected: selected.includes(row.id) }"
+      :class="{
+        active: active === row.id,
+        selected: selected.includes(row.id),
+        current: inspecting && active === row.id,
+      }"
     >
       <label class="mw-file-check"
         ><input
@@ -100,12 +159,14 @@ function activate(row: FileRow) {
           :aria-label="`选择${row.title}`"
           :checked="selected.includes(row.id)"
           :disabled="busy"
+          :tabindex="selectionMode ? 0 : -1"
           @click="emit('select', row.id, $event.shiftKey)"
       /></label>
       <button
         class="mw-tile-cover"
         :class="`mw-kind-${row.kind}`"
         :aria-label="`${row.kind === 'image' || row.kind === 'video' ? '预览' : '打开'}${row.title}`"
+        :aria-current="inspecting && active === row.id ? 'true' : undefined"
         @click="activate(row)"
         @focus="emit('focus', row)"
       >
@@ -138,6 +199,7 @@ function activate(row: FileRow) {
         <span v-else class="mw-no-preview"
           ><ManagementIcon :name="icons[row.kind]" :size="32" /><small>暂无预览</small></span
         >
+        <span v-if="inspecting && active === row.id" class="mw-file-current" aria-hidden="true">当前查看</span>
       </button>
       <div class="mw-file-caption">
         <div class="mw-file-copy">
@@ -146,6 +208,7 @@ function activate(row: FileRow) {
             :class="{ 'mw-video-title': row.kind === 'video' }"
             :title="row.title"
             :aria-label="row.title"
+            tabindex="-1"
             @click="activate(row)"
           >
             <template v-if="row.kind === 'video'"
@@ -168,9 +231,18 @@ function activate(row: FileRow) {
             />{{ pendingImages.has(row.id) ? '正在重新加载' : '重试预览' }}
           </button>
         </div>
+        <div v-if="mode === 'list' && row.kind === 'comic'" class="mw-file-ledger">
+          <span class="mw-file-ledger-bytes" :title="row.bytes !== null ? formatBytes(row.bytes) : undefined">{{
+            row.bytes !== null ? formatBytes(row.bytes) : '—'
+          }}</span>
+          <span class="mw-file-ledger-state">{{ ledgerHq(row) }}</span>
+          <span class="mw-file-ledger-state">{{ ledgerLq(row) }}</span>
+        </div>
         <button
-          class="mw-file-details"
+          class="mw-file-details mw-file-details-overlay"
           :aria-label="`查看${row.title}详情`"
+          aria-keyshortcuts="D"
+          title="查看详情（D）"
           :disabled="busy"
           @click="emit('details', row)"
         >
@@ -185,7 +257,7 @@ function activate(row: FileRow) {
 .mw-files-empty {
   padding-block: 40px;
 }
-.mw-files-empty h3 {
+.mw-files-empty h2 {
   color: var(--atlas-text);
 }
 .mw-image-retry {
@@ -220,7 +292,32 @@ function activate(row: FileRow) {
 .mw-node-mosaic > :first-child {
   grid-row: 1/3;
 }
+.mw-node-mosaic > :nth-child(2):last-child {
+  grid-row: 1/3;
+  grid-column: 2;
+}
 .mw-node-mosaic.mw-single-image {
   grid-template-columns: 1fr;
+}
+.mw-file-ledger {
+  display: none;
+}
+.mw-file-list .mw-file-ledger {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex: 0 0 auto;
+  color: var(--atlas-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.mw-file-ledger-bytes {
+  min-width: 64px;
+  text-align: right;
+  color: var(--atlas-text);
+}
+.mw-file-ledger-state {
+  min-width: 58px;
+  white-space: nowrap;
 }
 </style>

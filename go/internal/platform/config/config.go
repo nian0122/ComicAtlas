@@ -51,6 +51,9 @@ type Config struct {
 	MihonJava               string
 	MihonDataDirectory      string
 	MihonRepository         string
+	MihonChallengeSolver    *url.URL
+	MihonChallengeTimeout   time.Duration
+	MihonChallengeFallback  bool
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -64,27 +67,15 @@ func Load(getenv func(string) string) (Config, error) {
 	configuration.ImportHostRoot = value("IMPORT_HOST_ROOT", "")
 	configuration.AIEndpoint = value("AI_ENDPOINT", "")
 	if configuration.AIEndpoint != "" {
-		endpoint, err := url.Parse(configuration.AIEndpoint)
-		if err != nil || len(configuration.AIEndpoint) > 2048 || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.Opaque != "" || endpoint.RawPath != "" || endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" || endpoint.Scheme != "http" && endpoint.Scheme != "https" {
-			return Config{}, fmt.Errorf("AI_ENDPOINT 必须为不含凭据、查询或片段的 HTTP 服务地址")
-		}
-		if endpoint.Port() != "" {
-			port, err := strconv.Atoi(endpoint.Port())
-			if err != nil || port < 1 || port > 65535 {
-				return Config{}, fmt.Errorf("AI_ENDPOINT 端口必须为 1..65535")
-			}
+		// AI 服务允许带路径前缀。
+		if _, err := parseHTTPAddress("AI_ENDPOINT", configuration.AIEndpoint, true); err != nil {
+			return Config{}, err
 		}
 	}
 	if raw := value("SOURCE_PROXY", ""); raw != "" {
-		proxy, err := url.Parse(raw)
-		if err != nil || len(raw) > 2048 || proxy.Scheme != "http" && proxy.Scheme != "https" || proxy.Hostname() == "" || proxy.User != nil || proxy.Opaque != "" || proxy.RawPath != "" || proxy.RawQuery != "" || proxy.ForceQuery || proxy.Fragment != "" || proxy.Path != "" && proxy.Path != "/" {
-			return Config{}, fmt.Errorf("SOURCE_PROXY 必须为不含凭据、路径或查询的 HTTP(S) 代理地址")
-		}
-		if proxy.Port() != "" {
-			port, err := strconv.Atoi(proxy.Port())
-			if err != nil || port < 1 || port > 65535 {
-				return Config{}, fmt.Errorf("SOURCE_PROXY 端口必须为 1..65535")
-			}
+		proxy, err := parseHTTPAddress("SOURCE_PROXY", raw, false)
+		if err != nil {
+			return Config{}, err
 		}
 		configuration.SourceProxy = proxy
 	}
@@ -206,6 +197,27 @@ func Load(getenv func(string) string) (Config, error) {
 	if !filepath.IsAbs(configuration.MihonDataDirectory) {
 		return Config{}, fmt.Errorf("MIHON_DATA_DIR 必须为绝对路径")
 	}
+	if raw := value("MIHON_CHALLENGE_SOLVER", ""); raw != "" {
+		solver, parseErr := parseHTTPAddress("MIHON_CHALLENGE_SOLVER", raw, false)
+		if parseErr != nil {
+			return Config{}, parseErr
+		}
+		solver.Path = ""
+		configuration.MihonChallengeSolver = solver
+	}
+	challengeTimeout, timeoutErr := time.ParseDuration(value("MIHON_CHALLENGE_TIMEOUT", "60s"))
+	if timeoutErr != nil || challengeTimeout < 5*time.Second || challengeTimeout > 180*time.Second {
+		return Config{}, fmt.Errorf("MIHON_CHALLENGE_TIMEOUT 必须为 5s..180s 的时长")
+	}
+	configuration.MihonChallengeTimeout = challengeTimeout
+	switch value("MIHON_CHALLENGE_FALLBACK", "true") {
+	case "true":
+		configuration.MihonChallengeFallback = true
+	case "false":
+		configuration.MihonChallengeFallback = false
+	default:
+		return Config{}, fmt.Errorf("MIHON_CHALLENGE_FALLBACK 只能为 true 或 false")
+	}
 	if err = configuration.LogLevel.UnmarshalText([]byte(value("LOG_LEVEL", "INFO"))); err != nil {
 		return Config{}, fmt.Errorf("LOG_LEVEL 无效: %w", err)
 	}
@@ -238,4 +250,37 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("ONLINE_IMAGE_CACHE_TTL 不能小于 1h")
 	}
 	return configuration, nil
+}
+
+const maxHTTPAddressLength = 2048
+
+// parseHTTPAddress 校验服务地址类配置：只接受无凭据、无查询与片段的 HTTP(S) 地址，
+// 端口限制为 1..65535。allowPath 为 false 时还要求路径为空或根路径。
+// 错误信息只带变量名，不回显原始值，避免把凭据写进启动日志。
+func parseHTTPAddress(name, raw string, allowPath bool) (*url.URL, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil ||
+		len(raw) > maxHTTPAddressLength ||
+		parsed.Scheme != "http" && parsed.Scheme != "https" ||
+		parsed.Hostname() == "" ||
+		parsed.User != nil ||
+		parsed.Opaque != "" ||
+		parsed.RawPath != "" ||
+		parsed.RawQuery != "" ||
+		parsed.ForceQuery ||
+		parsed.Fragment != "" ||
+		!allowPath && parsed.Path != "" && parsed.Path != "/" {
+		forbidden := "凭据、路径、查询或片段"
+		if allowPath {
+			forbidden = "凭据、查询或片段"
+		}
+		return nil, fmt.Errorf("%s 必须为不含%s的 HTTP(S) 地址", name, forbidden)
+	}
+	if port := parsed.Port(); port != "" {
+		number, portErr := strconv.Atoi(port)
+		if portErr != nil || number < 1 || number > 65535 {
+			return nil, fmt.Errorf("%s 端口必须为 1..65535", name)
+		}
+	}
+	return parsed, nil
 }

@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.network
 
 import android.content.Context
+import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -34,11 +35,7 @@ private class UserAgentInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         if (request.header("User-Agent") != null) return chain.proceed(request)
-        val userAgent = System.getProperty("http.agent") ?: "ComicAtlas-MihonHost/1"
+        val userAgent = System.getProperty("http.agent") ?: HostUserAgent.DEFAULT
         return chain.proceed(request.newBuilder().header("User-Agent", userAgent).build())
     }
-}
-
-private class CloudflareInterceptor : Interceptor {
-    override fun intercept(chain: Interceptor.Chain): Response = chain.proceed(chain.request())
 }

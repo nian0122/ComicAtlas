@@ -29,7 +29,7 @@ function tileMeta(source: OnlineSource) {
 
 function readerMeta(source: OnlineSource) {
   const extension = props.identities[source.id]?.extensionName
-  return [languageLabel(source.language), extension && extension !== source.name ? extension : '', `v${source.version}`]
+  return [languageLabel(source.language), extension && extension !== source.name ? extension : '']
     .filter(Boolean)
     .join(' · ')
 }
@@ -51,15 +51,15 @@ function readerMeta(source: OnlineSource) {
         v-else-if="!sources.length"
         :surface="surface"
         title="还没有可用书源"
-        message="安装扩展或导入书源规则后，已启用的来源会出现在这里。"
+        message="启用来源后，作品会出现在这里。"
         test-id="online-empty-sources"
       >
-        <RouterLink class="source-manage-link" to="/manage/sources">去书源管理</RouterLink>
+        <RouterLink v-if="reader()" class="app-button app-button--secondary" to="/library">去漫画库</RouterLink>
       </OnlineState>
       <div v-else class="source-directory">
         <header class="source-directory-head">
           <h2>书源</h2>
-          <span>{{ sources.length }} 个已启用</span>
+          <span>{{ sources.length }} 个来源</span>
         </header>
         <div class="source-directory-list">
           <button
@@ -253,14 +253,14 @@ function readerMeta(source: OnlineSource) {
 .source-directory-head h2 {
   margin: 0;
   color: var(--atlas-text);
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 15px;
   font-weight: 400;
   letter-spacing: 0.1em;
 }
 .source-directory-head span {
   color: var(--atlas-faint);
-  font-size: 10.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 .source-directory-list {
@@ -299,7 +299,7 @@ function readerMeta(source: OnlineSource) {
 }
 .source-copy b {
   overflow: hidden;
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 15px;
   font-weight: 400;
   letter-spacing: 0.08em;
@@ -309,7 +309,7 @@ function readerMeta(source: OnlineSource) {
 .source-copy small {
   overflow: hidden;
   color: var(--atlas-faint);
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -317,11 +317,6 @@ function readerMeta(source: OnlineSource) {
 .source-arrow {
   flex: 0 0 auto;
   color: var(--atlas-faint);
-}
-.source-manage-link {
-  color: var(--atlas-muted);
-  font-size: 11px;
-  text-underline-offset: 3px;
 }
 @media (max-width: 899px) {
   .source-directory-list {

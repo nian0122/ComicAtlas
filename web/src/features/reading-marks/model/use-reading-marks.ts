@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import { reactionApi, type ReactionValue } from '@/entities/reaction'
+import { useFavoritesStore } from '@/entities/favorite'
 import { getApiErrorMessage } from '@/shared/api/http'
 import { markKey, type ReadingMarkTarget } from './marks'
 
@@ -49,6 +50,10 @@ export function useReadingMarks() {
     error.value = ''
     try {
       const saved = await reactionApi.set(target.kind, target.id, next)
+      // 作品级喜欢改变本地收藏集合，下次进入收藏页要重新读取。
+      if (target.kind === 'comic' && (previous === 'like' || saved.value === 'like')) {
+        useFavoritesStore().markStale()
+      }
       if (current !== generation) return
       values.value = { ...values.value, [key]: saved.value }
     } catch (reason) {

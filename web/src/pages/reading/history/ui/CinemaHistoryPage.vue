@@ -1,44 +1,49 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { useHistoryStore, type HistoryVO } from '@/entities/history'
+import { HISTORY_PAGE_SIZE, useHistoryStore, type HistoryVO } from '@/entities/history'
 import { WorkCoverCard, HISTORY_COVER_GRID } from '@/shared/ui/work-cover-card'
 import { onlineSourceApi } from '@/entities/online-source'
 import { AppButton } from '@/shared/ui/button'
 import { PagedList } from '@/shared/ui/pagination'
 import { ReadingState, ReadingToolbar } from '@/shared/ui/reading'
 import { VirtualGrid } from '@/shared/ui/virtual-grid'
-import { historyCover, historyMeta, historySource, historyTarget, historyWhen } from '../model/history-card'
+import { historyCover, groupHistory, historyMeta, historyTarget } from '../model/history-card'
 const store = useHistoryStore()
 const router = useRouter()
-const pageSize = 48
+const pageSize = HISTORY_PAGE_SIZE
 const pages = computed(() => Math.max(1, Math.ceil(store.total / pageSize)))
 const sourceNames = ref<Record<string, string> | null>(null)
 const sourceError = ref(false)
+const sourceReady = ref(false)
 let sourceRequested = false
 async function ensureSourceNames(force = false) {
   if (!force && (sourceRequested || !store.list.some((item) => item.kind === 'online'))) return
   sourceRequested = true
   sourceError.value = false
+  sourceReady.value = false
   try {
     sourceNames.value = Object.fromEntries((await onlineSourceApi.list()).map((source) => [source.id, source.name]))
   } catch {
     sourceNames.value = null
     sourceError.value = true
+  } finally {
+    sourceReady.value = true
   }
 }
-/** 时间线第二行：先时间，再来源身份；来源名不参与页码那一行，避免挤掉页码。 */
-function subline(item: HistoryVO) {
-  return [historyWhen(item), historySource(item, sourceNames.value)].filter(Boolean).join(' · ')
-}
 function openLabel(item: HistoryVO) {
-  const meta = [historyMeta(item), subline(item)].filter(Boolean).join('，')
-  return `${item.completed ? '查看' : '继续阅读'}《${item.title}》${meta ? `，${meta}` : ''}`
+  const meta = historyMeta(item)
+  return `${item.completed ? '再看一次' : '继续阅读'}《${item.title}》${meta ? `，${meta}` : ''}`
 }
-/** 本地条目回作品详情；在线条目回在线作品页，不再只在本地条目上给详情入口。 */
-function detailsTarget(item: HistoryVO) {
-  if (item.kind === 'local') return `/comic/${item.comicId}`
-  return { name: 'online-catalog' as const, query: { source: item.sourceId, work: item.workKey } }
+/** 来源已停用时不把读者送进必然失败的阅读器或作品页。 */
+function sourceUnavailable(item: HistoryVO) {
+  return (
+    item.kind === 'online' &&
+    sourceReady.value &&
+    !sourceError.value &&
+    sourceNames.value !== null &&
+    !sourceNames.value[item.sourceId]
+  )
 }
 async function loadFirst() {
   await store.fetchPage(1)
@@ -65,22 +70,34 @@ function browseLibrary() {
   void router.push('/library')
 }
 onMounted(async () => {
-  if (!store.list.length) await loadFirst()
+  await store.ensureFresh()
+  void ensureSourceNames()
 })
+// 进度保存可能晚于返回历史；失效发生时立即重读，不等下一次进入。
+watch(
+  () => store.stale,
+  (stale) => {
+    if (stale) void store.ensureFresh()
+  },
+)
 </script>
 <template>
   <section class="ca-collection" aria-label="阅读历史">
+    <h1 class="ca-sr-only">阅读历史</h1>
     <ReadingToolbar>
       <template #summary>
         <p class="lib-count">
-          <strong>{{ store.total.toLocaleString('zh-CN') }}</strong> 条阅读记录
+          <template v-if="store.loading">读取中…</template>
+          <template v-else
+            ><strong>{{ store.total.toLocaleString('zh-CN') }}</strong> 条阅读记录</template
+          >
         </p>
       </template>
     </ReadingToolbar>
     <p v-if="sourceError" class="ca-inline-error" role="alert">
       阅读来源暂时无法加载<AppButton variant="text" @click="ensureSourceNames(true)">重试</AppButton>
     </p>
-    <ReadingState v-if="store.loading && !store.list.length" loading />
+    <ReadingState v-if="store.loading && !store.list.length" loading :columns="6" />
     <ReadingState
       v-else-if="store.error && !store.list.length"
       error
@@ -105,22 +122,53 @@ onMounted(async () => {
         @retry="retryMore"
       >
         <template #default="{ items }">
-          <VirtualGrid :items="items" item-key="key" v-bind="HISTORY_COVER_GRID">
-            <template #default="{ item }">
-              <WorkCoverCard
-                surface="reader"
-                :open-label="openLabel(item)"
-                :item="{ title: item.title, cover: historyCover(item) }"
-                :metadata="[historyMeta(item)]"
-                :subline="subline(item)"
-                :details-to="detailsTarget(item)"
-                :to="historyTarget(item)"
-              />
-            </template>
-          </VirtualGrid>
+          <section v-for="group in groupHistory(items)" :key="group.key" class="history-group">
+            <h2 class="history-group-head">
+              <span>{{ group.label }}</span>
+            </h2>
+            <VirtualGrid :items="group.items" item-key="key" v-bind="HISTORY_COVER_GRID">
+              <template #default="{ item }">
+                <WorkCoverCard
+                  surface="reader"
+                  :open-label="sourceUnavailable(item) ? `来源不可用《${item.title}》` : openLabel(item)"
+                  :item="{ title: item.title, cover: historyCover(item) }"
+                  :metadata="[historyMeta(item)]"
+                  :disabled="sourceUnavailable(item)"
+                  :to="historyTarget(item)"
+                />
+              </template>
+            </VirtualGrid>
+          </section>
         </template>
       </PagedList>
     </template>
   </section>
 </template>
-<style scoped></style>
+<style scoped>
+.history-group {
+  margin-bottom: 10px;
+}
+.history-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 18px 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--atlas-line);
+  color: var(--atlas-muted);
+  font-family: var(--reader-display-font);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+}
+.history-group-head span:last-child {
+  color: var(--atlas-faint);
+  font-family: var(--atlas-font);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+.history-group:first-child .history-group-head {
+  margin-top: 0;
+}
+</style>

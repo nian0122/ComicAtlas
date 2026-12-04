@@ -10,13 +10,22 @@ withDefaults(
     action?: string
     actionVariant?: 'primary' | 'secondary'
     level?: 1 | 2
+    /** 加载骨架的桌面列数；手机固定 3 列。 */
+    columns?: number
   }>(),
-  { title: '这里暂时还没有作品', message: '', action: '', actionVariant: 'secondary', level: 2 },
+  { title: '这里暂时还没有作品', message: '', action: '', actionVariant: 'secondary', level: 2, columns: 4 },
 )
 defineEmits<{ action: [] }>()
 </script>
 <template>
-  <div v-if="loading" class="ca-skeleton-grid" role="status" aria-busy="true" aria-label="正在加载作品">
+  <div
+    v-if="loading"
+    class="ca-skeleton-grid"
+    :style="{ '--skeleton-columns': columns }"
+    role="status"
+    aria-busy="true"
+    aria-label="正在加载作品"
+  >
     <div v-for="n in 9" :key="n" />
   </div>
   <section v-else class="ca-empty" :role="error ? 'alert' : 'status'">
@@ -34,6 +43,11 @@ defineEmits<{ action: [] }>()
   gap: 20px 14px;
   min-height: 330px;
   padding: 24px 0;
+}
+@media (min-width: 900px) {
+  .ca-skeleton-grid {
+    grid-template-columns: repeat(var(--skeleton-columns, 4), minmax(0, 1fr));
+  }
 }
 .ca-skeleton-grid > div {
   aspect-ratio: 2 / 3;
@@ -54,11 +68,6 @@ defineEmits<{ action: [] }>()
   }
   50% {
     opacity: 0.9;
-  }
-}
-@media (min-width: 900px) {
-  .ca-skeleton-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 @media (prefers-reduced-motion: reduce) {

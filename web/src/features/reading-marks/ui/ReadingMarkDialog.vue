@@ -36,8 +36,8 @@ watch(signature, () => {
 })
 </script>
 <template>
-  <AppDialog scope="reading" layout="sheet" :open="open" title="标记" class="reading-mark-sheet" @close="emit('close')">
-    <div v-if="marks.loading" class="reading-mark-status" role="status">正在读取标记…</div>
+  <AppDialog scope="reading" layout="sheet" :open="open" title="喜好" class="reading-mark-sheet" @close="emit('close')">
+    <div v-if="marks.loading" class="reading-mark-status" role="status">正在读取喜好…</div>
     <div v-else-if="marks.error" class="reading-mark-status is-error" role="alert">
       <span>{{ marks.error }}</span>
       <AppButton variant="text" @click="reload">重试</AppButton>
@@ -48,7 +48,7 @@ watch(signature, () => {
           <strong>{{ target.label }}</strong>
           <span :title="target.title">{{ target.title }}</span>
         </div>
-        <div class="reading-mark-actions" role="group" :aria-label="`${target.label}标记`">
+        <div class="reading-mark-actions" role="group" :aria-label="`${target.label}喜好`">
           <button
             type="button"
             :class="{ 'is-on': marks.value(target) === 'like' }"
@@ -71,7 +71,7 @@ watch(signature, () => {
           </button>
         </div>
       </div>
-      <p class="reading-mark-hint">作品、章节和当前媒体的标记彼此独立；再次点击已选标记即可清除。</p>
+      <p class="reading-mark-hint">作品、章节和当前媒体的喜好彼此独立；再次点击已选喜好即可清除。</p>
     </template>
   </AppDialog>
 </template>
@@ -103,7 +103,7 @@ watch(signature, () => {
 }
 .reading-mark-copy strong {
   color: #f2f0ec;
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 14px;
   font-weight: 500;
   letter-spacing: 0.08em;
@@ -124,7 +124,7 @@ watch(signature, () => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 9px;
   color: #cfcbc4;
   background: transparent;

@@ -16,6 +16,7 @@ import (
 	"comicatlas.local/desktop-tray/internal/backend"
 	"comicatlas.local/desktop-tray/internal/backup"
 	"comicatlas.local/desktop-tray/internal/config"
+	"comicatlas.local/desktop-tray/internal/console"
 	"comicatlas.local/desktop-tray/internal/control"
 	"comicatlas.local/desktop-tray/internal/tray"
 )
@@ -26,6 +27,10 @@ var version = "0.0.0-dev"
 const controlTimeout = 3 * time.Second
 
 func main() {
+	// 命令行模式复用父控制台；常驻启动不附加控制台，避免出现终端窗口。
+	if len(os.Args) > 1 && os.Args[1] != "--autostart" && console.AttachParent() {
+		console.BindStdio()
+	}
 	if len(os.Args) == 1 {
 		runApp(false)
 		return
@@ -76,6 +81,12 @@ func runApp(autostart bool) {
 	if tray.NoTrayFallback() {
 		writeTrayLog(configRoot, "未检测到桌面托盘环境（DISPLAY/WAYLAND_DISPLAY 为空），进入无托盘模式")
 	}
+	sourceProxy := config.SourceProxy()
+	if sourceProxy != nil {
+		writeTrayLog(configRoot, "书源代理："+sourceProxy.String())
+	} else {
+		writeTrayLog(configRoot, "书源代理：未配置，直连")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -90,6 +101,7 @@ func runApp(autostart bool) {
 		InstallDir:     installDir,
 		Version:        version,
 		Autostart:      autostart,
+		SourceProxy:    sourceProxy,
 		BackendFactory: newBackendFactory(installDir, configRoot),
 		Opener:         commandOpener{},
 		Tray:           tray.New(icon),
@@ -125,6 +137,7 @@ func (p *processBackend) Start() error {
 		Env:             p.cfg.Env(p.installDir),
 		ReadingPort:     p.cfg.ReadingPort,
 		ManagementPort:  p.cfg.ManagementPort,
+		ManagementBind:  p.cfg.ManagementBind,
 		ShutdownTimeout: 15 * time.Second,
 	})
 	if err != nil {
@@ -322,6 +335,7 @@ type execRunner struct{}
 // Run 执行命令并把后端标准错误直接转发到当前终端。
 func (execRunner) Run(ctx context.Context, name string, args ...string) error {
 	command := exec.CommandContext(ctx, name, args...)
+	command.SysProcAttr = console.NoWindowSysProcAttr()
 	command.Stderr = os.Stderr
 	return command.Run()
 }

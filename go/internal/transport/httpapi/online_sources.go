@@ -130,6 +130,8 @@ func (application *Application) serveOnlineSources(response http.ResponseWriter,
 			return http.StatusOK, true
 		case "preferences":
 			return application.serveOnlinePreferences(response, request, sourceID), true
+		case "login-cookies":
+			return application.serveOnlineLoginCookies(response, request, sourceID), true
 		case "image":
 			return application.serveOnlineImage(response, request, sourceID), true
 		case "browse":
@@ -221,6 +223,25 @@ func (application *Application) serveOnlineImage(response http.ResponseWriter, r
 	if !ok {
 		return fail(response, http.StatusBadRequest, "VALIDATION_ERROR", "图片地址无效")
 	}
+	if application.OnlineCovers != nil {
+		image, err := application.OnlineCovers.Open(request.Context(), sourceID, target)
+		if err != nil {
+			return applicationError(response, err)
+		}
+		defer image.Close()
+		cacheStatus := "miss"
+		if image.CacheHit {
+			cacheStatus = "hit"
+		}
+		response.Header().Set("Content-Type", image.ContentType)
+		response.Header().Set("Cache-Control", "public, max-age=86400")
+		response.Header().Set("ETag", image.ETag)
+		response.Header().Set("X-Image-Cache", cacheStatus)
+		response.Header().Set("X-Content-Type-Options", "nosniff")
+		tracked := &statusWriter{ResponseWriter: response, status: http.StatusOK, writeIdleTimeout: 30 * time.Second}
+		http.ServeContent(tracked, request, "cover", image.ModTime, image.File)
+		return tracked.status
+	}
 	stream, err := application.Sources.OpenImage(request.Context(), sourceID, target)
 	if err != nil {
 		return applicationError(response, err)
@@ -228,25 +249,15 @@ func (application *Application) serveOnlineImage(response http.ResponseWriter, r
 	defer stream.Content.Close()
 	contentType := strings.TrimSpace(strings.Split(stream.ContentType, ";")[0])
 	if !strings.HasPrefix(contentType, "image/") {
-		return fail(response, http.StatusBadGateway, "SOURCE_FAILED", "书源图片无效")
-	}
-	body, err := io.ReadAll(io.LimitReader(stream.Content, maxOnlineImageBytes+1))
-	if err != nil {
-		return fail(response, http.StatusBadGateway, "SOURCE_FAILED", "书源图片读取失败")
-	}
-	if int64(len(body)) > maxOnlineImageBytes {
-		return fail(response, http.StatusBadGateway, "SOURCE_FAILED", "书源图片过大")
+		contentType = "application/octet-stream"
 	}
 	response.Header().Set("Content-Type", contentType)
-	response.Header().Set("Cache-Control", "private, max-age=600")
+	response.Header().Set("Cache-Control", "public, max-age=86400")
 	response.Header().Set("X-Content-Type-Options", "nosniff")
 	response.WriteHeader(http.StatusOK)
-	_, _ = response.Write(body)
+	_, _ = io.Copy(response, stream.Content)
 	return http.StatusOK
 }
-
-// maxOnlineImageBytes 限单张来源图片；封面等图片远小于该上限，超出按来源失败处理。
-const maxOnlineImageBytes = 8 << 20
 
 // serveOnlineBinding 返回来源作品绑定的本地作品；未绑定时 data 为 null。
 func (application *Application) serveOnlineBinding(response http.ResponseWriter, request *http.Request, sourceID, workKey string) int {

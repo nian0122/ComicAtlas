@@ -27,7 +27,7 @@ import { ManagementTrash } from '@/widgets/management-trash'
 import { ManagementStorage } from '@/widgets/management-storage'
 import { ManagementPreview } from '@/widgets/management-preview'
 import { ManagementTasks } from '@/widgets/management-tasks'
-import { ManagementIcon, ManagementImage } from '@/shared/ui/management'
+import { ManagementIcon, ManagementImage, ManagementActionMenu } from '@/shared/ui/management'
 import { useManagementWorkspace } from '../model/use-management-workspace'
 import { useManagementPanels } from '../model/use-management-panels'
 import type { LibraryFilters } from '../model/library-filters'
@@ -41,8 +41,10 @@ import ManagementNodeDialog from './ManagementNodeDialog.vue'
 import ManagementDeleteCatalogDialog from './ManagementDeleteCatalogDialog.vue'
 import ManagementMoveDialog from './ManagementMoveDialog.vue'
 import ManagementBatchDialog from './ManagementBatchDialog.vue'
+import ManagementHelpDialog from './ManagementHelpDialog.vue'
 const systemPanel = ref<{ refresh: () => Promise<void> }>()
 const systemRefreshing = ref(false)
+const helpOpen = ref(false)
 let disposed = false
 onBeforeUnmount(() => {
   disposed = true
@@ -200,6 +202,39 @@ function handleDragLeave(event: DragEvent) {
 }
 function handlePageKeyDown(event: KeyboardEvent) {
   if (event.key === 'Escape' && dragActive.value) resetPageDrop()
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  const target = event.target as HTMLElement | null
+  if (
+    target?.closest(
+      'textarea, select, [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"]):not([type="range"])',
+    )
+  )
+    return
+  if (event.defaultPrevented || document.querySelector('dialog[open]')) return
+  if (event.key === '?') {
+    event.preventDefault()
+    helpOpen.value = true
+    return
+  }
+  if (event.key !== '/' && event.key !== 'd' && event.key !== 'D' && event.key !== 'a' && event.key !== 'A') return
+  if (w.section !== 'library') return
+  if (event.key === '/' && !event.shiftKey && !w.selectionMode) {
+    const input = document.querySelector<HTMLInputElement>('.mw-library-search input')
+    if (!input) return
+    event.preventDefault()
+    input.focus()
+    return
+  }
+  if ((event.key === 'd' || event.key === 'D') && !w.selectionMode && !w.busy && !w.orderMode) {
+    event.preventDefault()
+    if (w.inspector) w.inspector = false
+    else if (w.focusedRow) w.showDetails(w.focusedRow)
+    return
+  }
+  if ((event.key === 'a' || event.key === 'A') && w.selectionMode) {
+    event.preventDefault()
+    w.selectAll()
+  }
 }
 function handleDrop(event: DragEvent) {
   if (!hasFileDrag(event)) return
@@ -367,7 +402,7 @@ const appbarTitle = computed(() =>
 )
 const appbarMeta = computed(() => (w.section === 'library' && w.root ? scopeCountLabel.value : ''))
 const emptyState = computed(() => {
-  if (w.scopeFailed) return { title: '暂时无法读取内容', message: '请使用上方“刷新”重新读取。' }
+  if (w.scopeFailed) return { title: '暂时无法读取内容', message: '请使用上方“重试读取”重新读取。' }
   if (w.root)
     return w.keyword || activeLibraryFilters.value
       ? { title: '没有匹配的漫画', message: '调整搜索条件，或清除当前筛选。' }
@@ -391,6 +426,7 @@ const emptyState = computed(() => {
     :refreshing="headerRefreshing"
     @section="w.navigate"
     @refresh="refreshCurrent"
+    @inspector-close="w.closeInspector"
   >
     <template #tree>
       <ManagementTree
@@ -444,7 +480,7 @@ const emptyState = computed(() => {
         ><ManagementIcon name="book" :size="15" />阅读详情</RouterLink
       >
       <button
-        v-if="w.section === 'library' && w.root"
+        v-if="w.section === 'library' && w.root && !w.forbidden"
         class="mw-button mw-root-secondary"
         :disabled="!w.writable"
         @click="termsOpen = true"
@@ -452,7 +488,7 @@ const emptyState = computed(() => {
         分类与标签
       </button>
       <button
-        v-if="w.section === 'library' && w.root && !w.selected.length"
+        v-if="w.section === 'library' && w.root && !w.selected.length && !w.forbidden"
         class="mw-button mw-root-secondary"
         :disabled="!w.writable"
         @click="showMetadata()"
@@ -461,7 +497,8 @@ const emptyState = computed(() => {
       </button>
       <button
         v-if="w.section === 'library' && w.root"
-        class="mw-button mw-button-primary"
+        :class="['mw-button', { 'mw-button-primary': !w.forbidden }]"
+        :title="w.forbidden ? '管理端仅在本机回环地址开放' : undefined"
         :disabled="!w.writable"
         @click="w.showImport"
       >
@@ -483,8 +520,18 @@ const emptyState = computed(() => {
       >
         <ManagementIcon name="plus" />{{ w.chapterId ? '上传媒体' : '新建章节' }}
       </button>
+      <ManagementActionMenu
+        v-if="w.section === 'library' && w.root && w.inspector"
+        class="mw-appbar-overflow"
+        label="更多维护"
+        aria-label="更多维护"
+      >
+        <button class="mw-button" :disabled="!w.writable" @click="termsOpen = true">分类与标签</button>
+        <button class="mw-button" :disabled="!w.writable" @click="showMetadata()">批量编辑资料</button>
+        <button class="mw-button" :disabled="w.loading" @click="refreshCurrent()">刷新当前页面</button>
+      </ManagementActionMenu>
       <button
-        v-if="w.section === 'library'"
+        v-if="w.section === 'library' && !w.forbidden"
         type="button"
         class="mw-icon-button"
         aria-label="切换详情面板"
@@ -492,6 +539,16 @@ const emptyState = computed(() => {
         @click="w.inspector = !w.inspector"
       >
         <ManagementIcon :name="w.inspector ? 'hidePanel' : 'showPanel'" />
+      </button>
+      <button
+        type="button"
+        class="mw-button mw-help-button"
+        aria-label="管理台使用说明"
+        aria-keyshortcuts="?"
+        title="管理台使用说明（?）"
+        @click="helpOpen = true"
+      >
+        <ManagementIcon name="help" :size="15" /><span>帮助</span>
       </button>
     </template>
     <div class="mw-content">
@@ -501,9 +558,14 @@ const emptyState = computed(() => {
           <ManagementIcon name="close" :size="14" />
         </button>
       </p>
-      <div v-if="w.error" class="mw-error" role="alert">
+      <div v-if="w.error" class="mw-error mw-error-bar" role="alert">
         {{ w.error }}<button class="mw-button" :disabled="w.loading" @click="w.loadScope">重试读取</button>
       </div>
+      <p v-if="w.termsError" class="mw-notice" role="status">
+        <ManagementIcon name="warning" :size="14" />
+        分类与标签读取失败，筛选条件暂不完整。{{ w.termsError }}
+        <button class="mw-button" :disabled="w.busy || w.loading" @click="w.refreshTerms">重新读取</button>
+      </p>
       <p v-if="w.batchReceipt" class="mw-notice" role="status">
         有一批操作尚未取得受理结果。<button class="mw-button" :disabled="w.busy" @click="w.resumeBatch">
           继续核对原批次
@@ -512,6 +574,7 @@ const emptyState = computed(() => {
 
       <template v-if="w.section === 'library' && w.ready">
         <ManagementLibraryToolbar
+          v-if="!w.forbidden"
           ref="toolbarRef"
           :root="w.root"
           :chapter-id="w.chapterId"
@@ -603,6 +666,7 @@ const emptyState = computed(() => {
                 :busy="w.busy"
                 :loading="false"
                 :selection-mode="w.selectionMode"
+                :inspecting="w.inspector"
                 :tile-size="w.tileSize"
                 :empty-title="emptyState.title"
                 :empty-message="emptyState.message"
@@ -616,12 +680,17 @@ const emptyState = computed(() => {
           </ManagementPagedFeed>
         </template>
         <footer
-          v-if="!w.orderMode && !w.loading && !w.scopeFailed && (!w.root || w.total !== null)"
+          v-if="
+            !w.orderMode &&
+            !w.loading &&
+            !w.scopeFailed &&
+            (!w.root ? w.scopeTotal > 0 : w.total !== null && w.records.length < w.total)
+          "
           class="mw-pagination"
         >
           <span>{{
             w.root
-              ? `当前 ${w.records.length} 部 · 共 ${w.total} 部漫画`
+              ? `已加载 ${w.records.length} 部 · 共 ${w.total} 部漫画`
               : `共 ${w.scopeTotal} 项 · 单击打开，勾选后整理`
           }}</span>
         </footer>
@@ -693,7 +762,13 @@ const emptyState = computed(() => {
         <p v-if="w.trashPendingTotal" class="mw-notice" role="status">
           <ManagementIcon name="warning" :size="14" />
           有 {{ w.trashPendingTotal }} 条回收、恢复或清理尚未收尾，回收站只列出已回收内容。
-          <button class="mw-button" @click="showLifecycle('', trashPendingState)">查看未收尾记录</button>
+          <button
+            class="mw-button"
+            title="回收、恢复或清理任务尚未完成确认"
+            @click="showLifecycle('', trashPendingState)"
+          >
+            查看未收尾记录
+          </button>
         </p>
         <ManagementTrash
           :entries="w.trash"
@@ -704,6 +779,7 @@ const emptyState = computed(() => {
           :page="w.trashBasePage"
           :keyword="w.trashKeyword"
           :append-error="w.trashLoadMoreError"
+          :failed="w.scopeFailed"
           @restore="(ids) => w.batchTrash('trash_restore', ids)"
           @purge="(ids) => w.batchTrash('trash_purge', ids)"
           @audit="showLifecycle"
@@ -725,6 +801,15 @@ const emptyState = computed(() => {
         @generate="showLqBatch"
         @generate-single="showLqSingleFromStorage"
       />
+      <div v-else-if="w.section === 'storage'" class="mw-empty">
+        <ManagementIcon name="storage" :size="40" />
+        <h2>{{ w.loading ? '正在读取存储统计' : '暂时无法读取存储统计' }}</h2>
+        <p>
+          {{
+            w.loading ? '读取完成后会显示实际与登记占用。' : '读取失败不代表没有数据；请使用上方“重试读取”重新读取。'
+          }}
+        </p>
+      </div>
     </div>
 
     <template #inspector>
@@ -888,6 +973,7 @@ const emptyState = computed(() => {
         @inspect="inspectImportTask"
       />
       <ManagementTerms :open="termsOpen" @close="termsOpen = false" @changed="w.refreshTerms" />
+      <ManagementHelpDialog :open="helpOpen" :section="w.section" @close="helpOpen = false" />
       <ManagementImportDialog
         :open="w.dialog === 'import'"
         :title="w.dialogTitle"
@@ -997,82 +1083,3 @@ const emptyState = computed(() => {
     </template>
   </ManagementShell>
 </template>
-
-<style scoped>
-.mw-appbar-works {
-  display: flex;
-  align-items: center;
-  gap: var(--atlas-space-3);
-  flex: 1;
-  min-width: 0;
-}
-.mw-works-poster {
-  flex: 0 0 auto;
-  width: 40px;
-  height: 56px;
-  object-fit: cover;
-  border-radius: 4px;
-}
-.mw-appbar-works > .mw-works-poster {
-  width: 40px;
-  height: 56px;
-  min-height: 0;
-}
-.mw-works-copy {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 1px;
-}
-.mw-works-copy .mw-title-line {
-  margin-top: 1px;
-}
-.mw-works-copy h1 {
-  font-size: 20px;
-}
-.mw-works-path {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  color: var(--atlas-muted);
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.mw-works-path button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 200px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-.mw-works-path button:hover {
-  color: var(--atlas-text);
-}
-.mw-works-path > span {
-  flex-shrink: 0;
-  color: var(--atlas-faint);
-}
-.mw-works-meta {
-  margin: 0;
-  color: var(--atlas-muted);
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-@media (max-width: 760px) {
-  .mw-appbar-works {
-    width: 100%;
-  }
-}
-</style>

@@ -111,9 +111,25 @@ async function closeTask() {
   await nextTick()
   if (id) document.querySelector<HTMLButtonElement>(`[data-task-id="${CSS.escape(id)}"]`)?.focus()
 }
+/** 详情内可能打开图片预览等原生对话框；Esc 必须先交给对话框，不能顺手关掉整个任务详情。 */
+function onTaskDetailEsc(event: KeyboardEvent) {
+  if (event.defaultPrevented) return
+  if (document.querySelector('dialog[open]') || (event.target as Element | null)?.closest?.('dialog')) return
+  event.preventDefault()
+  void closeTask()
+}
 function clearFilters() {
   search.value = ''
   emit('filters', { type: '', keyword: '', status: '', oldest: false })
+}
+function taskMeta(task: Task) {
+  const type = taskTypeLabel(task.type)
+  const title = task.title || type
+  return title.startsWith(type) ? formatDate(task.createdAt) : `${type} · ${formatDate(task.createdAt)}`
+}
+function progressPercent(task: Task) {
+  if (!task.totalCount) return 0
+  return Math.round((task.completedCount / task.totalCount) * 100)
 }
 </script>
 <template>
@@ -126,6 +142,7 @@ function clearFilters() {
         { label: '失败任务', value: summary?.failed },
       ]"
       :key="item.label"
+      :class="{ failed: item.label === '失败任务' && item.value }"
     >
       <span>{{ item.label }}</span
       ><strong class="mw-mono">{{ item.value ?? '—' }}</strong>
@@ -170,20 +187,24 @@ function clearFilters() {
       清除任务筛选
     </button>
   </div>
-  <p v-if="tasks.length || selected" class="mw-footnote">批次执行结束不代表每项内容成功；逐项结果请在任务详情核对。</p>
+  <p v-if="tasks.length || selected" class="mw-footnote">
+    批次执行结束不代表每项内容成功；{{
+      selected ? '逐项结果请在任务详情核对。' : '选择任一任务查看执行详情与逐项结果。'
+    }}
+  </p>
   <p v-if="error" class="mw-error" role="alert">{{ error }}</p>
-  <div v-if="loading && !tasks.length" class="mw-loading">正在读取任务…</div>
+  <div v-if="loading && !tasks.length" class="mw-loading" role="status">正在读取任务…</div>
   <div v-else-if="listFailed && !tasks.length && !selected" class="mw-empty">
     <ManagementIcon name="warning" :size="40" />
     <h2>暂时无法读取任务</h2>
-    <p>请使用上方“刷新”重试，读取失败不代表没有任务。</p>
+    <p>请使用上方“重试读取”重试，读取失败不代表没有任务。</p>
   </div>
   <div v-else-if="!tasks.length && !selected" class="mw-empty">
     <ManagementIcon name="task" :size="40" />
     <h2>没有匹配的任务</h2>
     <p>导入和维护任务会在这里留下实际执行记录。</p>
   </div>
-  <div v-else class="mw-task-layout">
+  <div v-else class="mw-task-layout" :class="{ 'mw-task-layout-single': !selected }">
     <div class="mw-task-list">
       <template v-for="group in groups.filter((item) => item.total > 0)" :key="group.status">
         <h2 class="mw-task-group-title">
@@ -227,14 +248,14 @@ function clearFilters() {
                   :class="{ 'mw-spin': task.status === 'running' }" /></span
               ><span class="mw-task-copy"
                 ><strong>{{ task.title || taskTypeLabel(task.type) }}</strong
-                ><small>{{ taskTypeLabel(task.type) }} · {{ formatDate(task.createdAt) }}</small
+                ><small>{{ taskMeta(task) }}</small
                 ><progress
                   v-if="task.totalCount !== null && task.totalCount > 0"
                   :aria-label="`${task.title || taskTypeLabel(task.type)}处理进度`"
                   :value="task.completedCount"
                   :max="task.totalCount"
                 /><small v-if="task.totalCount !== null"
-                  >已处理 {{ task.completedCount }} / {{ task.totalCount }} 项</small
+                  >已处理 {{ task.completedCount }} / {{ task.totalCount }} 项 · {{ progressPercent(task) }}%</small
                 ><small v-else>已处理 {{ task.completedCount }} 项</small></span
               ><span class="mw-task-status" :class="task.status">{{
                 task.status === 'succeeded' && ['command_batch', 'metadata_batch', 'import_batch'].includes(task.type)
@@ -246,7 +267,7 @@ function clearFilters() {
         </ManagementPagedFeed>
       </template>
     </div>
-    <section v-if="selected" class="mw-task-detail">
+    <section v-if="selected" class="mw-task-detail" @keydown.esc="onTaskDetailEsc">
       <div class="mw-detail-heading">
         <ManagementIcon name="info" />
         <p>执行详情</p>
@@ -453,10 +474,6 @@ function clearFilters() {
         <button v-if="nextEvent !== null" class="mw-button" @click="$emit('moreEvents')">加载更多事件</button>
       </details>
     </section>
-    <div v-else class="mw-empty">
-      <ManagementIcon name="info" :size="32" />
-      <p>选择任务查看执行详情</p>
-    </div>
   </div>
 </template>
 <style scoped>
@@ -494,6 +511,10 @@ function clearFilters() {
   align-items: center;
   justify-content: space-between;
 }
+.mw-task-summary > div.failed,
+.mw-task-summary > div.failed strong {
+  color: var(--atlas-warning);
+}
 .mw-task-summary > div:last-child {
   border: 0;
 }
@@ -516,7 +537,7 @@ function clearFilters() {
   min-height: 470px;
 }
 .mw-task-list {
-  border-right: 1px solid var(--atlas-line);
+  min-width: 0;
 }
 .mw-task-list button[data-task-id] {
   display: flex;
@@ -567,9 +588,25 @@ function clearFilters() {
 .mw-task-copy progress {
   display: block;
   margin-top: 10px;
-  height: 4px;
+  height: 6px;
   width: 100%;
-  accent-color: var(--atlas-muted);
+  appearance: none;
+  border: 0;
+  border-radius: 3px;
+  background: var(--atlas-line);
+  overflow: hidden;
+}
+.mw-task-copy progress::-webkit-progress-bar {
+  background: var(--atlas-line);
+  border-radius: 3px;
+}
+.mw-task-copy progress::-webkit-progress-value {
+  background: var(--atlas-muted);
+  border-radius: 3px;
+}
+.mw-task-copy progress::-moz-progress-bar {
+  background: var(--atlas-muted);
+  border-radius: 3px;
 }
 .mw-task-status {
   font-size: 12px;
@@ -650,6 +687,12 @@ function clearFilters() {
   grid-template-columns: minmax(250px, 0.85fr) minmax(320px, 1.15fr);
   height: clamp(420px, calc(100dvh - 360px), 760px);
   min-height: 0;
+}
+.mw-task-layout.mw-task-layout-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.mw-task-layout:not(.mw-task-layout-single) .mw-task-list {
+  border-right: 1px solid var(--atlas-line);
 }
 @media (max-width: 760px) {
   .mw-task-layout {

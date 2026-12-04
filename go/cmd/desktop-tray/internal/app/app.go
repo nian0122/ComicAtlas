@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -26,7 +28,7 @@ const (
 	// backendStopTimeout 是退出时等待后端优雅停止的最长时间。
 	backendStopTimeout = 20 * time.Second
 	// backendReadyTimeout 是重启后等待后端就绪的最长时间。
-	backendReadyTimeout = 60 * time.Second
+	backendReadyTimeout = 180 * time.Second
 )
 
 // Backend 是托盘监管的后端子进程，Start 负责真正启动。
@@ -65,6 +67,7 @@ type Options struct {
 	InstallDir     string
 	Version        string
 	Autostart      bool
+	SourceProxy    *url.URL
 	BackendFactory BackendFactory
 	Opener         Opener
 	Tray           Tray
@@ -84,6 +87,7 @@ func Run(ctx context.Context, opts Options) error {
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("配置无效：%w", err)
 	}
+	cfg.Proxy = opts.SourceProxy
 	if err := os.MkdirAll(configRoot, 0o750); err != nil {
 		return fmt.Errorf("创建配置根 %s 失败：%w", configRoot, err)
 	}
@@ -109,14 +113,16 @@ func Run(ctx context.Context, opts Options) error {
 		return nil
 	}
 
-	readingPort, managementPort, err := ports.ChoosePair(cfg.ReadingPort, portAttempts)
+	readingPort, managementPort, err := ports.Select(cfg.ReadingPort, cfg.ManagementPort, cfg.ReadingBind, cfg.ManagementBind, cfg.StrictPorts, portAttempts)
 	if err != nil {
 		return err
 	}
 	cfg.ReadingPort = readingPort
 	cfg.ManagementPort = managementPort
-	if err := cfg.Save(opts.ConfigPath); err != nil {
-		return err
+	if !cfg.StrictPorts {
+		if err := cfg.Save(opts.ConfigPath); err != nil {
+			return err
+		}
 	}
 	if err := os.MkdirAll(cfg.DataRoot, 0o750); err != nil {
 		return fmt.Errorf("创建数据根 %s 失败：%w", cfg.DataRoot, err)
@@ -188,7 +194,7 @@ func Run(ctx context.Context, opts Options) error {
 		return nil
 	}
 
-	if !opts.Autostart {
+	if !opts.Autostart && cfg.OpenBrowserOnStart {
 		_ = runner.openReading()
 	}
 
@@ -426,9 +432,9 @@ func (r *runner) openReading() error {
 	return r.opts.Opener.Open(readingURL(r.readingPort))
 }
 
-// managementURL 返回管理页地址。
+// managementURL 返回管理页地址；通配绑定使用回环地址访问本机。
 func (r *runner) managementURL() string {
-	return "http://127.0.0.1:" + strconv.Itoa(r.managementPort) + "/manage"
+	return "http://" + net.JoinHostPort(config.ConnectHost(r.cfg.ManagementBind), strconv.Itoa(r.managementPort)) + "/manage"
 }
 
 // readingURL 由阅读端口构造回环地址。

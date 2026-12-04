@@ -4,6 +4,7 @@ import type { Schedule } from '@/entities/schedule'
 import { ManagementShell } from '@/widgets/management-shell'
 import { ManagementIcon, formatDate } from '@/shared/ui/management'
 import { AppSelect, type AppSelectOption, type AppSelectValue } from '@/shared/ui/select'
+import { AppSwitch } from '@/shared/ui/switch'
 import { useSchedules, type IntervalUnit } from '../model/use-schedules'
 const unitOptions: AppSelectOption[] = [
   { value: 'seconds', label: '秒' },
@@ -47,8 +48,8 @@ function changeAmount(item: Schedule, event: Event) {
 function changeUnit(item: Schedule, value: AppSelectValue) {
   setDraft(item.id, draft(item).amount, value as IntervalUnit)
 }
-function changeEnabled(item: Schedule, event: Event) {
-  void setEnabled(item, (event.target as HTMLInputElement).checked)
+function changeEnabled(item: Schedule, enabled: boolean) {
+  void setEnabled(item, enabled)
 }
 function runLabel(item: Schedule) {
   if (isRunning(item)) return '执行中'
@@ -151,15 +152,15 @@ function runLabel(item: Schedule) {
             <div class="sched-fact">
               <dt>定时执行</dt>
               <dd>
-                <label class="sched-toggle">
-                  <input
-                    type="checkbox"
-                    :checked="item.enabled"
-                    :disabled="!!runningId || !!savingId"
-                    @change="changeEnabled(item, $event)"
-                  />
-                  <span>{{ item.enabled ? '已启用' : '已暂停' }}</span>
-                </label>
+                <AppSwitch
+                  class="sched-switch"
+                  variant="quiet"
+                  :model-value="item.enabled"
+                  :label="`${item.enabled ? '已启用' : '已暂停'} ${item.title}`"
+                  :disabled="!!runningId || !!savingId"
+                  @update:model-value="changeEnabled(item, $event)"
+                  >{{ item.enabled ? '已启用' : '已暂停' }}</AppSwitch
+                >
               </dd>
             </div>
           </dl>
@@ -301,17 +302,8 @@ function runLabel(item: Schedule) {
 .sched-interval .mw-button {
   height: 32px;
 }
-.sched-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+.sched-switch {
   min-height: 24px;
-  cursor: pointer;
-}
-.sched-toggle input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--atlas-accent);
 }
 .sched-log {
   margin-top: 16px;

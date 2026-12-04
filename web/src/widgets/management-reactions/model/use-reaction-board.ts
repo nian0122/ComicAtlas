@@ -8,7 +8,7 @@ export interface ReactionBoardCounts {
   total: number | null
   loading: boolean
   failed: boolean
-  /** 当前是否仍是本地收藏的默认口径：喜欢 + 漫画、未包含回收内容。 */
+  /** 当前是否仍是本地标记的默认口径：喜欢 + 漫画、未包含回收内容。 */
   defaultScope: boolean
 }
 
@@ -17,7 +17,7 @@ export interface FilterRecycle {
   unit: string
 }
 
-/** 本地收藏账本：默认喜欢 + 漫画，一份筛选、一列表、一个跨页选集与统一的批量口径。 */
+/** 本地标记账本：默认喜欢 + 漫画，一份筛选、一列表、一个跨页选集与统一的批量口径。 */
 export function useReactionBoard(props: { revision: number }) {
   const query = reactive<ReactionFilters>({
     targetType: 'comic',

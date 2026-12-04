@@ -2,16 +2,22 @@ package host
 
 import (
 	"io"
+	"net/url"
+	"time"
 
 	"comicatlas.local/backend/internal/modules/sources/domain"
 )
 
 // LaunchRequest 是启动宿主子进程所需的绝对路径与令牌。
 type LaunchRequest struct {
-	JarPath       string
-	JavaPath      string
-	DataDirectory string
-	Token         string
+	JarPath           string
+	JavaPath          string
+	DataDirectory     string
+	Token             string
+	Proxy             *url.URL
+	ChallengeSolver   *url.URL
+	ChallengeTimeout  time.Duration
+	ChallengeFallback bool
 }
 
 // Process 是宿主子进程的最小接口；由 platform/process 实现。
@@ -82,6 +88,11 @@ type filtersPayload struct {
 
 type preferencesPayload struct {
 	Items []domain.SourcePreference `json:"items"`
+}
+
+type loginCookiesPayload struct {
+	Domain string `json:"domain"`
+	Count  int    `json:"count"`
 }
 
 type chapterPayload struct {

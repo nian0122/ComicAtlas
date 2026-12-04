@@ -1,7 +1,7 @@
 package domain
 
 const MaxActiveTasks = 32
-const MaxDownloadTasks = 200
+const MaxDownloadTasks = 2000
 const MaxAnalysisTasks = 4
 
 func AnalysisQueueFull(active int) bool { return active >= MaxAnalysisTasks }

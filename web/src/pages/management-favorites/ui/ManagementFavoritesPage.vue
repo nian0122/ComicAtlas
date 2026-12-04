@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useOnlineFavorites, type OnlineFavorite, type OnlineUpdate } from '@/entities/online-favorite'
 import { useTaskBadge } from '@/entities/task'
@@ -37,7 +37,7 @@ const updatesMeta = computed(() => {
   return updatesCount.value === null ? '' : `共 ${updatesCount.value} 章新章节`
 })
 const tabs = computed(() => [
-  { id: 'local', label: '本地收藏', count: localCount.value },
+  { id: 'local', label: '本地标记', count: localCount.value },
   { id: 'online', label: '在线收藏', count: onlineCount.value },
   { id: 'updates', label: '更新动态', count: updatesCount.value },
 ])
@@ -58,6 +58,10 @@ watch(
   },
   { immediate: true },
 )
+// 默认落本地范围时也读取在线收藏，只为了让“在线收藏”页签显示数量。
+onMounted(() => {
+  if (!online.loaded && !online.loading) void online.load()
+})
 
 function onCounts(counts: ReactionBoardCounts) {
   localCounts.value = counts
@@ -131,6 +135,15 @@ function onUpdatesChanged() {
         role="tabpanel"
         aria-labelledby="favorites-tab-online"
       >
+        <p
+          v-if="online.message"
+          class="favorites-online-message"
+          :class="{ 'is-error': online.messageError }"
+          :role="online.messageError ? 'alert' : 'status'"
+          data-testid="favorites-online-message"
+        >
+          {{ online.message }}
+        </p>
         <OnlineFavoritesView
           surface="management"
           :heading="false"
@@ -157,3 +170,14 @@ function onUpdatesChanged() {
     </div>
   </ManagementShell>
 </template>
+
+<style scoped>
+.favorites-online-message {
+  margin: 0 0 12px;
+  color: var(--atlas-success);
+  font-size: 12px;
+}
+.favorites-online-message.is-error {
+  color: var(--atlas-error);
+}
+</style>

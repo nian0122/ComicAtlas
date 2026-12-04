@@ -8,11 +8,13 @@ import comicatlas.host.loader.SignatureVerifier
 import comicatlas.host.server.HostServer
 import comicatlas.host.server.Protocol
 import comicatlas.host.server.Registry
+import eu.kanade.tachiyomi.network.HostCookies
 import java.io.File
 
 fun main(args: Array<String>) {
     val dataDirectory = File(System.getenv("COMICATLAS_MIHON_DATA_DIR") ?: "build/mihon-cache")
     AndroidRuntime.install(dataDirectory)
+    HostCookies.attach(File(dataDirectory, "cookies.tsv"))
     if (args.firstOrNull() == "--verify") {
         val path = args.getOrNull(1) ?: error("用法: --verify <apk>")
         verify(File(path), dataDirectory)

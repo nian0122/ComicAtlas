@@ -5,12 +5,17 @@ import comicatlas.host.loader.DexConverter
 import comicatlas.host.loader.ExtensionLoader
 import comicatlas.host.loader.SignatureVerifier
 import comicatlas.host.source.Filters
+import comicatlas.host.source.ImageRequestException
 import comicatlas.host.source.ImageStream
 import comicatlas.host.source.Preferences
 import comicatlas.host.source.SourceInvoker
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import eu.kanade.tachiyomi.network.ChallengeException
+import eu.kanade.tachiyomi.network.ChallengeFailure
+import eu.kanade.tachiyomi.network.HostCookies
 import eu.kanade.tachiyomi.source.ConfigurableSource
+import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import eu.kanade.tachiyomi.source.model.MangasPage
@@ -19,10 +24,10 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.Page
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.URI
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /** 协议响应；body 为空而 stream 非空时按流式图片返回。 */
@@ -43,18 +48,23 @@ internal class HostServer(
     private val registry: Registry,
     private val token: String,
     private val dataDirectory: File,
+    // 测试可注入时钟，避免用真实等待验证缓存过期。
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     private var server: HttpServer? = null
-    private val pageCache = ConcurrentHashMap<String, CachedPages>()
+    private val chapterCache = TtlCache<String, List<SChapter>>(CHAPTER_CACHE_ENTRIES, CHAPTER_CACHE_MILLIS, now)
+    private val detailCache = TtlCache<String, SManga>(DETAIL_CACHE_ENTRIES, DETAIL_CACHE_MILLIS, now)
+    private val pageCache = TtlCache<String, List<Page>>(PAGE_CACHE_ENTRIES, PAGE_CACHE_MILLIS, now)
+    private val locks = TtlCache<String, Any>(LOCK_CACHE_ENTRIES, LOCK_CACHE_MILLIS, now)
     private val preferences = Preferences(dataDirectory)
-
-    private class CachedPages(val fetchedAt: Long, val pages: List<Page>)
 
     /** 启动服务并返回握手行（stdout 首行）。 */
     fun start(): String {
         val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         http.createContext("/") { exchange -> serve(exchange) }
-        http.executor = Executors.newFixedThreadPool(4)
+        // 取图流在 serve() 内占住线程直到整张图片下完，固定 4 线程会把并发封面压成 4 张一批；
+        // 线程数需覆盖并发封面与章节页预取，同时给搜索/详情等控制请求留出余量。
+        http.executor = Executors.newFixedThreadPool(WORKER_THREADS)
         http.start()
         server = http
         return Protocol.objectOf(
@@ -155,6 +165,22 @@ internal class HostServer(
                 return json(Protocol.objectOf("items" to Protocol.arrayOf(preferences.describe(source))))
             }
 
+            path == "/v1/cookies" && method == "POST" -> {
+                val request = Protocol.request(body)
+                val source = requireSource(request.text("sourceId"))
+                val baseUrl = loginCookieBaseUrl(source)
+                val header = requireText(request.text("cookie"), "登录 Cookie 不能为空")
+                val count = HostCookies.importHeader(baseUrl, header)
+                val domain = baseUrl.toHttpUrlOrNull()?.host.orEmpty()
+                return json(Protocol.objectOf("domain" to Protocol.string(domain), "count" to count.toString()))
+            }
+
+            path == "/v1/cookies" && method == "DELETE" -> {
+                val source = requireSource(queryOf(uri.rawQuery)["sourceId"])
+                HostCookies.clearHost(loginCookieBaseUrl(source))
+                return empty(204)
+            }
+
             path == "/v1/browse" && method == "POST" -> {
                 val request = Protocol.request(body)
                 val source = requireSource(request.text("sourceId"))
@@ -171,16 +197,14 @@ internal class HostServer(
                 val request = Protocol.request(body)
                 val source = requireSource(request.text("sourceId"))
                 val url = requireText(request.text("url"), "作品地址不能为空")
-                return json(manga(SourceInvoker.detail(source, url)))
+                return json(manga(loadDetail(source, url)))
             }
 
             path == "/v1/chapters" && method == "POST" -> {
                 val request = Protocol.request(body)
                 val source = requireSource(request.text("sourceId"))
                 val url = requireText(request.text("url"), "作品地址不能为空")
-                return json(
-                    Protocol.objectOf("items" to chapters(SourceInvoker.chapters(source, url))),
-                )
+                return json(Protocol.objectOf("items" to chapters(loadChapters(source, url))))
             }
 
             path == "/v1/pages" && method == "POST" -> {
@@ -198,10 +222,17 @@ internal class HostServer(
                 val workUrl = requireText(query["workUrl"], "作品地址不能为空")
                 val chapterUrl = requireText(query["chapterUrl"], "章节地址不能为空")
                 val index = query["index"]?.toIntOrNull() ?: return error(400, "INVALID_ARGUMENT", "页序号无效")
-                val pages = loadPages(source, workUrl, chapterUrl)
-                val page = pages.firstOrNull { it.index == index }
+                val page = loadPages(source, workUrl, chapterUrl).firstOrNull { it.index == index }
                     ?: return error(404, "PAGE_NOT_FOUND", "页不存在")
-                val image = SourceInvoker.image(source, page)
+                val image = try {
+                    SourceInvoker.image(source, page)
+                } catch (error: ImageRequestException) {
+                    if (error.status !in STALE_IMAGE_STATUSES) throw error
+                    pageCache.remove(pagesKey(source, workUrl, chapterUrl))
+                    val refreshed = loadPages(source, workUrl, chapterUrl).firstOrNull { it.index == index }
+                        ?: return error(404, "PAGE_NOT_FOUND", "页不存在")
+                    SourceInvoker.image(source, refreshed)
+                }
                 return HostResponse(200, contentType = image.contentType, stream = image)
             }
 
@@ -265,15 +296,46 @@ internal class HostServer(
         )
     }
 
-    private fun loadPages(source: HostSource, workUrl: String, chapterUrl: String): List<Page> {
-        val key = "${source.digest}/${source.id}\u0000$workUrl\u0000$chapterUrl"
-        val now = System.currentTimeMillis()
-        val cached = pageCache[key]
-        if (cached != null && now - cached.fetchedAt < PAGE_CACHE_MILLIS) return cached.pages
-        val pages = SourceInvoker.pages(source, workUrl, chapterUrl)
-        pageCache[key] = CachedPages(now, pages)
-        return pages
+    /** 章节列表按作品缓存，供列表、页清单与取图共用同一份带 memo 的章节对象。 */
+    private fun loadChapters(source: HostSource, workUrl: String): List<SChapter> {
+        val key = workKey(source, workUrl)
+        chapterCache.get(key)?.let { return it }
+        val lock = locks.getOrPut("chapters\u0000$key") { Any() }
+        synchronized(lock) {
+            chapterCache.get(key)?.let { return it }
+            return SourceInvoker.chapters(source, workUrl).also { chapterCache.put(key, it) }
+        }
     }
+
+    private fun loadDetail(source: HostSource, workUrl: String): SManga {
+        val key = workKey(source, workUrl)
+        detailCache.get(key)?.let { return it }
+        val lock = locks.getOrPut("detail\u0000$key") { Any() }
+        synchronized(lock) {
+            detailCache.get(key)?.let { return it }
+            return SourceInvoker.detail(source, workUrl).also { detailCache.put(key, it) }
+        }
+    }
+
+    private fun loadPages(source: HostSource, workUrl: String, chapterUrl: String): List<Page> {
+        val key = pagesKey(source, workUrl, chapterUrl)
+        pageCache.get(key)?.let { return it }
+        val lock = locks.getOrPut(key) { Any() }
+        synchronized(lock) {
+            pageCache.get(key)?.let { return it }
+            val chapter = loadChapters(source, workUrl).firstOrNull { it.url == chapterUrl }
+                ?: throw IOException("章节已不可用")
+            val pages = SourceInvoker.pageList(source, chapter)
+            // 空页清单可能是节点临时故障，缓存会把一次失败固定到 TTL 结束。
+            if (pages.isNotEmpty()) pageCache.put(key, pages)
+            return pages
+        }
+    }
+
+    private fun workKey(source: HostSource, workUrl: String): String = "${source.digest}/${source.id}\u0000$workUrl"
+
+    private fun pagesKey(source: HostSource, workUrl: String, chapterUrl: String): String =
+        "${workKey(source, workUrl)}\u0000$chapterUrl"
 
     private fun requireSource(id: String?): HostSource {
         val sourceId = requireText(id, "来源标识不能为空")
@@ -287,12 +349,29 @@ internal class HostServer(
         return value
     }
 
-    private fun failure(error: Throwable): HostResponse = when (error) {
+    /** 登录 Cookie 只对 HTTP 来源有意义；其余来源明确拒绝，不伪造成功。 */
+    private fun loginCookieBaseUrl(source: HostSource): String =
+        (source.source as? HttpSource)?.baseUrl
+            ?: throw IllegalArgumentException("来源不支持登录 Cookie")
+
+    internal fun failure(error: Throwable): HostResponse = when (error) {
         is SourceNotFound -> error(404, "SOURCE_NOT_FOUND", "来源未加载")
+        is ChallengeException -> error(502, error.failure.code, challengeMessage(error.failure))
+        // 上游限流是独立的失败类别：调用方按限流退避，而不是当成书源故障。
+        is ImageRequestException -> when (error.status) {
+            429 -> error(429, "SOURCE_RATE_LIMITED", "源站限流")
+            else -> error(502, "UPSTREAM_ERROR", error.message ?: "扩展调用失败")
+        }
         is IllegalArgumentException -> error(400, "INVALID_ARGUMENT", error.message ?: "参数无效")
         is java.io.FileNotFoundException, is java.nio.file.NoSuchFileException ->
             error(400, "INVALID_ARGUMENT", "APK 不存在")
         else -> error(502, "UPSTREAM_ERROR", error.message ?: "扩展调用失败")
+    }
+
+    private fun challengeMessage(failure: ChallengeFailure): String = when (failure) {
+        ChallengeFailure.DISABLED -> "来源需要人机校验，未配置求解器"
+        ChallengeFailure.SOLVER_UNREACHABLE -> "来源需要人机校验，求解器不可用"
+        ChallengeFailure.UNRESOLVED -> "来源人机校验未通过"
     }
 
     private class SourceNotFound : RuntimeException("来源未加载")
@@ -356,6 +435,56 @@ internal class HostServer(
 
     private companion object {
         const val TOKEN_HEADER = "X-ComicAtlas-Token"
-        const val PAGE_CACHE_MILLIS = 5 * 60 * 1000L
+        const val CHAPTER_CACHE_MILLIS = 5 * 60 * 1000L
+        const val DETAIL_CACHE_MILLIS = 10 * 60 * 1000L
+        const val PAGE_CACHE_MILLIS = 30 * 60 * 1000L
+        const val LOCK_CACHE_MILLIS = 10 * 60 * 1000L
+        const val CHAPTER_CACHE_ENTRIES = 64
+        const val DETAIL_CACHE_ENTRIES = 64
+        const val PAGE_CACHE_ENTRIES = 64
+        const val LOCK_CACHE_ENTRIES = 256
+        val STALE_IMAGE_STATUSES = setOf(401, 403, 404, 410)
+        const val WORKER_THREADS = 16
+    }
+}
+
+/** 有界 TTL 缓存：读取时校验过期，写入时淘汰最久未访问项。 */
+private class TtlCache<K, V>(
+    private val maxEntries: Int,
+    private val ttlMillis: Long,
+    private val now: () -> Long,
+) {
+    private class Entry<V>(val value: V, val storedAt: Long)
+
+    private val entries = object : LinkedHashMap<K, Entry<V>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, Entry<V>>?): Boolean =
+            size > maxEntries
+    }
+
+    @Synchronized
+    fun get(key: K): V? {
+        val entry = entries[key] ?: return null
+        if (now() - entry.storedAt > ttlMillis) {
+            entries.remove(key)
+            return null
+        }
+        return entry.value
+    }
+
+    @Synchronized
+    fun put(key: K, value: V) {
+        entries[key] = Entry(value, now())
+    }
+
+    @Synchronized
+    fun remove(key: K) {
+        entries.remove(key)
+    }
+
+    @Synchronized
+    fun getOrPut(key: K, create: () -> V): V {
+        val entry = entries[key]
+        if (entry != null && now() - entry.storedAt <= ttlMillis) return entry.value
+        return create().also { entries[key] = Entry(it, now()) }
     }
 }

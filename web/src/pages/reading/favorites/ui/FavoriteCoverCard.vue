@@ -13,8 +13,11 @@ defineEmits<{ toggleFavorite: [item: FavoriteItem] }>()
     :open-label="`${item.lastReadChapterId ? '继续阅读' : '查看'}《${item.comicTitle}》${item.lastReadPageNumber ? `，上次读到第 ${item.lastReadPageNumber} 页` : ''}`"
     :item="{ title: item.comicTitle, cover: item.previewUrl || '' }"
     :metadata="item.lastReadPageNumber ? [`上次读到第 ${item.lastReadPageNumber} 页`] : []"
-    :details-to="`/comic/${item.comicId}`"
-    :to="item.lastReadChapterId ? `/reader/${encodeURIComponent(item.lastReadChapterId)}` : `/comic/${item.comicId}`"
+    :to="
+      item.lastReadChapterId
+        ? `/reader/${encodeURIComponent(item.lastReadChapterId)}?origin=favorites`
+        : `/comic/${item.comicId}`
+    "
     @toggle-favorite="$emit('toggleFavorite', item)"
   />
 </template>

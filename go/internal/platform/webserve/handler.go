@@ -5,7 +5,9 @@ package webserve
 import (
 	"bytes"
 	"io/fs"
+	"net"
 	"net/http"
+	"net/url"
 	"path"
 	"strings"
 )
@@ -34,7 +36,7 @@ func newHandler(assets fs.FS, role Role, managementURL string, api http.Handler)
 		if requestPath == managementEntry {
 			target := "/manage"
 			if role == Reading {
-				target = managementURL
+				target = readingManagementURL(r, managementURL)
 			}
 			http.Redirect(w, r, target, http.StatusFound)
 			return
@@ -69,6 +71,44 @@ func newHandler(assets fs.FS, role Role, managementURL string, api http.Handler)
 			http.NotFound(w, r)
 		}
 	})
+}
+
+// readingManagementURL 把回环管理地址换成本次请求的主机，使局域网设备从阅读页进入管理端。
+// 管理端绑定具体地址时保留配置地址，不按请求主机猜测。
+func readingManagementURL(request *http.Request, configured string) string {
+	parsed, err := url.Parse(configured)
+	if err != nil || parsed.Hostname() == "" {
+		return configured
+	}
+	ip := net.ParseIP(parsed.Hostname())
+	if ip == nil || !ip.IsLoopback() && !ip.IsUnspecified() {
+		return configured
+	}
+	requestHost := requestLocalHost(request)
+	if requestHost == "" {
+		return configured
+	}
+	if port := parsed.Port(); port != "" {
+		parsed.Host = net.JoinHostPort(requestHost, port)
+	} else {
+		parsed.Host = requestHost
+	}
+	return parsed.String()
+}
+
+// requestLocalHost 返回客户端实际连接的本机地址，避免信任可伪造的 Host 头；
+// 非标准服务器没有写入连接上下文时退回请求 Host。
+func requestLocalHost(request *http.Request) string {
+	if address, ok := request.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+		if host, _, err := net.SplitHostPort(address.String()); err == nil && host != "" {
+			return host
+		}
+	}
+	host := strings.Trim(request.Host, "[]")
+	if splitHost, _, err := net.SplitHostPort(request.Host); err == nil {
+		host = splitHost
+	}
+	return host
 }
 
 func validStaticPath(r *http.Request) bool {

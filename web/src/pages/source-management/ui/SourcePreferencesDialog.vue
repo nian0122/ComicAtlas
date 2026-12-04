@@ -23,13 +23,40 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const notice = ref('')
+const confirmingDiscard = ref(false)
+const savedSnapshot = ref('')
 const editable = computed(() => items.value.some((item) => item.type !== 'info' && Boolean(item.key)))
+const dirty = computed(
+  () => props.open && !loading.value && items.value.length > 0 && snapshot() !== savedSnapshot.value,
+)
+
+function snapshot() {
+  const keys = Object.keys(values).sort()
+  return JSON.stringify(keys.map((key) => [key, values[key]]))
+}
 
 function reset() {
   items.value = []
   for (const key of Object.keys(values)) delete values[key]
   error.value = ''
   notice.value = ''
+  confirmingDiscard.value = false
+  savedSnapshot.value = ''
+}
+
+/** 关闭前先确认未保存修改；保存中由 AppDialog 的 busy 挡住 Esc、遮罩与关闭按钮。 */
+function requestClose() {
+  if (saving.value) return
+  if (dirty.value) {
+    confirmingDiscard.value = true
+    return
+  }
+  emit('close')
+}
+
+function discard() {
+  confirmingDiscard.value = false
+  emit('close')
 }
 
 function defaultValue(item: OnlineSourcePreference): OnlineSourcePreferenceValue {
@@ -50,6 +77,7 @@ async function load() {
       if (item.type === 'info') continue
       values[item.key] = defaultValue(item)
     }
+    savedSnapshot.value = snapshot()
   } catch (cause) {
     if (cause instanceof ApiError && cause.status === 501) {
       items.value = []
@@ -125,6 +153,7 @@ async function save() {
       if (item.type === 'info') continue
       values[item.key] = defaultValue(item)
     }
+    savedSnapshot.value = snapshot()
     notice.value = '设置已保存'
   } catch (cause) {
     error.value = getApiErrorMessage(cause, '来源设置保存失败')
@@ -139,7 +168,8 @@ async function save() {
     :open="open"
     :title="`来源设置${sourceName ? ` · ${sourceName}` : ''}`"
     size="compact"
-    @close="emit('close')"
+    :busy="saving"
+    @close="requestClose()"
   >
     <div class="preferences-body" data-testid="source-preferences-dialog">
       <div v-if="loading" class="mw-loading" role="status">正在读取来源设置…</div>
@@ -235,16 +265,27 @@ async function save() {
       </template>
     </div>
     <footer class="mw-dialog-footer">
-      <button class="mw-button" type="button" @click="emit('close')">关闭</button>
-      <button
-        class="mw-button mw-button-primary"
-        type="button"
-        :disabled="loading || saving || !editable"
-        data-testid="source-preferences-save"
-        @click="save()"
-      >
-        {{ saving ? '保存中…' : '保存' }}
-      </button>
+      <template v-if="!confirmingDiscard">
+        <button class="mw-button" type="button" @click="requestClose()">关闭</button>
+        <button
+          class="mw-button mw-button-primary"
+          type="button"
+          :disabled="loading || saving || !editable"
+          data-testid="source-preferences-save"
+          @click="save()"
+        >
+          {{ saving ? '保存中…' : '保存' }}
+        </button>
+      </template>
+      <div v-else class="preferences-discard" role="alert" data-testid="source-preferences-discard-prompt">
+        <p>有未保存的设置修改，关闭后会丢失。</p>
+        <div class="preferences-discard-actions">
+          <button class="mw-button mw-button-primary" @click="confirmingDiscard = false">继续编辑</button>
+          <button class="mw-button mw-button-danger" data-testid="source-preferences-discard" @click="discard()">
+            放弃修改
+          </button>
+        </div>
+      </div>
     </footer>
   </AppDialog>
 </template>
@@ -296,7 +337,7 @@ async function save() {
   grid-column: 1 / -1;
   margin: 4px 0 0;
   color: var(--atlas-faint);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.6;
 }
 .preference-copy {
@@ -311,7 +352,7 @@ async function save() {
 .preference-summary {
   margin: 4px 0 0;
   color: var(--atlas-faint);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.6;
 }
 .preference-control {
@@ -322,8 +363,8 @@ async function save() {
 .preference-control input[type='text'],
 .preference-control .app-select-trigger {
   width: 220px;
-  height: 32px;
-  min-height: 32px;
+  height: 34px;
+  min-height: 34px;
   border: 1px solid var(--atlas-control-border);
   border-radius: var(--atlas-radius-control);
   background: var(--atlas-control-fill);
@@ -356,6 +397,30 @@ async function save() {
   gap: 8px;
   color: var(--atlas-muted);
   font-size: 12px;
+}
+.preferences-discard {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--atlas-error) 40%, var(--atlas-line));
+  border-radius: var(--atlas-radius-control);
+  background: var(--atlas-error-surface);
+}
+.preferences-discard p {
+  margin: 0 0 10px;
+  color: var(--atlas-text);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.preferences-discard-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+@media (pointer: coarse) {
+  .preference-control input[type='text'],
+  .preference-control .app-select-trigger {
+    min-height: 44px;
+  }
 }
 @media (max-width: 640px) {
   .preference-row {

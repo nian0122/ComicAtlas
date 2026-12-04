@@ -4,11 +4,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { comicApi } from '@/entities/comic'
 import { useHistoryStore } from '@/entities/history'
 import { getApiErrorMessage } from '@/shared/api/http'
-import { ReadingIcon } from '@/shared/ui/reading'
+import { ReadingIcon, VideoSeekBar } from '@/shared/ui/reading'
 import { AppDialog } from '@/shared/ui/dialog'
 import { useReadingNavigation } from '@/features/reading-navigation'
 import { useScreenWakeLock } from '@/shared/lib/screen-wake-lock'
-import { formatTime, isVideoItem, sourceOf } from '../model/feed'
+import { formatTime } from '@/shared/lib/video-time'
+import { isVideoItem, sourceOf } from '../model/feed'
 import { useChapterFeed } from '../model/use-chapter-feed'
 import { useFeedSwipe } from '../model/use-feed-swipe'
 import { useVideoPlayback } from '../model/use-video-playback'
@@ -37,15 +38,20 @@ const {
 } = useChapterFeed()
 
 const stage = ref<HTMLElement>(),
+  titleEl = ref<HTMLElement>(),
+  playButton = ref<HTMLButtonElement>(),
+  contentInset = ref(0),
   ready = ref(false),
   isSliding = ref(false),
   slideDirection = ref<'up' | 'down'>('up'),
   cue = ref(''),
   notice = ref(''),
+  noticeRole = ref<'alert' | 'status'>('alert'),
   saveError = ref(''),
   comicTitle = ref('')
 
 const playbackRates = [0.5, 1, 1.25, 1.5, 2] as const
+const DOUBLE_TAP_MS = 320
 const currentVideo = computed(() => isVideoItem(current.value))
 const stageRatio = computed(() => {
   if (!currentVideo.value) return 9 / 16
@@ -90,7 +96,6 @@ const {
   onSeekInput,
   onSeekEnd,
   seekBy,
-  onSeekKeydown,
   openSpeed,
   closeSpeed,
   selectRate,
@@ -98,10 +103,24 @@ const {
 const { reactionReady, reactionPending, currentReaction, burst, loadReaction, toggleReaction, showBurst, clearBurst } =
   useMediaReactions(current, showNotice)
 const frameKey = computed(() => (current.value ? `${current.value.id}:${imageVersion.value}` : 'empty'))
-const progressPercent = computed(() =>
-  duration.value > 0 ? Math.min(100, Math.max(0, (currentTime.value / duration.value) * 100)) : 0,
-)
 const showDots = computed(() => !currentVideo.value && items.value.length <= 9)
+
+/** 视频以 contain 居中时，画面上下多出的黑边；手机上用它把文案锚回画面底边。 */
+function updateContentInset(): void {
+  const element = stage.value
+  if (!element) {
+    contentInset.value = 0
+    return
+  }
+  const width = element.clientWidth,
+    height = element.clientHeight,
+    ratio = stageRatio.value
+  if (!width || !height || ratio <= 0) {
+    contentInset.value = 0
+    return
+  }
+  contentInset.value = Math.max(0, (height - Math.min(height, width / ratio)) / 2)
+}
 
 const swipe = useFeedSwipe({
   hasPrevious,
@@ -133,6 +152,7 @@ let openSequence = 0,
   noticeTimer: ReturnType<typeof setTimeout> | undefined,
   tapTimer: ReturnType<typeof setTimeout> | undefined,
   saveTimer: ReturnType<typeof setTimeout> | undefined,
+  stageObserver: ResizeObserver | undefined,
   saveChain = Promise.resolve(),
   lastTouchTap = 0,
   lastTapAt = 0,
@@ -156,10 +176,10 @@ function onImageError(): void {
   mediaError.value = '图片无法加载，请重试'
 }
 
-/** 单指单击延迟 280ms，双击取消单击并点赞；位置用于心形反馈。 */
+/** 单击延迟 320ms，双击取消单击并点赞；位置用于心形反馈。 */
 function handleTap(point: { x: number; y: number }): void {
   const now = performance.now()
-  if (now - lastTapAt < 280) {
+  if (now - lastTapAt < DOUBLE_TAP_MS) {
     lastTapAt = 0
     clearTimeout(tapTimer)
     tapTimer = undefined
@@ -172,10 +192,11 @@ function handleTap(point: { x: number; y: number }): void {
     tapTimer = undefined
     lastTapAt = 0
     if (currentVideo.value) togglePlayback()
-  }, 280)
+  }, DOUBLE_TAP_MS)
 }
 
 function doubleTap(point: { x: number; y: number }): void {
+  if (!reactionReady.value || reactionPending.value || mediaError.value) return
   const bounds = stage.value?.getBoundingClientRect()
   if (!bounds) return
   const x = Math.min(bounds.width - 24, Math.max(24, point.x - bounds.left))
@@ -196,6 +217,7 @@ function touchStart(event: TouchEvent): void {
 }
 
 function onTouchMoveStage(event: TouchEvent): void {
+  if (event.touches.length > 1) return
   if (event.target instanceof Element && event.target.closest('input[type="range"]')) return
   event.preventDefault()
   onTouchMove(event)
@@ -227,7 +249,8 @@ function showCue(text: string): void {
   cueTimer = setTimeout(() => (cue.value = ''), 1600)
 }
 
-function showNotice(text: string): void {
+function showNotice(text: string, tone: 'alert' | 'status' = 'alert'): void {
+  noticeRole.value = tone
   notice.value = text
   clearTimeout(noticeTimer)
   noticeTimer = setTimeout(() => (notice.value = ''), 2600)
@@ -285,9 +308,16 @@ async function loadComicTitle(id: string): Promise<void> {
 }
 
 function onWheel(event: WheelEvent): void {
-  if (speedOpen.value || Math.abs(event.deltaY) < 12 || Date.now() - lastWheel < 450) return
+  if (event.ctrlKey || speedOpen.value || Math.abs(event.deltaY) < 12 || Date.now() - lastWheel < 450) return
+  event.preventDefault()
   lastWheel = Date.now()
   void move(event.deltaY > 0 ? 1 : -1)
+}
+
+function enterNextChapter(): void {
+  const nextChapterId = chapter.value?.nextChapterId
+  if (!nextChapterId) return
+  void router.replace({ name: 'reader-video', params: { chapterId: nextChapterId }, query: {} })
 }
 
 async function toggleFullscreen(): Promise<void> {
@@ -351,11 +381,17 @@ async function open(): Promise<void> {
   pauseCurrent()
   resetMediaState()
   const ok = await load(chapterId, mediaId)
-  if (sequence !== openSequence || !ok) return
+  if (sequence !== openSequence) return
+  if (!ok) {
+    await nextTick()
+    titleEl.value?.focus({ preventScroll: true })
+    return
+  }
   ready.value = true
   syncRoute()
   await nextTick()
   if (sequence !== openSequence) return
+  titleEl.value?.focus({ preventScroll: true })
   schedulePersist()
   void loadReaction()
   void playCurrent()
@@ -369,6 +405,26 @@ watch(
   },
   { immediate: true },
 )
+
+/** 关闭倍速面板后把焦点交给常驻播放键，避免 Space 又触发“更多”按钮。 */
+watch(speedOpen, async (open) => {
+  if (open) return
+  await nextTick()
+  window.setTimeout(() => {
+    if (playButton.value && !playButton.value.disabled) playButton.value.focus({ preventScroll: true })
+  }, 0)
+})
+
+watch(stage, (element) => {
+  stageObserver?.disconnect()
+  if (element && typeof ResizeObserver !== 'undefined') {
+    stageObserver = new ResizeObserver(updateContentInset)
+    stageObserver.observe(element)
+  }
+  void nextTick(updateContentInset)
+})
+
+watch([stageRatio, () => current.value?.id], () => void nextTick(updateContentInset))
 
 watch(
   () => route.query.media,
@@ -406,11 +462,13 @@ onMounted(() => {
   document.body.style.overflow = 'hidden'
   document.addEventListener('keydown', keydown)
   window.addEventListener('pagehide', pagehide)
+  updateContentInset()
 })
 
 onBeforeUnmount(() => {
   persist()
   openSequence++
+  stageObserver?.disconnect()
   clearTimeout(saveTimer)
   clearTimeout(slideTimer)
   clearTimeout(cueTimer)
@@ -436,7 +494,10 @@ function leave(): void {
 </script>
 
 <template>
-  <div class="ca-scope feed-page" @wheel.prevent="onWheel">
+  <main class="ca-scope feed-page" aria-labelledby="feed-title" @wheel="onWheel">
+    <h1 id="feed-title" ref="titleEl" class="ca-sr-only" tabindex="-1">
+      {{ comicTitle || chapterTitle || '短视频' }}<template v-if="items.length"> · 第 {{ index + 1 }} 项</template>
+    </h1>
     <section v-if="loading" class="feed-state" aria-busy="true" aria-label="短视频加载中">
       <p role="status">正在加载…</p>
       <button class="feed-state-button is-quiet" @click="leave">返回漫画阅读</button>
@@ -448,14 +509,17 @@ function leave(): void {
     </section>
     <section v-else-if="!current" class="feed-state">
       <p>本章暂无可播放内容</p>
+      <button v-if="chapter?.nextChapterId" class="feed-state-button" @click="enterNextChapter">进入下一章</button>
       <button class="feed-state-button is-quiet" @click="leave">返回漫画阅读</button>
     </section>
     <div
       v-else
       ref="stage"
       class="feed-stage"
-      :style="{ '--stage-ratio': String(stageRatio) }"
+      :style="{ '--stage-ratio': String(stageRatio), '--video-content-inset': `${contentInset}px` }"
+      role="region"
       aria-label="短视频阅读内容"
+      tabindex="-1"
       @click="onStageClick"
       @touchstart="touchStart"
       @touchmove="onTouchMoveStage"
@@ -485,6 +549,7 @@ function leave(): void {
               preload="auto"
               loop
               draggable="false"
+              aria-label="章节视频"
               @loadedmetadata="onLoadedMetadata"
               @timeupdate="onTimeUpdate"
               @loadstart="onVideoLoadStart"
@@ -543,16 +608,16 @@ function leave(): void {
       >
         <span aria-hidden="true" />
       </div>
-      <div v-if="mediaError" class="feed-error" role="alert">
-        <p>{{ mediaError }}</p>
+      <div v-if="mediaError" class="feed-error">
+        <p role="alert">{{ mediaError }}</p>
         <div class="feed-error-actions">
           <button class="feed-state-button" @click.stop="retryMedia">重试</button>
-          <button v-if="items.length > 1" class="feed-state-button is-quiet" @click.stop="move(1)">下一条</button>
+          <button v-if="hasNext" class="feed-state-button is-quiet" @click.stop="move(1)">下一条</button>
           <button class="feed-state-button is-quiet" @click.stop="leave">返回阅读</button>
         </div>
       </div>
       <button
-        v-else-if="currentVideo && !isPlaying && !isBuffering"
+        v-else-if="currentVideo && !isPlaying && !isBuffering && !isSeeking"
         class="feed-play"
         aria-label="播放视频"
         @click.stop="togglePlayback"
@@ -576,6 +641,16 @@ function leave(): void {
         <span class="feed-counter" aria-live="polite"
           ><b>{{ index + 1 }}</b> / {{ items.length }}</span
         >
+        <button
+          v-if="currentVideo"
+          ref="playButton"
+          class="feed-top-button"
+          :aria-label="isPlaying ? '暂停' : '播放'"
+          :disabled="Boolean(mediaError)"
+          @click.stop="togglePlayback"
+        >
+          <ReadingIcon :name="isPlaying ? 'pause' : 'play'" :size="21" />
+        </button>
         <button
           v-if="currentVideo"
           class="feed-top-button"
@@ -606,42 +681,30 @@ function leave(): void {
         >
           <ReadingIcon name="dislike" :size="31" />
         </button>
-        <button v-if="currentVideo" class="feed-rail-button" aria-label="更多" @click.stop="openSpeed">
+        <button v-if="currentVideo" class="feed-rail-button" aria-label="播放速度" @click.stop="openSpeed">
           <ReadingIcon name="more" :size="31" />
         </button>
       </aside>
       <div class="feed-caption">
-        <b>@{{ comicTitle || chapterTitle }}</b>
+        <b>{{ comicTitle || chapterTitle }}</b>
         <p>{{ chapterTitle }}</p>
-        <small v-if="currentVideo">{{ formatTime(currentTime) }} / {{ formatTime(duration) }}</small>
+        <small v-if="currentVideo && !isSeeking">{{ formatTime(currentTime) }} / {{ formatTime(duration) }}</small>
       </div>
       <div v-if="currentVideo" class="feed-progress-wrap">
-        <span v-if="isSeeking" class="feed-seek-time">{{ formatTime(currentTime) }} / {{ formatTime(duration) }}</span>
-        <div class="feed-progress-rail" aria-hidden="true">
-          <i :style="{ width: `${progressPercent}%` }" />
-        </div>
-        <input
-          class="feed-progress"
-          type="range"
-          min="0"
-          :max="duration || 0"
-          step="0.1"
-          :value="currentTime"
-          :disabled="duration <= 0"
-          :aria-valuetext="`${formatTime(currentTime)} / ${formatTime(duration)}`"
-          aria-label="播放进度"
-          @pointerdown="onSeekStart"
-          @input="onSeekInput"
-          @change="onSeekEnd"
-          @pointerup="onSeekEnd"
-          @keydown="onSeekKeydown"
+        <VideoSeekBar
+          :current="currentTime"
+          :duration="duration"
+          align="bottom"
+          @seekstart="onSeekStart"
+          @seek="onSeekInput"
+          @seekend="onSeekEnd"
         />
       </div>
       <div v-else-if="showDots" class="feed-dots" aria-hidden="true">
         <i v-for="(item, position) in items" :key="item.id" :class="{ on: position === index }" />
       </div>
       <div v-if="cue" class="feed-cue" role="status">{{ cue }}</div>
-      <div v-if="notice" class="feed-notice" role="alert">{{ notice }}</div>
+      <div v-if="notice" class="feed-notice" :role="noticeRole">{{ notice }}</div>
       <div v-if="saveError" class="feed-save-error" role="alert">
         <span>{{ saveError }}</span
         ><button class="feed-toast-action" @click="persist">重试保存</button>
@@ -663,13 +726,14 @@ function leave(): void {
           :key="rate"
           :class="{ on: playbackRate === rate }"
           :aria-pressed="playbackRate === rate"
+          :autofocus="playbackRate === rate"
           @click="selectRate(rate)"
         >
           {{ formatRate(rate) }}×
         </button>
       </div>
     </AppDialog>
-  </div>
+  </main>
 </template>
 
 <style scoped>
@@ -678,21 +742,29 @@ function leave(): void {
   --reader-bone: #f2f0ec;
   --reader-panel: #0e0e0d;
   --reader-muted: #8e8b86;
+  --reader-tool: #cfcbc4;
   position: fixed;
   inset: 0;
   z-index: 60;
   overflow: hidden;
   background: #000;
   color: var(--reader-bone);
-  touch-action: none;
+  touch-action: pinch-zoom;
   overscroll-behavior: none;
   user-select: none;
+}
+.feed-page button:not(:disabled) {
+  cursor: pointer;
 }
 .feed-stage {
   position: absolute;
   inset: 0;
   overflow: hidden;
   background: #000;
+}
+.feed-stage:focus-visible {
+  outline: 2px solid var(--reader-bone);
+  outline-offset: -4px;
 }
 @media (min-width: 900px) {
   .feed-stage {
@@ -768,7 +840,9 @@ function leave(): void {
   inset: 0;
   z-index: 2;
   pointer-events: none;
-  background: linear-gradient(transparent 62%, #000000c7 100%), linear-gradient(#00000080, transparent 18%);
+  background:
+    linear-gradient(transparent 50%, #000000d9 86%, #000000f2 100%),
+    linear-gradient(#000000b8 0%, #000000b8 8%, transparent 24%);
 }
 .feed-top {
   position: absolute;
@@ -780,7 +854,9 @@ function leave(): void {
   align-items: center;
   gap: 8px;
   color: #fff;
-  text-shadow: 0 1px 10px #000;
+  text-shadow:
+    0 1px 2px #000c,
+    0 0 12px #0009;
 }
 .feed-top-spacer {
   flex: 1;
@@ -795,7 +871,12 @@ function leave(): void {
   color: #fff;
   background: none;
   border: 0;
-  text-shadow: 0 1px 10px #000;
+  text-shadow:
+    0 1px 2px #000c,
+    0 0 12px #0009;
+}
+.feed-top-button:disabled {
+  opacity: 0.42;
 }
 .feed-counter {
   color: #ffffffd9;
@@ -830,17 +911,19 @@ function leave(): void {
   color: #fff;
   background: none;
   border: 0;
-  text-shadow: 0 1px 10px #000;
+  text-shadow:
+    0 1px 2px #000c,
+    0 0 12px #0009;
 }
 .feed-rail-button :deep(svg) {
-  filter: drop-shadow(0 1px 6px #0009);
+  filter: drop-shadow(0 1px 8px #000c);
 }
 .feed-rail-button.is-on :deep(svg) {
   fill: #f2f0ec;
   stroke: #f2f0ec;
 }
 .feed-rail-button:disabled {
-  opacity: 0.5;
+  opacity: 0.42;
 }
 .feed-caption {
   position: absolute;
@@ -849,7 +932,9 @@ function leave(): void {
   bottom: calc(50px + env(safe-area-inset-bottom));
   left: 16px;
   color: #fff;
-  text-shadow: 0 1px 10px #000;
+  text-shadow:
+    0 1px 2px #000c,
+    0 0 12px #0009;
 }
 .feed-caption b {
   display: block;
@@ -874,85 +959,19 @@ function leave(): void {
   font-size: 11px;
   letter-spacing: 0.06em;
 }
+@media (max-width: 899px) {
+  /* 横屏视频在竖屏里 letterbox 时，把文案锚回画面底边，而不是沉到屏幕底部。 */
+  .feed-caption {
+    bottom: max(calc(50px + env(safe-area-inset-bottom)), calc(var(--video-content-inset, 0px) - 86px));
+  }
+}
 .feed-progress-wrap {
   position: absolute;
   z-index: 4;
   right: 0;
-  bottom: 0;
+  bottom: env(safe-area-inset-bottom);
   left: 0;
   height: 44px;
-}
-.feed-progress-rail {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 2px;
-  background: color-mix(in srgb, var(--reader-bone) 22%, transparent);
-  pointer-events: none;
-}
-.feed-progress-rail i {
-  display: block;
-  height: 100%;
-  background: var(--reader-bone);
-}
-/* 视觉轨道仍贴屏幕底边；44px 命中盒向上覆盖，满足触控高度。 */
-.feed-progress {
-  appearance: none;
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 44px;
-  margin: 0;
-  padding: 0;
-  background: transparent;
-  cursor: pointer;
-}
-.feed-progress::-webkit-slider-runnable-track {
-  height: 44px;
-  background: transparent;
-}
-.feed-progress::-webkit-slider-thumb {
-  appearance: none;
-  width: 10px;
-  height: 10px;
-  margin-top: 17px;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-}
-.feed-progress::-moz-range-track {
-  height: 44px;
-  background: transparent;
-}
-.feed-progress::-moz-range-progress {
-  background: transparent;
-}
-.feed-progress::-moz-range-thumb {
-  width: 10px;
-  height: 10px;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-}
-.feed-progress:focus-visible {
-  outline: 2px solid var(--reader-bone);
-  outline-offset: -2px;
-}
-.feed-progress:disabled {
-  cursor: default;
-}
-.feed-seek-time {
-  position: absolute;
-  right: 16px;
-  bottom: 50px;
-  padding: 5px 8px;
-  color: #fff;
-  background: #000000a6;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
 }
 .feed-dots {
   position: absolute;
@@ -985,15 +1004,19 @@ function leave(): void {
   color: #f2f0ec;
   background: none;
   border: 0;
-  filter: drop-shadow(0 1px 18px #00000059);
+  filter: drop-shadow(0 2px 8px #000c) drop-shadow(0 0 2px #000);
   transform: translate(-50%, -50%);
+}
+.feed-play :deep(svg) {
+  fill: #f2f0ec;
+  stroke: #f2f0ec;
 }
 .feed-burst {
   position: absolute;
   z-index: 5;
   color: #f2f0ec;
   transform: translate(-50%, -50%);
-  animation: feed-burst 620ms ease-out forwards;
+  animation: feed-burst 520ms ease-out forwards;
   pointer-events: none;
 }
 .feed-burst :deep(svg) {
@@ -1015,7 +1038,7 @@ function leave(): void {
 .feed-buffering span {
   width: 28px;
   height: 28px;
-  border: 2px solid #ffffff47;
+  border: 2px solid #ffffffa6;
   border-top-color: #f2f0ec;
   border-radius: 50%;
   animation: feed-spin 720ms linear infinite;
@@ -1073,8 +1096,14 @@ function leave(): void {
   align-items: center;
   gap: 8px;
 }
+.feed-save-error {
+  top: calc(148px + env(safe-area-inset-top));
+}
 .feed-toast-action {
-  padding: 0 2px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 8px;
   color: #f2f0ec;
   background: none;
   border: 0;
@@ -1103,7 +1132,7 @@ function leave(): void {
 .feed-state p {
   max-width: 440px;
   margin: 0;
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 18px;
   letter-spacing: 0.1em;
   line-height: 1.8;
@@ -1123,11 +1152,18 @@ function leave(): void {
   border: 1px solid #ffffff24;
 }
 .feed-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  width: min(100%, 560px);
+  max-width: 100%;
+  margin: 0 auto;
   padding: 0;
   color: #f2f0ec;
   background: #111110f7;
   border: 1px solid #ffffff1f;
+  border-bottom: 0;
   border-radius: 0;
+  padding-bottom: max(0px, env(safe-area-inset-bottom));
 }
 .feed-sheet :deep(header) {
   height: 54px;
@@ -1136,7 +1172,7 @@ function leave(): void {
   border-bottom: 1px solid #ffffff12;
 }
 .feed-sheet :deep(h2) {
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   font-size: 15px;
   font-weight: 400;
   letter-spacing: 0.12em;
@@ -1152,7 +1188,7 @@ function leave(): void {
 }
 .feed-speeds button {
   height: 48px;
-  color: #cfcbc4;
+  color: var(--reader-tool);
   background: #171716;
   border: 1px solid #ffffff1a;
   font-size: 12px;
@@ -1184,13 +1220,10 @@ function leave(): void {
 }
 @media (max-width: 899px) {
   .feed-sheet {
-    position: fixed;
-    inset: auto 0 0;
     width: 100%;
     max-width: 100%;
     margin: 0;
     border-right: 0;
-    border-bottom: 0;
     border-left: 0;
   }
 }

@@ -14,7 +14,8 @@ export const useLibraryPage = defineStore('library-page', () => {
      * 恢复的滚动位置会按没有该区块的高度落点，整页随后下移。
      * 缓存放在页面状态里，返回时首帧即可按原高度渲染。
      */
-    recent = ref<HistoryEntry[]>([])
+    recent = ref<HistoryEntry[]>([]),
+    recentError = ref('')
   const key = computed(() =>
     JSON.stringify([
       query.value.keyword,
@@ -41,11 +42,13 @@ export const useLibraryPage = defineStore('library-page', () => {
     }
   }
   async function loadRecent() {
+    recentError.value = ''
     try {
       recent.value = (await historyApi.page(1, RECENT_PAGE_SIZE, 'local')).items
     } catch {
-      // 读取失败时保留上次的最近阅读，避免列表上方高度突然消失。
+      // 保留上次的最近阅读，并在列表上方给出可重试的失败说明。
+      recentError.value = '最近阅读暂时无法加载'
     }
   }
-  return { ...storeToRefs(catalog), query, status, recent, fetchPage, ensureLoaded, loadRecent }
+  return { ...storeToRefs(catalog), query, status, recent, recentError, fetchPage, ensureLoaded, loadRecent }
 })

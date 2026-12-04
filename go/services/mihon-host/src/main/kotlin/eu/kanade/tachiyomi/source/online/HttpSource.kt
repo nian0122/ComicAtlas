@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.source.online
 
+import eu.kanade.tachiyomi.network.HostUserAgent
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.Page
@@ -37,7 +38,7 @@ abstract class HttpSource : CatalogueSource {
     open val client: OkHttpClient get() = network.client
 
     protected open fun headersBuilder(): Headers.Builder =
-        Headers.Builder().add("User-Agent", System.getProperty("http.agent") ?: DEFAULT_USER_AGENT)
+        Headers.Builder().add("User-Agent", System.getProperty("http.agent") ?: HostUserAgent.DEFAULT)
 
     override fun toString(): String = "$name (${lang.uppercase()})"
 
@@ -84,8 +85,4 @@ abstract class HttpSource : CatalogueSource {
     abstract fun getMangaUrl(manga: SManga): String
 
     abstract fun getChapterUrl(chapter: SChapter): String
-
-    private companion object {
-        const val DEFAULT_USER_AGENT = "ComicAtlas-MihonHost/1"
-    }
 }

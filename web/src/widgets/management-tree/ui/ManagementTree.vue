@@ -46,10 +46,10 @@ const rows = computed<TreeRow[]>(() => [
   })),
 ])
 const activeKey = computed(() =>
-  props.catalogId
-    ? `catalog:${props.catalogId}`
-    : props.chapterId
-      ? `chapter:${props.chapterId}`
+  props.chapterId
+    ? `chapter:${props.chapterId}`
+    : props.catalogId
+      ? `catalog:${props.catalogId}`
       : `root:${props.rootId}`,
 )
 const root = ref<HTMLElement>()

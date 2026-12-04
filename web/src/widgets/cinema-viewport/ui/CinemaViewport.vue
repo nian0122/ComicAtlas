@@ -25,7 +25,13 @@ const props = defineProps<{
   measures: ReaderPageMeasures
   firstTapGuard?: boolean
 }>()
-const emit = defineEmits<{ position: [page: number]; toggle: []; prepareNext: []; chapterEnd: [value: boolean] }>()
+const emit = defineEmits<{
+  position: [page: number]
+  toggle: []
+  open: []
+  prepareNext: []
+  chapterEnd: [value: boolean]
+}>()
 const strip = ref<InstanceType<typeof ReaderStripStage>>()
 const paged = ref<InstanceType<typeof ReaderPagedStage>>()
 const width = ref(typeof window === 'undefined' ? 0 : window.innerWidth)
@@ -69,6 +75,7 @@ defineExpose({ jump, seek, next, previous, upgradeCurrent })
     :measures="measures"
     @position="emit('position', $event)"
     @toggle="emit('toggle')"
+    @open="emit('open')"
     @prepare-next="emit('prepareNext')"
     @chapter-end="emit('chapterEnd', $event)"
   />
@@ -88,6 +95,7 @@ defineExpose({ jump, seek, next, previous, upgradeCurrent })
     :first-tap-guard="firstTapGuard"
     @position="emit('position', $event)"
     @toggle="emit('toggle')"
+    @open="emit('open')"
     @prepare-next="emit('prepareNext')"
     @chapter-end="emit('chapterEnd', $event)"
   />

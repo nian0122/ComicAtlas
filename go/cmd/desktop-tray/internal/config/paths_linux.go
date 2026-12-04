@@ -8,26 +8,23 @@ import (
 	"path/filepath"
 )
 
-// ConfigRoot 返回固定配置根：${XDG_CONFIG_HOME:-~/.config}/comicatlas。
+// ConfigRoot 返回配置根：托盘程序所在目录（安装目录）。
 func ConfigRoot() (string, error) {
-	if base := os.Getenv("XDG_CONFIG_HOME"); base != "" {
-		return filepath.Join(base, "comicatlas"), nil
-	}
-	home, err := os.UserHomeDir()
+	executable, err := os.Executable()
 	if err != nil {
-		return "", fmt.Errorf("定位用户目录失败: %w", err)
+		return "", fmt.Errorf("定位程序路径失败: %w", err)
 	}
-	return filepath.Join(home, ".config", "comicatlas"), nil
+	if resolved, err := filepath.EvalSymlinks(executable); err == nil {
+		executable = resolved
+	}
+	return filepath.Dir(executable), nil
 }
 
-// DefaultDataRoot 返回默认数据根：${XDG_DATA_HOME:-~/.local/share}/comicatlas。
+// DefaultDataRoot 返回默认数据根：<安装目录>/library。
 func DefaultDataRoot() (string, error) {
-	if base := os.Getenv("XDG_DATA_HOME"); base != "" {
-		return filepath.Join(base, "comicatlas"), nil
-	}
-	home, err := os.UserHomeDir()
+	root, err := ConfigRoot()
 	if err != nil {
-		return "", fmt.Errorf("定位用户目录失败: %w", err)
+		return "", err
 	}
-	return filepath.Join(home, ".local", "share", "comicatlas"), nil
+	return filepath.Join(root, "library"), nil
 }

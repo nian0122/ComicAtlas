@@ -86,9 +86,11 @@ const storageHints = computed(() => {
     'UPLOAD_TASK_ACTIVE',
   ])
   const add = (name: string, blockers: string[]) => {
-    // 已有任务行时不再重复一条“任务正在执行”的原因。
+    // 已有任务行时不再重复一条“任务正在执行”的原因；没有可读原因时不留下空提示。
     if (storage.activeTasks.length && blockers.length && blockers.every((code) => taskCodes.has(code))) return
-    hints.push({ name, text: operationBlockers(blockers) })
+    const text = operationBlockers(blockers)
+    if (!text) return
+    hints.push({ name, text })
   }
   if (!storage.operations.generateLq.canSubmit) add('生成轻量副本', storage.operations.generateLq.blockers)
   if (!storage.operations.releaseHq.canSubmit) add('释放图片原件', storage.operations.releaseHq.blockers)
@@ -138,7 +140,7 @@ const storageScopeNote = computed(() => {
       <div class="mw-inspector-primary">
         <RouterLink
           v-if="row.kind !== 'catalog'"
-          class="mw-button mw-button-primary mw-inspector-read"
+          class="mw-button mw-inspector-read"
           :to="
             row.kind === 'chapter' || chapterId
               ? {
@@ -235,6 +237,7 @@ const storageScopeNote = computed(() => {
             ><button
               v-if="inspectingComic"
               class="mw-button"
+              title="重新登记媒体文件信息，不删除内容"
               :disabled="!writable || !storage.operations.refreshMetadata.canSubmit"
               @click="emit('refresh-metadata')"
             >
@@ -300,7 +303,8 @@ const storageScopeNote = computed(() => {
         <div class="mw-inspector-actions">
           <template v-if="inspectingComic">
             <button class="mw-button" :disabled="!writable" @click="emit('analysis', detail.id)">AI 候选分析</button
-            ><button class="mw-button" @click="emit('sidecar', detail.id)">侧车同步状态</button
+            ><button class="mw-button" title="把本地资料同步到作品目录旁的侧车文件" @click="emit('sidecar', detail.id)">
+              侧车同步状态</button
             ><button class="mw-button" :disabled="!writable" @click="emit('export')">导出整部漫画</button
             ><button class="mw-button" :disabled="!writable" @click="emit('move-directory')">
               移出整部漫画到文件夹

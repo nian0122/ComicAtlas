@@ -107,10 +107,10 @@ export function useManagedReactionFeed(options: ReactionFeedOptions) {
       hasLoaded.value = true
     } catch (e) {
       if (!disposed && current === generation) {
-        if (append) appendError.value = getApiErrorMessage(e, '追加本地收藏失败')
+        if (append) appendError.value = getApiErrorMessage(e, '追加本地标记失败')
         else {
           listFailed.value = true
-          error.value = getApiErrorMessage(e, '读取本地收藏失败')
+          error.value = getApiErrorMessage(e, '读取本地标记失败')
         }
       }
     } finally {

@@ -48,6 +48,10 @@ export function useWorkDownloads(deps: WorkDownloadsDeps) {
   const submittedTaskId = ref('')
   const taskByChapter = ref<Record<string, string>>({})
   const taskStates = ref<Record<string, DownloadTaskState>>({})
+  const pendingBatch = ref<{ keys: string[]; targetComicId: string; targetTitle: string } | null>(null)
+  const batchConfirmOpen = computed(() => Boolean(pendingBatch.value))
+  const batchConfirmCount = computed(() => pendingBatch.value?.keys.length ?? 0)
+  const batchConfirmTarget = computed(() => pendingBatch.value?.targetTitle ?? '')
   let pollTimer: ReturnType<typeof setInterval> | undefined
   let polling = false
   let generation = 0
@@ -119,10 +123,18 @@ export function useWorkDownloads(deps: WorkDownloadsDeps) {
 
   async function fetchActiveTasks(): Promise<Task[]> {
     const tasks: Task[] = []
+    const keyword = deps.selectedWork.value?.workKey ?? ''
     for (const status of activeStatuses) {
       let page = 1
       while (page <= 3) {
-        const result = await taskApi.list({ type: 'online_download', status, page, pageSize: 100 })
+        const result = await taskApi.list({
+          type: 'online_download',
+          status,
+          page,
+          pageSize: 100,
+          oldest: true,
+          keyword,
+        })
         tasks.push(...result.items)
         if (result.items.length < 100 || page * 100 >= result.total) break
         page += 1
@@ -215,6 +227,7 @@ export function useWorkDownloads(deps: WorkDownloadsDeps) {
   function reset() {
     generation += 1
     stopPolling()
+    pendingBatch.value = null
     binding.value = null
     bindingError.value = ''
     pendingTarget.value = null
@@ -314,26 +327,46 @@ export function useWorkDownloads(deps: WorkDownloadsDeps) {
     void submitDownloads([chapterKey], activeBinding.value.comicId)
   }
 
-  async function downloadSelected() {
-    if (!deps.downloads) return
-    if (!deps.selectedChapters.value.length || downloading.value) return
-    if (!activeBinding.value) {
-      openTargetPicker(deps.selectedChapters.value)
-      return
-    }
-    await submitDownloads(deps.selectedChapters.value, activeBinding.value.comicId)
-  }
-
-  async function downloadUndownloaded() {
-    if (!deps.downloads) return
-    if (downloading.value) return
-    const keys = undownloadedChapters.value.map((chapter) => chapter.key)
-    if (!keys.length) return
-    if (!activeBinding.value) {
+  /** 已绑定作品批量下载前先确认目标与章节数；未绑定仍走目标选择。 */
+  function requestBatchDownload(keys: string[]) {
+    const binding = activeBinding.value
+    if (!deps.downloads || !keys.length || downloading.value) return
+    if (!binding) {
       openTargetPicker(keys)
       return
     }
-    await submitDownloads(keys, activeBinding.value.comicId)
+    pendingBatch.value = {
+      keys: [...keys],
+      targetComicId: binding.comicId,
+      targetTitle: binding.title || '已绑定作品',
+    }
+  }
+
+  async function downloadSelected() {
+    if (!deps.downloads || downloading.value) return
+    const keys = deps.selectedChapters.value.filter(
+      (key) => !deps.chapterImports.value[key] && !deps.pendingImports.value.has(key) && !taskStates.value[key],
+    )
+    if (!keys.length) return
+    requestBatchDownload(keys)
+  }
+
+  async function downloadUndownloaded() {
+    if (!deps.downloads || downloading.value) return
+    const keys = undownloadedChapters.value.map((chapter) => chapter.key)
+    if (!keys.length) return
+    requestBatchDownload(keys)
+  }
+
+  async function confirmPendingBatch() {
+    const batch = pendingBatch.value
+    pendingBatch.value = null
+    if (!batch) return
+    await submitDownloads(batch.keys, batch.targetComicId)
+  }
+
+  function cancelPendingBatch() {
+    pendingBatch.value = null
   }
 
   /** 按章节列表顺序提交，任务引擎按创建顺序执行，保持批内阅读顺序。 */
@@ -390,7 +423,7 @@ export function useWorkDownloads(deps: WorkDownloadsDeps) {
         deps.selectedChapters.value = deps.selectedChapters.value.filter((key) => !submitted.includes(key))
       }
       const parts: string[] = []
-      if (imported) parts.push(`已入库 ${imported} 章`)
+      if (imported) parts.push(`已保存 ${imported} 章`)
       if (tasks.length) parts.push(`已提交 ${tasks.length} 个下载任务`)
       if (failures.length) parts.push(`${failures.length} 章提交失败`)
       downloadNotice.value = parts.join('，')
@@ -409,6 +442,12 @@ export function useWorkDownloads(deps: WorkDownloadsDeps) {
     binding,
     bindingError,
     activeBinding,
+    pendingBatch,
+    batchConfirmOpen,
+    batchConfirmCount,
+    batchConfirmTarget,
+    confirmPendingBatch,
+    cancelPendingBatch,
     pendingTarget,
     targetPickerOpen,
     targetMode,

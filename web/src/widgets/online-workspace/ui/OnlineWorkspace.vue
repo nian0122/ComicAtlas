@@ -1,13 +1,19 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useOnlineWorkspace } from '../model/use-online-workspace'
 import type { OnlineSurface } from '../model/surface'
+import type { WorkDetailModel } from '../model/use-work-detail'
 import OnlineBrowseView from './OnlineBrowseView.vue'
 import OnlineIcon from './OnlineIcon.vue'
 import OnlineState from './OnlineState.vue'
 import OnlineWorkStage from './OnlineWorkStage.vue'
 import SourceStage from './SourceStage.vue'
 
-const props = withDefaults(defineProps<{ surface?: OnlineSurface }>(), { surface: 'management' })
+const props = withDefaults(defineProps<{ surface?: OnlineSurface; workDetail?: WorkDetailModel }>(), {
+  surface: 'management',
+  workDetail: undefined,
+})
 const {
   state,
   stageExplicit,
@@ -44,7 +50,19 @@ const {
   inspectedSourceName,
 } = useOnlineWorkspace(props.surface)
 
-defineExpose({ refresh, refreshing, refreshable })
+const workOpen = computed(() => Boolean(state.value.work))
+const workSummary = computed(() => (state.value.work ? inspectedWork.value : null))
+
+defineExpose({
+  refresh,
+  refreshing,
+  refreshable,
+  workOpen,
+  workSummary,
+  workSourceId: computed(() => state.value.source),
+  workSourceName: inspectedSourceName,
+  closeWork,
+})
 </script>
 <template>
   <div class="online-workspace" :class="`online-workspace--${surface}`">
@@ -57,6 +75,13 @@ defineExpose({ refresh, refreshing, refreshable })
         :role="favorites.messageError ? 'alert' : 'status'"
       >
         {{ favoriteNotice }}
+        <RouterLink
+          v-if="surface === 'management' && favoriteNotice.includes('已收藏')"
+          :to="{ path: '/manage/favorites', query: { scope: 'online' } }"
+          class="online-favorite-status-link"
+          data-testid="online-favorite-toast-link"
+          >查看在线收藏</RouterLink
+        >
       </p>
 
       <OnlineState v-if="surface === 'reader' && sourcesLoading && !sources.length" :surface="surface" loading>
@@ -140,6 +165,7 @@ defineExpose({ refresh, refreshing, refreshable })
       :source-name="inspectedSourceName"
       :identity="workIdentity"
       :work="inspectedWork ?? { workKey: state.work, title: '', author: '', cover: '' }"
+      :model="workDetail"
       @close="closeWork()"
     />
   </div>
@@ -155,5 +181,16 @@ defineExpose({ refresh, refreshing, refreshable })
 }
 .online-favorite-status.is-error {
   color: var(--atlas-error);
+}
+.online-favorite-status-link {
+  margin-left: 8px;
+  color: var(--atlas-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--atlas-accent);
+  text-underline-offset: 2px;
+}
+.online-favorite-status-link:hover {
+  text-decoration-thickness: 2px;
 }
 </style>

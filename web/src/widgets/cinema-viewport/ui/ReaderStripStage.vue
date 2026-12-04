@@ -3,7 +3,7 @@ import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { WindowScroller } from 'vue-virtual-scroller'
 import type { MediaItemInfo, MediaPageSize } from '@/entities/media'
 import type { ReaderPageMeasures, ReaderQuality } from '@/features/reader-navigation'
-import { readerPageHeight } from '../model/reader-page-size'
+import { readerPageHeight, readerPageHeightRatio } from '../model/reader-page-size'
 import { useReaderImages } from '../model/use-reader-images'
 import ReaderPageSection from './ReaderPageSection.vue'
 
@@ -17,7 +17,13 @@ const props = defineProps<{
   preparedImage?: { source: string; url: string }
   measures: ReaderPageMeasures
 }>()
-const emit = defineEmits<{ position: [page: number]; toggle: []; prepareNext: []; chapterEnd: [value: boolean] }>()
+const emit = defineEmits<{
+  position: [page: number]
+  toggle: []
+  open: []
+  prepareNext: []
+  chapterEnd: [value: boolean]
+}>()
 
 const root = ref<HTMLElement>()
 const scroller = ref<Scroller>()
@@ -137,6 +143,11 @@ function itemSize(page: MediaItemInfo, index: number) {
   return readerPageHeight(page, width.value, props.gap, index === 0, props.measures.get(page))
 }
 
+/** 视频页按列宽铺排后可能高于视口，播放键要跟随视口而不是固定在这页中央。 */
+function tallPage(page: MediaItemInfo) {
+  return page.mediaType === 'video' && Math.round(width.value * readerPageHeightRatio(page)) > screenHeight.value
+}
+
 /**
  * 图片实际尺寸到达后修正页高，并让虚拟列表重算后续页偏移。
  * 视口上方的页变高时同步补偿滚动，避免正在读的页被推走。
@@ -178,14 +189,14 @@ function syncPosition() {
     emit('position', pinnedPage)
     return
   }
-  if (atChapterEnd) {
-    emit('position', props.pages.length)
-    return
-  }
-  const state = scroller.value?.getScroll()
-  if (!state) return
-  const index = scroller.value?.findItemIndex(state.start + (state.end - state.start) * 0.4) ?? 0
-  emit('position', index + 1)
+  const list = scroller.value
+  const state = list?.getScroll()
+  if (!list || !state) return
+  const last = props.pages.length - 1
+  const index = Math.max(0, Math.min(list.findItemIndex(state.start + (state.end - state.start) * 0.4), last))
+  // 末页只要进入可见区就插章末条，但不能因此把当前页改写成末页：视频页的 active 控制层依赖当前页。
+  const lastBottom = list.getItemOffset(last) + list.getItemSize(last)
+  emit('position', (atChapterEnd && lastBottom <= state.end + 1 ? last : index) + 1)
 }
 
 function releasePin() {
@@ -338,14 +349,18 @@ defineExpose({ jump, seek, upgradeCurrent })
           :src="images.get(index)?.source"
           :overlay-src="cache.overlaySource(item)"
           :visible="visiblePages.has(index)"
+          :active="index + 1 === current"
           :gap="gap && index > 0"
           :measured="measures.get(item)"
           :preloaded="cache.isLoaded(index)"
+          :tall="tallPage(item)"
           @upgrade="cache.upgrade(item, $event)"
           @image-settled="settleImage(index, images.get(index)?.source, $event)"
           @measured="measuredImage(item, $event)"
           @high-quality-loaded="cache.confirmHighQuality(item)"
           @high-quality-failed="cache.dropHighQuality(item)"
+          @toggle="emit('toggle')"
+          @open="emit('open')"
         />
       </template>
     </WindowScroller>

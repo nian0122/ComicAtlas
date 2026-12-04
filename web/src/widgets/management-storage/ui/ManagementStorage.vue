@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { AppSearch } from '@/shared/ui/search'
 import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
-import { computed } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { AppPagination, ManagementPagedFeed } from '@/shared/ui/pagination'
 import { operationBlockers, StorageUsageSummary, type Statistics, type StorageObject } from '@/entities/storage'
 import { comicCoverUrl } from '@/entities/comic'
@@ -69,6 +69,13 @@ const {
   loadMore,
 } = ranking
 const { current, chapters, chapterPage, chapterTotal, detailLoading, error, inspect, close } = detail
+const inspectorEl = ref<HTMLElement>()
+watch(current, async (value) => {
+  if (!value || !window.matchMedia('(max-width: 1050px)').matches) return
+  await nextTick()
+  inspectorEl.value?.scrollIntoView({ block: 'nearest' })
+  inspectorEl.value?.focus({ preventScroll: true })
+})
 
 const inventory = computed(() => props.statistics.inventory)
 const observation = computed(() => props.statistics.observation)
@@ -269,7 +276,17 @@ function signedBytes(value: number) {
         <button class="mw-button" @click="load()">重试读取作品占用</button>
       </div>
       <div v-else-if="!records.length" class="mw-empty">
-        <p>{{ attention ? '当前筛选下没有作品' : total ? '本页没有作品，请刷新列表' : '没有匹配的作品' }}</p>
+        <ManagementIcon name="storage" :size="40" />
+        <h2>{{ attention ? '当前筛选下没有作品' : total ? '本页没有作品' : '还没有可统计的作品' }}</h2>
+        <p>
+          {{
+            attention
+              ? '清除筛选后查看全部作品。'
+              : total
+                ? '请刷新列表后重试。'
+                : '导入漫画后，这里会按登记占用显示排行。'
+          }}
+        </p>
         <button v-if="attention" class="mw-button" @click="clearAttention">清除筛选</button>
       </div>
       <template v-else>
@@ -359,7 +376,13 @@ function signedBytes(value: number) {
         </ManagementPagedFeed>
       </template>
     </div>
-    <aside v-if="current || detailLoading" class="mw-storage-inspector" aria-label="作品占用详情">
+    <aside
+      v-if="current || detailLoading"
+      ref="inspectorEl"
+      class="mw-storage-inspector"
+      tabindex="-1"
+      aria-label="作品占用详情"
+    >
       <div class="mw-storage-inspector-head">
         <h3>作品占用</h3>
         <button class="mw-icon-button" aria-label="关闭作品占用详情" @click="close">
@@ -479,7 +502,7 @@ function signedBytes(value: number) {
   background: var(--atlas-text);
 }
 .mw-seg-covers {
-  background: var(--atlas-accent);
+  background: var(--atlas-faint);
 }
 .mw-seg-other {
   background: var(--atlas-warning);
@@ -708,7 +731,7 @@ function signedBytes(value: number) {
   gap: 6px;
   padding: 4px 9px;
   border: 1px solid var(--atlas-line);
-  border-radius: 999px;
+  border-radius: 3px;
   color: var(--atlas-muted);
   font-size: 11px;
 }
@@ -816,23 +839,6 @@ function signedBytes(value: number) {
   }
   .mw-storage-workspace.mw-storage-detail-open {
     grid-template-columns: minmax(0, 1fr) 300px;
-  }
-}
-@media (max-width: 1050px) {
-  .mw-storage-workspace.mw-storage-detail-open {
-    grid-template-columns: 1fr;
-  }
-  .mw-storage-inspector {
-    position: fixed;
-    right: 0;
-    top: 0;
-    bottom: 0;
-    width: min(360px, 100vw);
-    overflow-y: auto;
-    z-index: 12;
-    padding: 20px;
-    background: var(--atlas-surface);
-    border-left: 1px solid var(--atlas-line);
   }
 }
 @media (max-width: 760px) {
@@ -961,14 +967,12 @@ function signedBytes(value: number) {
   .mw-storage-detail-open {
     grid-template-columns: 1fr;
   }
+  /* 窄窗把详情放回文档流，避免一个没有 role、遮罩和焦点管理的假浮层。 */
   .mw-storage-inspector {
-    position: fixed;
-    right: 0;
-    top: 0;
-    bottom: 0;
-    width: min(340px, 100vw);
-    overflow-y: auto;
-    z-index: 12;
+    position: static;
+    width: auto;
+    max-height: none;
+    overflow: visible;
   }
 }
 @media (max-width: 760px) {

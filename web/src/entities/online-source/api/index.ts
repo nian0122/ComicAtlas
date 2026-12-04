@@ -21,6 +21,7 @@ import type {
   OnlineSearchRequest,
   OnlineSource,
   OnlineSourceFilter,
+  OnlineSourceLoginCookies,
   OnlineSourcePreferenceValue,
   OnlineSourcePreferences,
   OnlineWorkBinding,
@@ -48,6 +49,10 @@ export const onlineSourceApi = {
     request<OnlineSourcePreferences>(sourcePath(sourceId, '/preferences'), { signal }),
   savePreferences: (sourceId: string, values: Record<string, OnlineSourcePreferenceValue>) =>
     request<OnlineSourcePreferences>(sourcePath(sourceId, '/preferences'), { method: 'PUT', body: { values } }),
+  loginCookies: (sourceId: string, cookie: string) =>
+    request<OnlineSourceLoginCookies>(sourcePath(sourceId, '/login-cookies'), { method: 'PUT', body: { cookie } }),
+  clearLoginCookies: (sourceId: string) =>
+    request<void>(sourcePath(sourceId, '/login-cookies'), { method: 'DELETE', response: 'empty' }),
   detail: (sourceId: string, workKey: string, signal?: AbortSignal) =>
     request<OnlineMangaDetail>(sourcePath(sourceId, `/works/${encodeURIComponent(workKey)}`), { signal }),
   chapters: (sourceId: string, workKey: string, signal?: AbortSignal) =>

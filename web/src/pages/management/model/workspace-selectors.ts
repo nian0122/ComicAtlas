@@ -1,4 +1,4 @@
-import { comicCoverUrl, type ComicDetailVO, type NodePreview } from '@/entities/comic'
+import { comicCoverUrl, type ComicDetailVO, type NodePreview, type NodePreviewRef } from '@/entities/comic'
 import type { ChapterResponse } from '@/entities/chapter'
 import type { StorageObject, StorageQuery } from '@/entities/storage'
 import type { FileRow } from '@/widgets/management-files'
@@ -6,6 +6,32 @@ import type { LibraryFilters } from './library-filters'
 
 export const NODE_PAGE_SIZE = 50
 export const LIBRARY_PAGE_SIZE = 20
+/** 预览接口单次最多接收的目录/章节节点数。 */
+export const PREVIEW_BATCH_SIZE = 50
+
+/** 只补尚无预览的目录/章节行，并按预览接口的单次上限切批。 */
+export function buildPreviewBatches(rows: FileRow[], previews: ReadonlyMap<string, NodePreview>): NodePreviewRef[][] {
+  const pending: NodePreviewRef[] = []
+  for (const row of rows) {
+    if (row.kind !== 'catalog' && row.kind !== 'chapter') continue
+    if (previews.has(row.kind + ':' + row.id)) continue
+    pending.push({ type: row.kind, id: row.id })
+  }
+  const batches: NodePreviewRef[][] = []
+  for (let start = 0; start < pending.length; start += PREVIEW_BATCH_SIZE)
+    batches.push(pending.slice(start, start + PREVIEW_BATCH_SIZE))
+  return batches
+}
+
+/** 分批取回预览后合并，保留先前页块已取到的结果。 */
+export function mergePreviews(
+  current: ReadonlyMap<string, NodePreview>,
+  incoming: readonly NodePreview[],
+): Map<string, NodePreview> {
+  const merged = new Map(current)
+  for (const item of incoming) merged.set(item.type + ':' + item.id, item)
+  return merged
+}
 
 /** 目录/章节行需要携带 sortOrder 参与同级排序，FileRow 对外不暴露该字段。 */
 type OrderedRow = FileRow & { order: number }

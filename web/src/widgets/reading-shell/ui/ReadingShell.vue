@@ -3,8 +3,10 @@ import { ref, watch, onBeforeUnmount } from 'vue'
 import { RouterView, RouterLink, useRoute } from 'vue-router'
 import { AppButton } from '@/shared/ui/button'
 import { ReadingIcon } from '@/shared/ui/reading'
+import ReadingHelpDialog from './ReadingHelpDialog.vue'
 const route = useRoute(),
   menu = ref(false),
+  helpOpen = ref(false),
   personal = ref<HTMLElement | null>(null),
   menuTrigger = ref<InstanceType<typeof AppButton> | null>(null)
 const links = [
@@ -54,19 +56,26 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
         >
       </nav>
       <div id="reading-header-actions" class="ca-header-actions"></div>
-      <div ref="personal" class="ca-personal" @keydown.esc="closeMenu()">
-        <AppButton
-          ref="menuTrigger"
-          variant="text"
-          icon-only
-          aria-label="个人菜单"
-          :aria-expanded="menu"
-          @click="menu = !menu"
-          ><ReadingIcon name="user"
-        /></AppButton>
-        <div v-if="menu" class="ca-personal-menu atlas-menu">
-          <RouterLink to="/history" class="atlas-menu-item" @click="menu = false">我的阅读历史</RouterLink>
-          <a href="/manage-entry" class="atlas-menu-item is-manage-item">漫画管理</a>
+      <div class="ca-header-right">
+        <div class="ca-header-help">
+          <AppButton variant="text" icon-only aria-label="阅读帮助" @click="helpOpen = true"
+            ><ReadingIcon name="info"
+          /></AppButton>
+        </div>
+        <div ref="personal" class="ca-personal" @keydown.esc="closeMenu()">
+          <AppButton
+            ref="menuTrigger"
+            variant="text"
+            icon-only
+            aria-label="个人菜单"
+            :aria-expanded="menu"
+            @click="menu = !menu"
+            ><ReadingIcon name="user"
+          /></AppButton>
+          <div v-if="menu" class="ca-personal-menu atlas-menu">
+            <RouterLink to="/history" class="atlas-menu-item" @click="menu = false">我的阅读历史</RouterLink>
+            <a href="/manage-entry" class="atlas-menu-item is-manage-item">漫画管理</a>
+          </div>
         </div>
       </div>
       <div id="reading-header-tools" class="ca-header-tools"></div>
@@ -81,6 +90,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
         ><ReadingIcon :name="link.icon" /><span>{{ link.name }}</span></RouterLink
       >
     </nav>
+    <ReadingHelpDialog :open="helpOpen" @close="helpOpen = false" />
   </div>
 </template>
 
@@ -129,7 +139,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   min-height: 44px;
   flex: none;
   color: var(--atlas-text);
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  /* 阅读端显示字面统一楷体；控件与元信息仍用无衬线。 */
+  font-family: var(--reader-display-font);
   text-decoration: none;
 }
 .ca-identity {
@@ -189,9 +200,19 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   background: var(--atlas-text);
   content: '';
 }
+.ca-header-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.ca-header-help .app-button {
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--atlas-muted);
+}
 .ca-personal {
   position: relative;
-  margin-left: auto;
 }
 .ca-personal .app-button {
   min-width: 44px;
@@ -247,7 +268,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
     flex-wrap: wrap;
   }
   .ca-header > .ca-identity,
-  .ca-header > .ca-personal {
+  .ca-header > .ca-header-right {
     margin-block: 6px;
   }
   .ca-identity {

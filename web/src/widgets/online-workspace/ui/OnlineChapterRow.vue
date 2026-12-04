@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, watch } from 'vue'
 import type { OnlineChapter } from '@/entities/online-source'
+import { chapterDisplayTitle } from '@/entities/chapter'
 import { formatDate, ManagementActionMenu } from '@/shared/ui/management'
 import type { OnlineSurface } from '../model/surface'
 import type { DownloadTaskState } from '../model/use-work-downloads'
@@ -17,6 +18,8 @@ const props = withDefaults(
     statusPending?: boolean
     read?: boolean
     bookmarked?: boolean
+    current?: boolean
+    currentPage?: number
     surface?: OnlineSurface
   }>(),
   {
@@ -25,6 +28,8 @@ const props = withDefaults(
     statusPending: false,
     read: false,
     bookmarked: false,
+    current: false,
+    currentPage: undefined,
     surface: 'management',
   },
 )
@@ -40,6 +45,10 @@ const emit = defineEmits<{
 }>()
 
 const reader = () => props.surface === 'reader'
+const chapterAria = computed(() => {
+  const title = chapterDisplayTitle(props.chapter.title)
+  return title ? `第 ${props.position} 话 · ${title}` : `第 ${props.position} 话`
+})
 const uploaded = computed(() => {
   const value = props.chapter.uploadedAt
   if (!value) return ''
@@ -91,6 +100,7 @@ watch(
     :class="{
       'is-selected': !reader() && selected,
       'is-read': read,
+      'is-current': current,
       'online-chapter-row--reader': reader(),
     }"
     :data-testid="`chapter-row-${chapter.key}`"
@@ -104,8 +114,8 @@ watch(
       @change="emit('toggle', chapter.key)"
     />
     <span class="online-chapter-number" aria-hidden="true">{{ position }}</span>
-    <button type="button" class="online-chapter-link" @click="emit('open', chapter)">
-      <span class="online-chapter-title">{{ chapter.title || '未命名章节' }}</span>
+    <button type="button" class="online-chapter-link" :aria-label="chapterAria" @click="emit('open', chapter)">
+      <span class="online-chapter-title">{{ chapterDisplayTitle(chapter.title) }}</span>
       <span class="online-chapter-meta">
         <small
           v-if="!reader() && imported"
@@ -125,13 +135,17 @@ watch(
           :data-testid="`chapter-state-${chapter.key}`"
           >已提交</small
         >
+        <small v-if="current" class="online-chapter-current">
+          在读<template v-if="currentPage"> · 第 {{ currentPage }} 页</template>
+        </small>
         <small v-if="bookmarked" class="online-chapter-bookmark" :data-testid="`chapter-bookmark-${chapter.key}`">
           <OnlineIcon name="tag" :size="12" />书签
         </small>
-        <small v-if="uploaded" class="online-chapter-date">{{ uploaded }}</small>
+        <small v-if="!reader() && uploaded" class="online-chapter-date">{{ uploaded }}</small>
       </span>
     </button>
     <ManagementActionMenu
+      v-if="!reader()"
       class="online-chapter-menu"
       icon-only
       compact
@@ -214,6 +228,10 @@ watch(
   background: var(--atlas-selected);
   box-shadow: inset 1px 0 0 var(--atlas-accent);
 }
+.online-chapter-row.is-current {
+  background: var(--atlas-surface);
+  box-shadow: inset 2px 0 0 var(--atlas-text);
+}
 .online-chapter-row input {
   flex: 0 0 auto;
   width: 16px;
@@ -285,6 +303,11 @@ watch(
   color: var(--atlas-muted);
   font-size: 11px;
 }
+.online-chapter-current {
+  color: var(--atlas-text);
+  font-size: 11px;
+  font-weight: 500;
+}
 .online-chapter-menu {
   flex: 0 0 auto;
 }
@@ -306,7 +329,7 @@ watch(
   text-underline-offset: 3px;
 }
 .online-chapter-row--reader .online-chapter-title {
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-family: var(--reader-display-font);
   letter-spacing: 0.08em;
 }
 .online-chapter-row--reader .online-chapter-meta {

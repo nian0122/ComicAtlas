@@ -10,6 +10,7 @@ import {
 import { ApiError, getApiErrorMessage } from '@/shared/api/http'
 import { createSessionCache } from '@/shared/lib/session-cache'
 import { activeFilterCount, decodeFilterChanges, encodeFilterChanges, sameFilterChanges } from './filters'
+import { buildResultPageBlocks, resultPageCount } from './result-pages'
 import { readSourceStageMemory, writeSourceStageMemory } from './source-memory'
 
 const PAGE_SIZE = 24
@@ -24,6 +25,7 @@ interface SourceFrameCache {
 
 interface SourceResultsCache {
   items: OnlineMangaSummary[]
+  pageStarts: number[]
   page: number
   hasNext: boolean
 }
@@ -59,6 +61,8 @@ export interface SourceStageFilters {
  */
 interface ResultState {
   items: Ref<OnlineMangaSummary[]>
+  /** 每次成功加载在 items 里的起始下标；页块按真实返回量切分。 */
+  pageStarts: Ref<number[]>
   page: Ref<number>
   hasNext: Ref<boolean>
   loading: Ref<boolean>
@@ -72,6 +76,7 @@ interface ResultState {
 function createResultState(): ResultState {
   return {
     items: ref([]),
+    pageStarts: ref([0]),
     page: ref(1),
     hasNext: ref(false),
     loading: ref(false),
@@ -122,6 +127,14 @@ export function useSourceStage(
   const loadMoreError = computed(() =>
     searchView.value ? searchState.loadMoreError.value : browseState.loadMoreError.value,
   )
+  /** 单源结果按每次加载的真实条数切页块，页码入口不假设固定每页条数。 */
+  const resultBlocks = computed(() =>
+    buildResultPageBlocks((searchView.value ? searchState : browseState).pageStarts.value, items.value),
+  )
+  const loadedPages = computed(() =>
+    searchView.value ? searchState.pageStarts.value.length : browseState.pageStarts.value.length,
+  )
+  const resultPages = computed(() => resultPageCount(loadedPages.value, hasNext.value))
   const activeCategoryTitle = computed(() => categories.value.find((item) => item.id === categoryId.value)?.title ?? '')
   const activeLabel = computed(() => {
     if (searching.value) return `搜索「${activeKeyword.value}」`
@@ -146,6 +159,7 @@ export function useSourceStage(
     state.generation += 1
     state.controller?.abort()
     state.items.value = []
+    state.pageStarts.value = [0]
     state.page.value = 1
     state.hasNext.value = false
     state.error.value = ''
@@ -180,6 +194,7 @@ export function useSourceStage(
     const state = mode === 'browse' ? browseState : searchState
     resultsCache.set(currentResultKey(mode), {
       items: state.items.value.map((item) => ({ ...item })),
+      pageStarts: [...state.pageStarts.value],
       page: state.page.value,
       hasNext: state.hasNext.value,
     })
@@ -190,6 +205,7 @@ export function useSourceStage(
     if (!cached) return false
     const state = mode === 'browse' ? browseState : searchState
     state.items.value = [...cached.items]
+    state.pageStarts.value = [...cached.pageStarts]
     state.page.value = cached.page
     state.hasNext.value = cached.hasNext
     state.error.value = ''
@@ -248,7 +264,16 @@ export function useSourceStage(
               controller.signal,
             )
       if (current !== state.generation) return
-      state.items.value = append ? [...state.items.value, ...result.items] : result.items
+      const previousCount = state.items.value.length
+      if (append) {
+        // 空页不推进页起点；首屏为空时追加也不能重复写入 0，否则页块切分会退化为空白。
+        if (result.items.length && previousCount > 0)
+          state.pageStarts.value = [...state.pageStarts.value, previousCount]
+        state.items.value = [...state.items.value, ...result.items]
+      } else {
+        state.items.value = result.items
+        state.pageStarts.value = [0]
+      }
       state.page.value = target
       state.hasNext.value = result.hasNext
       storeResults(mode)
@@ -472,9 +497,10 @@ export function useSourceStage(
   }
 
   function loadMore() {
-    if (loading.value || loadingMore.value || !hasNext.value) return
-    if (searchView.value) void fetchSearch(searchState.page.value + 1, true)
-    else void fetchBrowse(browseState.page.value + 1, true)
+    if (loading.value || loadingMore.value || !hasNext.value) return Promise.resolve()
+    return searchView.value
+      ? fetchSearch(searchState.page.value + 1, true)
+      : fetchBrowse(browseState.page.value + 1, true)
   }
 
   function retry() {
@@ -567,6 +593,9 @@ export function useSourceStage(
     hasFilters,
     appliedFilters,
     items,
+    resultBlocks,
+    loadedPages,
+    resultPages,
     hasNext,
     loading,
     loadingMore,

@@ -48,11 +48,18 @@ const language = ref('')
 const status = ref<ExtensionStatusFilter>('all')
 const page = ref(1)
 
-const languageOptions = computed(() => extensionLanguageOptions(props.views))
-const languageSelectOptions = computed<AppSelectOption[]>(() => [
-  { value: '', label: `全部语言（${props.views.length}）` },
-  ...languageOptions.value.map((option) => ({ value: option.label, label: `${option.label}（${option.count}）` })),
-])
+const queryScope = computed(() => filterExtensions(props.views, { query: query.value, language: '', status: 'all' }))
+const languageOptions = computed(() => extensionLanguageOptions(queryScope.value))
+const languageSelectOptions = computed<AppSelectOption[]>(() => {
+  const options = languageOptions.value.map((option) => ({
+    value: option.label,
+    label: `${option.label}（${option.count}）`,
+  }))
+  // 查询把已选语言收窄到 0 时仍保留该选项，避免触发器退回「请选择」却继续筛选。
+  if (language.value && !languageOptions.value.some((option) => option.label === language.value))
+    options.push({ value: language.value, label: `${language.value}（0）` })
+  return [{ value: '', label: `全部语言（${queryScope.value.length}）` }, ...options]
+})
 const filteredBase = computed(() =>
   filterExtensions(props.views, { query: query.value, language: language.value, status: 'all' }),
 )
@@ -205,8 +212,11 @@ watch(
           <button
             type="button"
             class="extension-open"
-            :aria-label="`查看 ${extensionDisplayName(view)}`"
+            :aria-label="`查看 ${extensionDisplayName(view)}${
+              view.installed ? (view.hasUpdate ? '，可更新' : '，已安装') : '，未安装'
+            }`"
             :aria-expanded="selectedPackage === view.packageName"
+            aria-controls="mw-inspector"
             @click="emit('inspect', view.packageName)"
           >
             <IdentityTile :name="extensionDisplayName(view)" :url="view.iconUrl" :size="40" />
@@ -250,7 +260,9 @@ watch(
             >
               {{ installLabel(view) }}
             </button>
-            <span v-else class="extension-installed"> <ManagementIcon name="check" :size="14" />已安装 </span>
+            <span v-else class="extension-open-hint" aria-hidden="true">
+              查看<ManagementIcon name="right" :size="13" />
+            </span>
           </div>
         </li>
       </ul>
@@ -283,19 +295,20 @@ watch(
 }
 .catalog-status {
   display: inline-flex;
-  padding: 2px;
+  padding: 0;
   border: 1px solid var(--atlas-line);
   border-radius: var(--atlas-radius-control);
   background: var(--atlas-surface);
 }
 .catalog-status button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 10px;
+  height: 38px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 0;
   background: none;
   color: var(--atlas-muted);
   font: inherit;
@@ -306,12 +319,21 @@ watch(
   color: var(--atlas-text);
 }
 .catalog-status button.active {
-  background: var(--atlas-raised);
+  background: none;
   color: var(--atlas-text);
+}
+.catalog-status button.active::after {
+  position: absolute;
+  right: 8px;
+  bottom: -1px;
+  left: 8px;
+  height: 2px;
+  background: var(--atlas-accent);
+  content: '';
 }
 .catalog-status button span {
   color: var(--atlas-faint);
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 .catalog-count {
@@ -364,7 +386,7 @@ watch(
 }
 .extension-row.is-selected {
   background: var(--atlas-selected);
-  box-shadow: inset 2px 0 0 var(--atlas-accent);
+  box-shadow: inset 1px 0 0 var(--atlas-accent);
 }
 .extension-open {
   display: flex;
@@ -423,9 +445,9 @@ watch(
   border: 1px solid var(--atlas-line);
   border-radius: 999px;
   color: var(--atlas-muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 400;
-  line-height: 18px;
+  line-height: 20px;
 }
 .extension-badge.is-update {
   border-color: color-mix(in srgb, var(--atlas-warning) 45%, var(--atlas-line));
@@ -438,10 +460,10 @@ watch(
   justify-content: flex-end;
   min-width: 96px;
 }
-.extension-installed {
+.extension-open-hint {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 2px;
   color: var(--atlas-faint);
   font-size: 12px;
 }
@@ -454,6 +476,11 @@ watch(
   margin-top: 16px;
   color: var(--atlas-muted);
   font-size: 11px;
+}
+@media (pointer: coarse) {
+  .catalog-status button {
+    min-height: 44px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .catalog-skeleton {

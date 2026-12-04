@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
-	"strconv"
 	"time"
 
 	sourcesapp "comicatlas.local/backend/internal/modules/sources/application"
@@ -237,6 +236,16 @@ func (application *Application) serveMihonCatalog(response http.ResponseWriter, 
 	if err != nil {
 		return applicationError(response, err)
 	}
+	writeData(response, mihonCatalogView(catalog, repository, installed))
+	return http.StatusOK
+}
+
+// mihonCatalogView 把目录转换成管理列表；来源 ID 与已安装快照统一用注册表格式，供前端按 ID 合并。
+func mihonCatalogView(
+	catalog sourcesdomain.MihonCatalog,
+	repository sourcesdomain.MihonRepositoryStatus,
+	installed []sourcesdomain.MihonExtension,
+) MihonCatalogView {
 	installedVersions := make(map[string]int64, len(installed))
 	for _, extension := range installed {
 		installedVersions[extension.PackageName] = extension.VersionCode
@@ -254,10 +263,11 @@ func (application *Application) serveMihonCatalog(response http.ResponseWriter, 
 			item.HasUpdate = entry.VersionCode > current
 		}
 		for _, source := range entry.Sources {
-			item.Sources = append(item.Sources, MihonSourceView{ID: strconv.FormatInt(source.ID, 10), Name: source.Name, Language: source.Language})
+			item.Sources = append(item.Sources, MihonSourceView{
+				ID: sourcesdomain.ExtensionSourceID(source.ID), Name: source.Name, Language: source.Language,
+			})
 		}
 		view.Extensions = append(view.Extensions, item)
 	}
-	writeData(response, view)
-	return http.StatusOK
+	return view
 }

@@ -48,7 +48,7 @@ function requestFor(group: RecycleGroup): BatchRequest {
       }
 }
 
-/** 本地收藏账本的回收：只复用冻结预览、确认令牌与提交顺序，弹窗由账本自己持有。 */
+/** 本地标记账本的回收：只复用冻结预览、确认令牌与提交顺序，弹窗由账本自己持有。 */
 export function useReactionRecycle(options: { writable: () => boolean; onRecycled: () => void | Promise<void> }) {
   const open = ref(false)
   const busy = ref(false)

@@ -143,21 +143,6 @@ func New(store ports.RuleStore, options Options) (*application.Service, *applica
 
 // registerAdapters 注册规则无法表达的编译期适配器；与规则源共用同一 ID 空间。
 func registerAdapters(registry *application.Registry, options Options) error {
-	client, err := fetch.New(fetch.Options{
-		Hosts: []string{"komiic.com", "img.komiic.com"}, Proxy: options.Proxy,
-		MaxImageBytes: options.ImageMaxBytes, StreamTimeout: options.ImageTimeout,
-		MaxConcurrent: 8,
-	})
-	if err != nil {
-		return err
-	}
-	source, err := adapters.NewKomiicSource(client)
-	if err != nil {
-		return err
-	}
-	if err = registry.Register(source); err != nil {
-		return err
-	}
 	ehentai, err := adapters.NewEHentaiSource(options.Proxy, options.ImageMaxBytes, options.ImageTimeout)
 	if err != nil {
 		return err

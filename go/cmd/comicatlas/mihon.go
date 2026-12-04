@@ -78,7 +78,16 @@ func mihonOptions(configuration config.Config, database *persistence.Database, q
 	if err != nil {
 		return options, nil, err
 	}
-	client, err := sourcesbootstrap.StartMihonHost(configuration.MihonHostJar, configuration.MihonJava, configuration.MihonDataDirectory, token)
+	client, err := sourcesbootstrap.StartMihonHost(sourcesbootstrap.MihonHostOptions{
+		JarPath:           configuration.MihonHostJar,
+		JavaPath:          configuration.MihonJava,
+		DataDirectory:     configuration.MihonDataDirectory,
+		Token:             token,
+		Proxy:             configuration.SourceProxy,
+		ChallengeSolver:   configuration.MihonChallengeSolver,
+		ChallengeTimeout:  configuration.MihonChallengeTimeout,
+		ChallengeFallback: configuration.MihonChallengeFallback,
+	})
 	if err != nil {
 		return options, nil, err
 	}

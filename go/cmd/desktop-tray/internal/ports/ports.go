@@ -10,11 +10,12 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"comicatlas.local/desktop-tray/internal/config"
 )
 
 const (
 	listenNetwork    = "tcp"
-	listenHost       = "127.0.0.1"
 	clientTimeout    = 2 * time.Second
 	pollInterval     = 150 * time.Millisecond
 	maxResponseBytes = 1 << 20
@@ -24,50 +25,76 @@ const (
 	maxAllowedPort   = 65535
 )
 
-// ChoosePair 依次尝试从 start 开始的两两相邻端口对，返回第一对可同时绑定的端口。
-// 每个端口都绑定在 127.0.0.1 上，返回前会释放监听。
-func ChoosePair(start, attempts int) (reading, management int, err error) {
-	return choosePair(start, attempts, net.Listen)
+// Select 选择阅读与管理端口。strict 为 true 时只使用配置端口，任一不可用即失败；
+// 否则从配置端口对开始，两端口同时 +2 递延，保持偏移量。
+func Select(readingPort, managementPort int, readingBind, managementBind string, strict bool, attempts int) (int, int, error) {
+	return selectPorts(readingPort, managementPort, readingBind, managementBind, strict, attempts, net.Listen)
 }
 
-// choosePair 是 ChoosePair 的可注入实现，便于测试确定性控制监听结果。
-func choosePair(start, attempts int, listen func(network, address string) (net.Listener, error)) (reading, management int, err error) {
-	if start < minAllowedPort || start > maxAllowedPort {
-		return 0, 0, fmt.Errorf("起始端口 %d 超出范围 %d..%d", start, minAllowedPort, maxAllowedPort)
+// selectPorts 是 Select 的可注入实现，便于测试确定性控制监听结果。
+func selectPorts(readingPort, managementPort int, readingBind, managementBind string, strict bool, attempts int, listen func(network, address string) (net.Listener, error)) (int, int, error) {
+	if readingPort < minAllowedPort || readingPort > maxAllowedPort {
+		return 0, 0, fmt.Errorf("阅读端口 %d 超出范围 %d..%d", readingPort, minAllowedPort, maxAllowedPort)
+	}
+	if managementPort < minAllowedPort || managementPort > maxAllowedPort {
+		return 0, 0, fmt.Errorf("管理端口 %d 超出范围 %d..%d", managementPort, minAllowedPort, maxAllowedPort)
+	}
+	if readingPort == managementPort {
+		return 0, 0, fmt.Errorf("阅读端口与管理端口不能相同")
+	}
+	if err := config.ValidateBind("阅读端", readingBind); err != nil {
+		return 0, 0, err
+	}
+	if err := config.ValidateBind("管理端", managementBind); err != nil {
+		return 0, 0, err
 	}
 	if attempts < 1 {
 		return 0, 0, fmt.Errorf("尝试次数 %d 必须大于 0", attempts)
 	}
-	lastPort := start + 2*attempts - 1
-	if lastPort > maxAllowedPort {
-		return 0, 0, fmt.Errorf("端口范围 %d..%d 超出上限 %d", start, lastPort, maxAllowedPort)
+
+	if strict {
+		if err := probePort(listen, readingBind, readingPort); err != nil {
+			return 0, 0, fmt.Errorf("阅读端口 %d 在 %s 上不可用: %w", readingPort, readingBind, err)
+		}
+		if err := probePort(listen, managementBind, managementPort); err != nil {
+			return 0, 0, fmt.Errorf("管理端口 %d 在 %s 上不可用: %w", managementPort, managementBind, err)
+		}
+		return readingPort, managementPort, nil
 	}
 
 	var lastErr error
 	for index := 0; index < attempts; index++ {
-		reading = start + 2*index
-		management = reading + 1
-
-		readingListener, err := listen(listenNetwork, net.JoinHostPort(listenHost, strconv.Itoa(reading)))
-		if err != nil {
+		reading := readingPort + 2*index
+		management := managementPort + 2*index
+		if reading > maxAllowedPort || management > maxAllowedPort {
+			break
+		}
+		if err := probePort(listen, readingBind, reading); err != nil {
 			lastErr = err
 			continue
 		}
-		managementListener, err := listen(listenNetwork, net.JoinHostPort(listenHost, strconv.Itoa(management)))
-		if err != nil {
-			readingListener.Close()
+		if err := probePort(listen, managementBind, management); err != nil {
 			lastErr = err
 			continue
 		}
-		readingListener.Close()
-		managementListener.Close()
 		return reading, management, nil
 	}
-	return 0, 0, fmt.Errorf("从 %d 起尝试 %d 对端口均不可用: %w", start, attempts, lastErr)
+	return 0, 0, fmt.Errorf("从 %d/%d 起尝试 %d 对端口均不可用: %w", readingPort, managementPort, attempts, lastErr)
+}
+
+func probePort(listen func(network, address string) (net.Listener, error), host string, port int) error {
+	listener, err := listen(listenNetwork, net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		return err
+	}
+	return listener.Close()
 }
 
 // WaitReady 轮询管理端口的 /health/ready，直到后端返回就绪、超时或上下文取消。
-func WaitReady(ctx context.Context, managementPort int, timeout time.Duration) error {
+func WaitReady(ctx context.Context, managementBind string, managementPort int, timeout time.Duration) error {
+	if err := config.ValidateBind("管理端", managementBind); err != nil {
+		return err
+	}
 	if managementPort < minAllowedPort || managementPort > maxAllowedPort {
 		return fmt.Errorf("管理端口 %d 超出范围 %d..%d", managementPort, minAllowedPort, maxAllowedPort)
 	}
@@ -79,7 +106,7 @@ func WaitReady(ctx context.Context, managementPort int, timeout time.Duration) e
 		Timeout:   clientTimeout,
 		Transport: &http.Transport{Proxy: nil},
 	}
-	url := "http://" + net.JoinHostPort(listenHost, strconv.Itoa(managementPort)) + healthReadyPath
+	url := "http://" + net.JoinHostPort(config.ConnectHost(managementBind), strconv.Itoa(managementPort)) + healthReadyPath
 	deadline := time.Now().Add(timeout)
 
 	var lastErr error

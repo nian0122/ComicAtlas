@@ -146,8 +146,8 @@ function onToggle(event: Event) {
           class="rating-tool"
           type="button"
           :disabled="busy"
-          :aria-label="`取消收藏《${item.title}》`"
-          title="取消收藏"
+          :aria-label="`取消喜欢《${item.title}》`"
+          title="取消喜欢"
           @click="emit('clear')"
         >
           <ManagementIcon name="heartOff" :size="14" />
@@ -231,8 +231,8 @@ function onToggle(event: Event) {
         class="rating-tool"
         type="button"
         :disabled="busy"
-        :aria-label="`取消收藏《${item.title}》`"
-        title="取消收藏"
+        :aria-label="`取消喜欢《${item.title}》`"
+        title="取消喜欢"
         @click="emit('clear')"
       >
         <ManagementIcon name="heartOff" :size="14" />
@@ -381,7 +381,7 @@ function onToggle(event: Event) {
 }
 .rating-row.is-selected {
   border-radius: var(--atlas-radius-control);
-  outline: 1px solid var(--atlas-accent);
+  outline: 1px solid var(--atlas-text);
   outline-offset: -1px;
   background: var(--atlas-selected);
 }

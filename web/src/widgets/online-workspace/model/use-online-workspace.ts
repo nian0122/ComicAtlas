@@ -23,6 +23,8 @@ export function useOnlineWorkspace(surface: OnlineSurface) {
   const route = useRoute()
   const router = useRouter()
   const config = onlineSurfaceConfig(surface)
+  // 来源身份来自扩展管理接口，只有管理入口有权访问；阅读面回退到字母图标，不发管理请求。
+  const canLoadIdentities = surface === 'management'
   const backToWorkspace = useScopedBack(config.backPrefix)
   const state = computed(() => readOnlineQuery(route.query))
   /**
@@ -230,7 +232,7 @@ export function useOnlineWorkspace(surface: OnlineSurface) {
   async function refresh() {
     refreshingList = true
     void favorites.load()
-    void loadIdentities()
+    if (canLoadIdentities) void loadIdentities()
     try {
       await loadSources()
       if (!state.value.source && state.value.q) {
@@ -243,7 +245,7 @@ export function useOnlineWorkspace(surface: OnlineSurface) {
 
   onMounted(async () => {
     void favorites.load()
-    void loadIdentities()
+    if (canLoadIdentities) void loadIdentities()
     await loadSources()
     if (state.value.source) remember(state.value.source)
   })

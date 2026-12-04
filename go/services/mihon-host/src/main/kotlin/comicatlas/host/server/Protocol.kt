@@ -10,7 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 /** 宿主协议的 JSON 编解码；协议版本变化时递增 VERSION。 */
 internal object Protocol {
 
-    const val VERSION = 4
+    const val VERSION = 5
 
     private val json = Json { ignoreUnknownKeys = true }
 

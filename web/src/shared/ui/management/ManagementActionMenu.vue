@@ -51,6 +51,46 @@ function escape(event: KeyboardEvent) {
     close(true)
   }
 }
+/**
+ * 焦点移出菜单即视为放弃：不能让浮层留在页面上方却只剩鼠标能关。
+ * 菜单面板自身可聚焦（tabindex=-1），点中下拉选项这类不可聚焦内容时焦点落在面板上而不是页面 main，
+ * 避免同一次点击既收起菜单又丢掉选择。
+ */
+function onFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget as Node | null
+  if (!next) return
+  if (root.value?.contains(next) || content.value?.contains(next)) return
+  close()
+}
+
+function menuItems() {
+  return [...(content.value?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href]') ?? [])].filter(
+    (element) => element.offsetParent !== null,
+  )
+}
+
+function focusFirstItem() {
+  menuItems()[0]?.focus({ preventScroll: true })
+}
+
+function onMenuKeydown(event: KeyboardEvent) {
+  escape(event)
+  if (event.defaultPrevented) return
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  const items = menuItems()
+  if (!items.length) return
+  event.preventDefault()
+  const current = items.indexOf(document.activeElement as HTMLElement)
+  const index =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? items.length - 1
+        : event.key === 'ArrowDown'
+          ? (current + 1) % items.length
+          : (current - 1 + items.length) % items.length
+  items[index]?.focus({ preventScroll: true })
+}
 
 /** 虚拟列表里的菜单必须 Teleport 到 body，否则会被后续行或滚动容器裁切。 */
 function position() {
@@ -73,10 +113,10 @@ function position() {
 }
 
 watch(open, async (value) => {
-  if (!value || !props.teleport) return
+  if (!value) return
   await nextTick()
-  position()
-  content.value?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+  if (props.teleport) position()
+  focusFirstItem()
 })
 
 function reposition() {
@@ -105,6 +145,7 @@ onBeforeUnmount(() => {
     }"
     @toggle="open = ($event.target as HTMLDetailsElement).open"
     @keydown="escape"
+    @focusout="onFocusOut"
   >
     <summary
       :class="
@@ -125,8 +166,10 @@ onBeforeUnmount(() => {
         class="mw-action-menu-content atlas-menu"
         :class="{ 'is-teleported': props.teleport }"
         :style="props.teleport ? panelStyle : undefined"
+        tabindex="-1"
         @click.capture="action"
-        @keydown="escape"
+        @keydown="onMenuKeydown"
+        @focusout="onFocusOut"
       >
         <slot />
       </div>

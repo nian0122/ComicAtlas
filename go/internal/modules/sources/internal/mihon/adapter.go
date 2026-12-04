@@ -3,8 +3,10 @@ package mihon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +17,10 @@ import (
 	"comicatlas.local/backend/internal/modules/sources/internal/host"
 	"comicatlas.local/backend/internal/platform/stableid"
 )
+
+// loginRequiredMessage 识别扩展自述的登录类失败。扩展没有专门的异常类型，
+// 只能按它面向用户的消息归类；命中后返回可操作的错误，而不是笼统的上游失败。
+var loginRequiredMessage = regexp.MustCompile(`(?i)(session expired|please log ?in|log ?in via webview|sign ?in|not logged ?in|登录|登陆|会话已?(过期|失效))`)
 
 // Adapter 把一个已安装的 Mihon 来源映射为 ComicAtlas 来源。
 // 它只持有宿主端口与稳定引用存储，不直接访问上游站点。
@@ -59,6 +65,50 @@ func (adapter *Adapter) Filters(ctx context.Context) ([]domain.SourceFilter, err
 // preferenceHost 是宿主客户端可选实现的偏好端口；旧宿主或测试桩不支持时按未声明处理。
 type preferenceHost interface {
 	Preferences(ctx context.Context, sourceID string, values map[string]any) ([]domain.SourcePreference, error)
+}
+
+// loginCookieHost 是宿主客户端可选实现的登录 Cookie 端口。
+type loginCookieHost interface {
+	ImportLoginCookies(ctx context.Context, sourceID, cookie string) (domain.MihonLoginCookies, error)
+	ClearLoginCookies(ctx context.Context, sourceID string) error
+}
+
+// ImportLoginCookies 把浏览器登录后的 Cookie 头转交宿主，写入扩展共享的 Cookie 存储。
+func (adapter *Adapter) ImportLoginCookies(ctx context.Context, header string) (domain.MihonLoginCookies, error) {
+	host, ok := adapter.host.(loginCookieHost)
+	if !ok {
+		return domain.MihonLoginCookies{}, application.ErrLoginUnsupported
+	}
+	result, err := host.ImportLoginCookies(ctx, adapter.hostID, header)
+	if err != nil {
+		return domain.MihonLoginCookies{}, adapter.loginCookieError(err)
+	}
+	return result, nil
+}
+
+// ClearLoginCookies 清除该来源主机已保存的登录 Cookie。
+func (adapter *Adapter) ClearLoginCookies(ctx context.Context) error {
+	host, ok := adapter.host.(loginCookieHost)
+	if !ok {
+		return application.ErrLoginUnsupported
+	}
+	if err := host.ClearLoginCookies(ctx, adapter.hostID); err != nil {
+		return adapter.loginCookieError(err)
+	}
+	return nil
+}
+
+func (adapter *Adapter) loginCookieError(err error) error {
+	var protocolErr *host.Error
+	if errors.As(err, &protocolErr) {
+		switch protocolErr.Status {
+		case http.StatusBadRequest:
+			return application.ErrLoginCookieInvalid
+		case http.StatusNotFound:
+			return application.ErrUnknownSource
+		}
+	}
+	return adapter.hostError(err)
 }
 
 // Preferences 读取扩展声明的偏好控件与当前值。
@@ -248,8 +298,22 @@ func (adapter *Adapter) searchError(err error) error {
 // hostError 把宿主错误映射为来源错误：上游 404 视为引用失效，其余视为上游失败。
 func (adapter *Adapter) hostError(err error) error {
 	var protocolErr *host.Error
-	if errors.As(err, &protocolErr) && protocolErr.Status == http.StatusNotFound {
-		return application.ErrInvalidReference
+	if errors.As(err, &protocolErr) {
+		if strings.HasPrefix(protocolErr.Code, "CHALLENGE_") {
+			slog.Warn("Mihon 来源人机校验未通过", "source", adapter.source.SourceID, "hostSource", adapter.hostID, "code", protocolErr.Code)
+			return application.ErrSourceChallenge
+		}
+		if protocolErr.Code == "SOURCE_RATE_LIMITED" || protocolErr.Status == http.StatusTooManyRequests {
+			slog.Warn("Mihon 来源被上游限流", "source", adapter.source.SourceID, "hostSource", adapter.hostID, "status", protocolErr.Status)
+			return fmt.Errorf("%w: %w", application.ErrUpstream, application.ErrRateLimited)
+		}
+		if protocolErr.Code == "UPSTREAM_ERROR" && loginRequiredMessage.MatchString(protocolErr.Message) {
+			slog.Warn("Mihon 来源需要登录", "source", adapter.source.SourceID, "hostSource", adapter.hostID, "code", protocolErr.Code)
+			return application.ErrSourceLoginRequired
+		}
+		if protocolErr.Status == http.StatusNotFound {
+			return application.ErrInvalidReference
+		}
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err

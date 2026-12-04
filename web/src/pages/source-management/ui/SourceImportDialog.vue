@@ -1,14 +1,31 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'
 import { AppDialog } from '@/shared/ui/dialog'
 import { ManagementIcon } from '@/shared/ui/management'
 
-defineProps<{ open: boolean; draft: string; importing: boolean; errors: string[] }>()
+const props = defineProps<{ open: boolean; draft: string; importing: boolean; errors: string[] }>()
 const emit = defineEmits<{
   close: []
   import: []
   files: [event: Event]
   'update:draft': [value: string]
 }>()
+
+const picked = ref('')
+
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) picked.value = ''
+  },
+)
+
+function onFiles(event: Event) {
+  const input = event.target as HTMLInputElement
+  const count = input.files?.length ?? 0
+  picked.value = count ? `已加入 ${count} 个文件，导入前会与草稿合并。` : ''
+  emit('files', event)
+}
 </script>
 
 <template>
@@ -17,17 +34,21 @@ const emit = defineEmits<{
       <p class="import-intro">
         粘贴规则或书源备份，也可以选择多个 JSON 文件。全部规则校验通过后一次写入；任一失败整批不生效。
       </p>
-      <label class="import-file">
-        <ManagementIcon name="upload" :size="15" />
-        <span>选择 JSON 文件</span>
-        <input
-          type="file"
-          multiple
-          accept=".json,application/json"
-          data-testid="import-files"
-          @change="emit('files', $event)"
-        />
-      </label>
+      <div class="import-picker">
+        <label class="import-file">
+          <ManagementIcon name="upload" :size="15" />
+          <span>选择 JSON 文件</span>
+          <input
+            type="file"
+            multiple
+            accept=".json,application/json"
+            class="import-file-input"
+            data-testid="import-files"
+            @change="onFiles"
+          />
+        </label>
+        <span class="import-file-note">{{ picked || '可多选，与下方粘贴内容合并' }}</span>
+      </div>
       <textarea
         :value="draft"
         class="import-draft"
@@ -66,20 +87,47 @@ const emit = defineEmits<{
   font-size: 12px;
   line-height: 1.7;
 }
+.import-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
 .import-file {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
-  color: var(--atlas-muted);
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--atlas-control-border);
+  border-radius: var(--atlas-radius-control);
+  background: var(--atlas-button-fill);
+  color: var(--atlas-text);
   font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 var(--atlas-button-highlight),
+    inset 0 -1px 0 var(--atlas-button-shade);
 }
 .import-file:hover {
-  color: var(--atlas-text);
+  border-color: var(--atlas-control-border-hover);
+  background: var(--atlas-button-fill-hover);
 }
-.import-file input[type='file'] {
-  max-width: 240px;
+.import-file:focus-within {
+  outline: 2px solid var(--atlas-control-focus);
+  outline-offset: 2px;
+}
+.import-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.import-file-note {
   color: var(--atlas-faint);
   font-size: 11px;
 }
@@ -108,5 +156,10 @@ const emit = defineEmits<{
 .import-errors ul {
   margin: 6px 0 0;
   padding-left: 18px;
+}
+@media (pointer: coarse) {
+  .import-file {
+    min-height: 44px;
+  }
 }
 </style>
