@@ -1,4 +1,4 @@
-import { groupByLanguage, type MihonExtension, type MihonSource } from '@/entities/online-source'
+import { groupByLanguage, type ContentWarning, type MihonExtension, type MihonSource } from '@/entities/online-source'
 
 export type ExtensionStatusFilter = 'all' | 'installed' | 'updates'
 
@@ -6,6 +6,8 @@ export interface ExtensionFilter {
   query: string
   language: string
   status: ExtensionStatusFilter
+  warning: ContentWarning | ''
+  repository: string
 }
 
 /** 目录条目与已安装快照合并后的展示模型；状态以已安装快照为准。 */
@@ -16,6 +18,10 @@ export interface ExtensionView {
   versionName: string
   versionCode: number
   extensionApi: string
+  contentWarning: ContentWarning | ''
+  repositoryId: string
+  repositoryName: string
+  repositoryMissing: boolean
   installed: boolean
   hasUpdate: boolean
   sources: MihonSource[]
@@ -37,9 +43,10 @@ function mergeSources(catalogSources: MihonSource[], installedSources: MihonSour
  */
 export function mergeExtensions(catalog: MihonExtension[] | null, installed: MihonExtension[]): ExtensionView[] {
   const installedByPackage = new Map(installed.map((extension) => [extension.packageName, extension]))
+  const hasCatalog = Boolean(catalog?.length)
   const base = catalog?.length ? catalog : installed
 
-  const views = base.map((entry) => {
+  const views: ExtensionView[] = base.map((entry) => {
     const current = installedByPackage.get(entry.packageName)
     const isInstalled = current !== undefined || entry.installed === true
     const sources = current ? mergeSources(entry.sources, current.sources) : entry.sources
@@ -50,6 +57,10 @@ export function mergeExtensions(catalog: MihonExtension[] | null, installed: Mih
       versionName: entry.versionName,
       versionCode: entry.versionCode,
       extensionApi: entry.extensionApi ?? '',
+      contentWarning: entry.contentWarning ?? current?.contentWarning ?? '',
+      repositoryId: entry.repositoryId ?? '',
+      repositoryName: entry.repositoryName ?? '',
+      repositoryMissing: hasCatalog ? false : Boolean(entry.repositoryId && !entry.repositoryName),
       installed: isInstalled,
       hasUpdate: current
         ? entry.versionCode > current.versionCode || current.hasUpdate === true
@@ -68,6 +79,10 @@ export function mergeExtensions(catalog: MihonExtension[] | null, installed: Mih
       versionName: current.versionName,
       versionCode: current.versionCode,
       extensionApi: current.extensionApi ?? '',
+      contentWarning: current.contentWarning ?? '',
+      repositoryId: current.repositoryId ?? '',
+      repositoryName: current.repositoryName ?? '',
+      repositoryMissing: Boolean(current.repositoryId && !current.repositoryName),
       installed: true,
       hasUpdate: current.hasUpdate === true,
       sources: current.sources,
@@ -94,7 +109,9 @@ export function filterExtensions(views: ExtensionView[], filter: ExtensionFilter
       view.sources.some((source) => source.name.toLowerCase().includes(keyword))
     const matchesLanguage = !filter.language || extensionLanguages(view).includes(filter.language)
     const matchesStatus = filter.status === 'all' || (filter.status === 'installed' ? view.installed : view.hasUpdate)
-    return matchesQuery && matchesLanguage && matchesStatus
+    const matchesWarning = !filter.warning || view.contentWarning === filter.warning
+    const matchesRepository = !filter.repository || view.repositoryId === filter.repository
+    return matchesQuery && matchesLanguage && matchesStatus && matchesWarning && matchesRepository
   })
 }
 
@@ -104,6 +121,19 @@ export function extensionStatusCounts(views: ExtensionView[]): Record<ExtensionS
     installed: views.filter((view) => view.installed).length,
     updates: views.filter((view) => view.hasUpdate).length,
   }
+}
+
+export function extensionRepositoryOptions(
+  views: ExtensionView[],
+): { id: string; label: string; count: number }[] {
+  const counts = new Map<string, { label: string; count: number }>()
+  for (const view of views) {
+    if (!view.repositoryId) continue
+    const current = counts.get(view.repositoryId)
+    if (current) current.count += 1
+    else counts.set(view.repositoryId, { label: view.repositoryName || '未知仓库', count: 1 })
+  }
+  return [...counts.entries()].map(([id, value]) => ({ id, ...value }))
 }
 
 export function extensionLanguageOptions(views: ExtensionView[]): { label: string; count: number }[] {

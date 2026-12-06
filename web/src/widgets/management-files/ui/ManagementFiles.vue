@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { ChapterCard, type ChapterCardView } from '@/shared/ui/chapter-browser'
 import { ManagementIcon, ManagementImage, formatBytes } from '@/shared/ui/management'
 import ManagementVideoSample from './ManagementVideoSample.vue'
 import type { FileRow } from '../model/types'
@@ -67,6 +68,19 @@ function reloadImage(id: string) {
   if (pendingImages.value.has(id)) return
   pendingImages.value.add(id)
   imageVersions.value[id] = (imageVersions.value[id] ?? 0) + 1
+}
+function isChapterRow(row: FileRow) {
+  return row.kind === 'catalog' || row.kind === 'chapter'
+}
+function chapterItem(row: FileRow): ChapterCardView {
+  return {
+    id: row.id,
+    title: row.title,
+    index: row.index ?? '',
+    preview: row.previewImages[0] ?? null,
+    meta: [{ text: row.subtitle }],
+    kind: row.kind === 'catalog' ? 'catalog' : 'chapter',
+  }
 }
 const icons = { comic: 'book', catalog: 'folder', chapter: 'openFolder', image: 'image', video: 'video' } as const
 const hqLabels: Record<string, string> = {
@@ -143,117 +157,148 @@ function onGridKeydown(event: KeyboardEvent) {
     :style="{ '--mw-tile-size': `${tileSize}px` }"
     @keydown="onGridKeydown"
   >
-    <article
-      v-for="row in rows"
-      :key="row.id"
-      :data-file-id="row.id"
-      :class="{
-        active: active === row.id,
-        selected: selected.includes(row.id),
-        current: inspecting && active === row.id,
-      }"
-    >
-      <label class="mw-file-check"
-        ><input
-          type="checkbox"
-          :aria-label="`选择${row.title}`"
-          :checked="selected.includes(row.id)"
-          :disabled="busy"
-          :tabindex="selectionMode ? 0 : -1"
-          @click="emit('select', row.id, $event.shiftKey)"
-      /></label>
-      <button
-        class="mw-tile-cover"
-        :class="`mw-kind-${row.kind}`"
-        :aria-label="`${row.kind === 'image' || row.kind === 'video' ? '预览' : '打开'}${row.title}`"
-        :aria-current="inspecting && active === row.id ? 'true' : undefined"
-        @click="activate(row)"
+    <template v-for="row in rows" :key="row.id">
+      <ChapterCard
+        v-if="isChapterRow(row)"
+        :item="chapterItem(row)"
+        :file-id="row.id"
+        :selected="selected.includes(row.id)"
+        :current="inspecting && active === row.id"
+        :busy="busy"
+        :selection-mode="selectionMode"
+        :layout="mode"
+        @open="activate(row)"
         @focus="emit('focus', row)"
+        @select="emit('select', row.id, $event)"
+        @inspect="emit('details', row)"
+      />
+      <article
+        v-else
+        :data-file-id="row.id"
+        :class="{
+          active: active === row.id,
+          selected: selected.includes(row.id),
+          current: inspecting && active === row.id,
+        }"
       >
-        <span
-          v-if="row.previewImages.length"
-          class="mw-node-mosaic"
-          :class="{ 'mw-single-image': row.previewImages.length === 1 }"
-          ><ManagementImage
-            v-for="(src, index) in row.previewImages"
-            :key="`${row.id}:${index}:${imageVersions[row.id] ?? 0}`"
-            :src="src"
-            :alt="`${row.title}预览${index + 1}`"
-            @failed="imageFailed(row.id, String(index))"
-            @ready="imageReady(row.id, String(index))"
-        /></span>
-        <ManagementImage
-          v-else-if="row.cover"
-          :key="`${row.id}:${imageVersions[row.id] ?? 0}`"
-          :src="row.cover"
-          :alt="row.title"
-          @failed="imageFailed(row.id, 'cover')"
-          @ready="imageReady(row.id, 'cover')"
-        />
-        <ManagementVideoSample
-          v-else-if="row.kind === 'video' && mode === 'grid'"
-          :key="row.videoSource"
-          :source="row.videoSource"
-        />
-        <ManagementIcon v-else-if="row.kind === 'video'" name="video" :size="24" />
-        <span v-else class="mw-no-preview"
-          ><ManagementIcon :name="icons[row.kind]" :size="32" /><small>暂无预览</small></span
+        <label class="mw-file-check"
+          ><input
+            type="checkbox"
+            :aria-label="`选择${row.title}`"
+            :checked="selected.includes(row.id)"
+            :disabled="busy"
+            :tabindex="selectionMode ? 0 : -1"
+            @click="emit('select', row.id, $event.shiftKey)"
+        /></label>
+        <button
+          class="mw-tile-cover"
+          :class="`mw-kind-${row.kind}`"
+          :aria-label="`${row.kind === 'image' || row.kind === 'video' ? '预览' : '打开'}${row.title}`"
+          :aria-current="inspecting && active === row.id ? 'true' : undefined"
+          @click="activate(row)"
+          @focus="emit('focus', row)"
         >
-        <span v-if="inspecting && active === row.id" class="mw-file-current" aria-hidden="true">当前查看</span>
-      </button>
-      <div class="mw-file-caption">
-        <div class="mw-file-copy">
-          <button
-            class="mw-file-title"
-            :class="{ 'mw-video-title': row.kind === 'video' }"
-            :title="row.title"
-            :aria-label="row.title"
-            tabindex="-1"
-            @click="activate(row)"
+          <span
+            v-if="row.previewImages.length"
+            class="mw-node-mosaic"
+            :class="{ 'mw-single-image': row.previewImages.length === 1 }"
+            ><ManagementImage
+              v-for="(src, index) in row.previewImages"
+              :key="`${row.id}:${index}:${imageVersions[row.id] ?? 0}`"
+              :src="src"
+              :alt="`${row.title}预览${index + 1}`"
+              @failed="imageFailed(row.id, String(index))"
+              @ready="imageReady(row.id, String(index))"
+          /></span>
+          <ManagementImage
+            v-else-if="row.cover"
+            :key="`${row.id}:${imageVersions[row.id] ?? 0}`"
+            :src="row.cover"
+            :alt="row.title"
+            @failed="imageFailed(row.id, 'cover')"
+            @ready="imageReady(row.id, 'cover')"
+          />
+          <ManagementVideoSample
+            v-else-if="row.kind === 'video' && mode === 'grid'"
+            :key="row.videoSource"
+            :source="row.videoSource"
+          />
+          <ManagementIcon v-else-if="row.kind === 'video'" name="video" :size="24" />
+          <span v-else class="mw-no-preview"
+            ><ManagementIcon :name="icons[row.kind]" :size="32" /><small>暂无预览</small></span
           >
-            <template v-if="row.kind === 'video'"
-              ><span>{{ row.title.slice(0, -8) }}</span
-              ><span>{{ row.title.slice(-8) }}</span></template
+          <span v-if="row.index" class="mw-media-index">{{ row.index }}</span>
+          <span v-if="inspecting && active === row.id" class="mw-file-current" aria-hidden="true">当前查看</span>
+        </button>
+        <div class="mw-file-caption">
+          <div class="mw-file-copy">
+            <button
+              class="mw-file-title"
+              :class="{ 'mw-video-title': row.kind === 'video' }"
+              :title="row.title"
+              :aria-label="row.title"
+              tabindex="-1"
+              @click="activate(row)"
             >
-            <template v-else>{{ row.title }}</template></button
-          ><small>{{ row.subtitle }}</small>
+              <template v-if="row.kind === 'video'"
+                ><span>{{ row.title.slice(0, -8) }}</span
+                ><span>{{ row.title.slice(-8) }}</span></template
+              >
+              <template v-else>{{ row.title }}</template></button
+            ><small>{{ row.subtitle }}</small>
+            <button
+              v-if="failedImages.has(row.id)"
+              class="mw-button mw-image-retry"
+              :aria-label="`重新加载${row.title}预览`"
+              :aria-disabled="pendingImages.has(row.id)"
+              @click="reloadImage(row.id)"
+            >
+              <ManagementIcon
+                :name="pendingImages.has(row.id) ? 'loading' : 'refresh'"
+                :class="{ 'mw-spin': pendingImages.has(row.id) }"
+                :size="14"
+              />{{ pendingImages.has(row.id) ? '正在重新加载' : '重试预览' }}
+            </button>
+          </div>
+          <div v-if="mode === 'list' && row.kind === 'comic'" class="mw-file-ledger">
+            <span class="mw-file-ledger-bytes" :title="row.bytes !== null ? formatBytes(row.bytes) : undefined">{{
+              row.bytes !== null ? formatBytes(row.bytes) : '—'
+            }}</span>
+            <span class="mw-file-ledger-state">{{ ledgerHq(row) }}</span>
+            <span class="mw-file-ledger-state">{{ ledgerLq(row) }}</span>
+          </div>
           <button
-            v-if="failedImages.has(row.id)"
-            class="mw-button mw-image-retry"
-            :aria-label="`重新加载${row.title}预览`"
-            :aria-disabled="pendingImages.has(row.id)"
-            @click="reloadImage(row.id)"
+            class="mw-file-details mw-file-details-overlay"
+            :aria-label="`查看${row.title}详情`"
+            aria-keyshortcuts="D"
+            title="查看详情（D）"
+            :disabled="busy"
+            @click="emit('details', row)"
           >
-            <ManagementIcon
-              :name="pendingImages.has(row.id) ? 'loading' : 'refresh'"
-              :class="{ 'mw-spin': pendingImages.has(row.id) }"
-              :size="14"
-            />{{ pendingImages.has(row.id) ? '正在重新加载' : '重试预览' }}
+            <ManagementIcon name="info" :size="17" />
           </button>
         </div>
-        <div v-if="mode === 'list' && row.kind === 'comic'" class="mw-file-ledger">
-          <span class="mw-file-ledger-bytes" :title="row.bytes !== null ? formatBytes(row.bytes) : undefined">{{
-            row.bytes !== null ? formatBytes(row.bytes) : '—'
-          }}</span>
-          <span class="mw-file-ledger-state">{{ ledgerHq(row) }}</span>
-          <span class="mw-file-ledger-state">{{ ledgerLq(row) }}</span>
-        </div>
-        <button
-          class="mw-file-details mw-file-details-overlay"
-          :aria-label="`查看${row.title}详情`"
-          aria-keyshortcuts="D"
-          title="查看详情（D）"
-          :disabled="busy"
-          @click="emit('details', row)"
-        >
-          <ManagementIcon name="info" :size="17" />
-        </button>
-      </div>
-    </article>
+      </article>
+    </template>
   </div>
 </template>
 
 <style scoped>
+.mw-media-index {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  z-index: 2;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #080808cc;
+  color: var(--atlas-text);
+  font-family: var(--atlas-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 .mw-files-empty {
   padding-block: 40px;
 }

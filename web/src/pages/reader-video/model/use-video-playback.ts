@@ -1,6 +1,7 @@
 import { onBeforeUnmount, ref, type ComputedRef } from 'vue'
 import { videoErrorMessage } from '@/shared/lib/media-error'
 import { seekTarget } from '@/shared/lib/video-time'
+import { readPlaybackRate, writePlaybackRate, type PlaybackRate } from './playback-rate'
 
 /** 播放器元素与播放状态：视频事件、进度拖动、倍速与缓冲。 */
 export function useVideoPlayback(currentVideo: ComputedRef<boolean>) {
@@ -12,7 +13,7 @@ export function useVideoPlayback(currentVideo: ComputedRef<boolean>) {
     currentTime = ref(0),
     duration = ref(0),
     videoRatio = ref(0),
-    playbackRate = ref(1),
+    playbackRate = ref<PlaybackRate>(readPlaybackRate()),
     speedOpen = ref(false),
     isSeeking = ref(false),
     imageVersion = ref(0)
@@ -195,9 +196,10 @@ export function useVideoPlayback(currentVideo: ComputedRef<boolean>) {
   function closeSpeed(): void {
     speedOpen.value = false
   }
-  function selectRate(rate: number): void {
+  function selectRate(rate: PlaybackRate): void {
     playbackRate.value = rate
     if (video.value) video.value.playbackRate = rate
+    writePlaybackRate(rate)
     closeSpeed()
   }
   onBeforeUnmount(() => clearTimeout(bufferingTimer))

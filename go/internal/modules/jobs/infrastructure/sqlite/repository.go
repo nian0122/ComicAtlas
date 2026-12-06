@@ -154,10 +154,10 @@ func (store *sqliteRepository) Claim(ctx context.Context, lane string) (jobsdoma
 	defer tx.Rollback()
 	var id, kind, previousStage string
 	var manifest bool
-	query := "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type NOT IN('command_batch','import_batch','online_download','ai_analysis') ORDER BY created_at,id LIMIT 1"
+	query := "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type NOT IN('command_batch','import_batch','online_download','mihon_install','ai_analysis') ORDER BY created_at,id LIMIT 1"
 	switch lane {
 	case jobsdomain.LaneDownload:
-		query = "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type='online_download' ORDER BY created_at,id LIMIT 1"
+		query = "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type IN('online_download','mihon_install') ORDER BY created_at,id LIMIT 1"
 	case jobsdomain.LaneAnalysis:
 		query = "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type='ai_analysis' ORDER BY created_at,id LIMIT 1"
 	}

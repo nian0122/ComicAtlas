@@ -1,6 +1,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { comicApi, type ComicDetailVO, type NodePreview, type Term } from '@/entities/comic'
 import { readerApi, type ChapterResponse } from '@/entities/chapter'
+import { sortNodeRows, type NodeSort } from './workspace-selectors'
 import { storageApi, type StorageObject, type StorageQuery } from '@/entities/storage'
 import type { FileRow } from '@/widgets/management-files'
 import { useSelection } from '@/shared/lib/selection'
@@ -89,8 +90,9 @@ export function useLibraryScope(ctx: WorkspaceContext, deps: LibraryScopeDeps) {
   const loadingMore = ref(false),
     loadMoreError = ref('')
 
-  const sourceRows = computed<FileRow[]>(() =>
-    buildSourceRows({
+  const nodeSort = ref<NodeSort>('manual')
+  const sourceRows = computed<FileRow[]>(() => {
+    const built = buildSourceRows({
       root: ctx.root.value,
       records: records.value,
       chapterId: ctx.chapterId.value,
@@ -98,8 +100,9 @@ export function useLibraryScope(ctx: WorkspaceContext, deps: LibraryScopeDeps) {
       detail: detail.value,
       catalogId: ctx.catalogId.value,
       nodePreviews: nodePreviews.value,
-    }),
-  )
+    })
+    return ctx.root.value ? built : sortNodeRows(built, nodeSort.value)
+  })
   const rows = computed<FileRow[]>(() =>
     buildRows({
       orderDraft: orderDraft.value,
@@ -432,6 +435,7 @@ export function useLibraryScope(ctx: WorkspaceContext, deps: LibraryScopeDeps) {
     attention,
     sort,
     sortOrder,
+    nodeSort,
     libraryFilters,
     categories,
     tags,

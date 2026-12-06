@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import type { MihonHostStatus, MihonRepositoryStatus } from '@/entities/online-source'
+import {
+  contentWarningLabel,
+  contentWarningOptions,
+  type ContentWarning,
+  type MihonHostStatus,
+  type MihonRepository,
+} from '@/entities/online-source'
 import { ManagementIcon, taskStageLabel } from '@/shared/ui/management'
 import { AppPagination } from '@/shared/ui/pagination'
 import { AppSearch } from '@/shared/ui/search'
@@ -12,6 +18,7 @@ import {
   extensionDisplayName,
   extensionLanguageOptions,
   extensionPage,
+  extensionRepositoryOptions,
   extensionStatusCounts,
   filterExtensions,
   sourceSummary,
@@ -23,9 +30,9 @@ import type { ExtensionTask } from '../model/use-mihon-extensions'
 const props = defineProps<{
   views: ExtensionView[]
   host: MihonHostStatus | null
-  repository: MihonRepositoryStatus | null
-  needsConfirm: boolean
-  confirming: boolean
+  repositories: MihonRepository[]
+  repositoryError: string
+  repositoryBusy: string
   statusLoading: boolean
   catalogLoading: boolean
   catalogLoaded: boolean
@@ -39,16 +46,21 @@ const emit = defineEmits<{
   load: []
   install: [view: ExtensionView]
   inspect: [packageName: string]
-  confirm: []
+  confirm: [id: string, fingerprint: string]
   'retry-status': []
+  'manage-repositories': []
 }>()
 
 const query = ref('')
 const language = ref('')
+const warning = ref<ContentWarning | ''>('')
 const status = ref<ExtensionStatusFilter>('all')
+const repository = ref('')
 const page = ref(1)
 
-const queryScope = computed(() => filterExtensions(props.views, { query: query.value, language: '', status: 'all' }))
+const queryScope = computed(() =>
+  filterExtensions(props.views, { query: query.value, language: '', status: 'all', warning: '', repository: '' }),
+)
 const languageOptions = computed(() => extensionLanguageOptions(queryScope.value))
 const languageSelectOptions = computed<AppSelectOption[]>(() => {
   const options = languageOptions.value.map((option) => ({
@@ -60,12 +72,52 @@ const languageSelectOptions = computed<AppSelectOption[]>(() => {
     options.push({ value: language.value, label: `${language.value}（0）` })
   return [{ value: '', label: `全部语言（${queryScope.value.length}）` }, ...options]
 })
-const filteredBase = computed(() =>
-  filterExtensions(props.views, { query: query.value, language: language.value, status: 'all' }),
+const repositoryOptions = computed(() =>
+  extensionRepositoryOptions(
+    filterExtensions(props.views, { query: query.value, language: '', status: 'all', warning: '', repository: '' }),
+  ),
 )
+const repositorySelectOptions = computed<AppSelectOption[]>(() => {
+  const options = repositoryOptions.value.map((option) => ({
+    value: option.id,
+    label: `${option.label}（${option.count}）`,
+  }))
+  // 查询把已选仓库收窄到 0 时仍保留该选项，避免触发器退回「请选择」却继续筛选。
+  if (repository.value && !repositoryOptions.value.some((option) => option.id === repository.value)) {
+    const selected = props.repositories.find((item) => item.id === repository.value)
+    options.push({ value: repository.value, label: `${selected?.name || selected?.url || repository.value}（0）` })
+  }
+  return [{ value: '', label: `全部仓库（${props.repositories.length}）` }, ...options]
+})
+const filteredBase = computed(() =>
+  filterExtensions(props.views, {
+    query: query.value,
+    language: language.value,
+    status: 'all',
+    warning: '',
+    repository: '',
+  }),
+)
+const warnings = computed(() => contentWarningOptions(filteredBase.value))
+const hasWarnings = computed(() => props.views.some((view) => Boolean(view.contentWarning)))
+const warningSelectOptions = computed<AppSelectOption[]>(() => {
+  const options = warnings.value.map((option) => ({
+    value: option.value,
+    label: `${option.label}（${option.count}）`,
+  }))
+  if (warning.value && !warnings.value.some((option) => option.value === warning.value))
+    options.push({ value: warning.value, label: `${contentWarningLabel(warning.value)}（0）` })
+  return [{ value: '', label: `全部分级（${filteredBase.value.length}）` }, ...options]
+})
 const counts = computed(() => extensionStatusCounts(filteredBase.value))
 const filtered = computed(() =>
-  filterExtensions(props.views, { query: query.value, language: language.value, status: status.value }),
+  filterExtensions(props.views, {
+    query: query.value,
+    language: language.value,
+    status: status.value,
+    warning: warning.value,
+    repository: repository.value,
+  }),
 )
 const paged = computed(() => extensionPage(filtered.value, page.value))
 const statusOptions = computed(() => [
@@ -74,38 +126,51 @@ const statusOptions = computed(() => [
   { value: 'updates' as const, label: '可更新', count: counts.value.updates },
 ])
 
-const canInstall = computed(() => props.host?.state === 'ready' && !props.needsConfirm)
-
 function installLabel(view: ExtensionView) {
   return view.installed ? '更新' : '安装'
 }
 
-function installDisabled(view: ExtensionView) {
-  return !canInstall.value || Boolean(props.pending[view.packageName])
+function repositoryOf(view: ExtensionView) {
+  return props.repositories.find((repository) => repository.id === view.repositoryId) ?? null
 }
 
-function installHint(view: ExtensionView) {
-  if (props.needsConfirm) return '请先确认扩展仓库签名指纹'
+function installBlocked(view: ExtensionView) {
   if (props.host?.state !== 'ready') return '扩展宿主不可用'
   if (props.pending[view.packageName]) return '安装任务进行中'
-  return installLabel(view)
+  const repository = repositoryOf(view)
+  if (!repository) return '扩展仓库已移除'
+  if (!repository.confirmed) return '请先确认该仓库的签名指纹'
+  return ''
 }
 
 function setStatus(value: ExtensionStatusFilter) {
   status.value = value
 }
 
+function setWarning(value: unknown) {
+  warning.value = (value ?? '') as ContentWarning | ''
+}
+
+/** 安全是默认分级，不额外占一个徽标；只提示混合与成人。 */
+function warningBadge(view: ExtensionView) {
+  return view.contentWarning === 'SAFE' ? '' : contentWarningLabel(view.contentWarning)
+}
+
 function resetFilters() {
   query.value = ''
   language.value = ''
+  warning.value = ''
   status.value = 'all'
+  repository.value = ''
 }
 
 /** 从书源列表跳转过来时清空筛选并定位到目标扩展。 */
 async function reveal(packageName: string) {
   query.value = ''
   language.value = ''
+  warning.value = ''
   status.value = 'all'
+  repository.value = ''
   // 筛选变化会先重置到第一页；等监听完成后再落到目标页。
   await nextTick()
   const index = props.views.findIndex((view) => view.packageName === packageName)
@@ -114,7 +179,7 @@ async function reveal(packageName: string) {
 
 defineExpose({ reveal })
 
-watch([query, language, status], () => {
+watch([query, language, warning, status, repository], () => {
   page.value = 1
 })
 watch(
@@ -129,20 +194,25 @@ watch(
   <div class="catalog">
     <ExtensionStatus
       :host="host"
-      :repository="repository"
-      :needs-confirm="needsConfirm"
-      :confirming="confirming"
+      :repositories="repositories"
+      :busy="repositoryBusy"
       :status-loading="statusLoading"
       :status-error="statusError"
       @retry="emit('retry-status')"
-      @confirm="emit('confirm')"
+      @confirm="(id, fingerprint) => emit('confirm', id, fingerprint)"
     />
 
     <p v-if="catalogError" class="mw-error catalog-error" role="alert" data-testid="mihon-error">
       {{ catalogError }}<button class="mw-button" @click="emit('load')">重新读取目录</button>
     </p>
+    <p v-if="repositoryError" class="mw-error catalog-error" role="alert" data-testid="repository-action-error">
+      {{ repositoryError }}
+    </p>
 
     <div class="catalog-toolbar" role="toolbar" aria-label="扩展筛选">
+      <button class="mw-button" data-testid="repository-manage" @click="emit('manage-repositories')">
+        扩展仓库<span class="catalog-count">{{ repositories.length }}</span>
+      </button>
       <AppSearch
         v-model="query"
         class="catalog-search"
@@ -151,11 +221,26 @@ watch(
         data-testid="extension-search"
       />
       <AppSelect
+        :model-value="repository"
+        :options="repositorySelectOptions"
+        label="按仓库筛选"
+        test-id="extension-repository"
+        @update:model-value="repository = String($event ?? '')"
+      />
+      <AppSelect
         :model-value="language"
         :options="languageSelectOptions"
         label="按语言筛选"
         test-id="extension-language"
         @update:model-value="language = String($event ?? '')"
+      />
+      <AppSelect
+        v-if="hasWarnings"
+        :model-value="warning"
+        :options="warningSelectOptions"
+        label="按内容分级筛选"
+        test-id="extension-warning"
+        @update:model-value="setWarning"
       />
       <div class="catalog-status" role="group" aria-label="扩展状态筛选">
         <button
@@ -173,9 +258,36 @@ watch(
       <span class="catalog-count">共 {{ filtered.length }} 个扩展</span>
     </div>
 
+    <div
+      v-if="!repositories.length && views.length"
+      class="repository-inline"
+      data-testid="repository-empty-inline"
+    >
+      <span>尚未添加扩展仓库，已安装扩展可继续使用，但无法检查更新。</span>
+      <button
+        class="mw-button"
+        data-testid="repository-empty-inline-add"
+        @click="emit('manage-repositories')"
+      >
+        添加扩展仓库
+      </button>
+    </div>
+
     <div v-if="catalogLoading && !views.length" class="catalog-loading" role="status">
       <span class="catalog-loading-text">正在读取扩展仓库目录…</span>
       <span v-for="index in 4" :key="index" class="catalog-skeleton" aria-hidden="true" />
+    </div>
+
+    <div v-else-if="!repositories.length && !views.length" class="mw-empty" data-testid="repository-empty">
+      <h2>还没有扩展仓库</h2>
+      <p>添加一个扩展仓库后即可浏览和安装扩展。</p>
+      <button
+        class="mw-button mw-button-primary"
+        data-testid="repository-empty-add"
+        @click="emit('manage-repositories')"
+      >
+        添加扩展仓库
+      </button>
     </div>
 
     <div v-else-if="!catalogLoaded && !views.length" class="mw-empty">
@@ -196,7 +308,7 @@ watch(
     <div v-else-if="!filtered.length" class="mw-empty" data-testid="extension-no-match">
       <ManagementIcon name="search" :size="22" />
       <h2>没有匹配的扩展</h2>
-      <p>换个关键词、语言或状态，或者清除筛选。</p>
+      <p>换个关键词、语言、分级或状态，或者清除筛选。</p>
       <button class="mw-button" @click="resetFilters()">清除筛选</button>
     </div>
 
@@ -225,11 +337,21 @@ watch(
                 {{ extensionDisplayName(view) }}
                 <span v-if="view.hasUpdate" class="extension-badge is-update">可更新</span>
                 <span v-else-if="view.installed" class="extension-badge">已安装</span>
+                <span
+                  v-if="warningBadge(view)"
+                  class="extension-badge is-warning"
+                  :class="{ 'is-nsfw': view.contentWarning === 'NSFW' }"
+                  :data-testid="`extension-warning-${view.packageName}`"
+                >
+                  {{ warningBadge(view) }}
+                </span>
               </span>
               <span class="extension-meta">
                 v{{ view.versionName }}
                 <template v-if="view.extensionApi"> · 扩展 API {{ view.extensionApi }}</template>
                 · {{ sourceSummary(view) }}
+                <span v-if="view.repositoryMissing" class="extension-badge is-warning">仓库已移除</span>
+                <span v-else-if="view.repositoryName" class="extension-badge">{{ view.repositoryName }}</span>
               </span>
               <span v-if="pending[view.packageName]?.stage" class="extension-stage">
                 {{ taskStageLabel(pending[view.packageName]!.stage) }}
@@ -252,8 +374,8 @@ watch(
             <button
               v-else-if="!view.installed || view.hasUpdate"
               class="mw-button"
-              :disabled="installDisabled(view)"
-              :title="installHint(view)"
+              :disabled="Boolean(installBlocked(view))"
+              :title="installBlocked(view) || installLabel(view)"
               :aria-label="`${installLabel(view)} ${extensionDisplayName(view)}`"
               :data-testid="`extension-install-${view.packageName}`"
               @click="emit('install', view)"
@@ -341,6 +463,29 @@ watch(
   color: var(--atlas-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+.repository-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px dashed var(--atlas-line);
+  border-radius: var(--atlas-radius-control);
+  background: color-mix(in srgb, var(--atlas-raised) 45%, transparent);
+  color: var(--atlas-muted);
+  font-size: 12px;
+}
+.repository-inline .mw-button {
+  flex: 0 0 auto;
+}
+.mw-empty .mw-button {
+  margin-top: 14px;
+}
+.extension-meta .extension-badge {
+  margin-left: 6px;
 }
 .catalog-loading {
   display: grid;
@@ -452,6 +597,14 @@ watch(
 .extension-badge.is-update {
   border-color: color-mix(in srgb, var(--atlas-warning) 45%, var(--atlas-line));
   color: var(--atlas-warning);
+}
+.extension-badge.is-warning {
+  border-color: color-mix(in srgb, var(--atlas-warning) 45%, var(--atlas-line));
+  color: var(--atlas-warning);
+}
+.extension-badge.is-warning.is-nsfw {
+  border-color: color-mix(in srgb, var(--atlas-error) 45%, var(--atlas-line));
+  color: var(--atlas-error);
 }
 .extension-actions {
   display: flex;

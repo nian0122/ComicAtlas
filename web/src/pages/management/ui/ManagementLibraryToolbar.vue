@@ -2,18 +2,26 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { AppSearch } from '@/shared/ui/search'
 import { AppSelect, type AppSelectOption, type AppSelectValue } from '@/shared/ui/select'
-import { ManagementIcon, ManagementActionMenu } from '@/shared/ui/management'
+import {
+  ManagementIcon,
+  ManagementActionMenu,
+  ManagementCoverDensity,
+  ManagementViewSwitch,
+} from '@/shared/ui/management'
 import type { Term } from '@/entities/comic'
 import type { LibraryFilters, LibrarySort } from '../model/library-filters'
+import type { NodeSort } from '../model/workspace-selectors'
 
 type LibraryFilterKey = 'category' | 'tag' | 'hq' | 'lq' | 'attention'
 
 const props = defineProps<{
   root: boolean
   chapterId: string
+  scopeTotal: number
   keyword: string
   sort: LibrarySort
   sortOrder: 'asc' | 'desc'
+  nodeSort: NodeSort
   mode: 'grid' | 'list'
   tileSize: number
   selectionMode: boolean
@@ -36,6 +44,7 @@ const emit = defineEmits<{
   'update:keyword': [value: string]
   'update:sort': [value: LibrarySort]
   'update:sortOrder': [value: 'asc' | 'desc']
+  'update:node-sort': [value: NodeSort]
   'update:mode': [value: 'grid' | 'list']
   'update:tileSize': [value: number]
   'update:selectionMode': [value: boolean]
@@ -69,6 +78,10 @@ const sortOptions: AppSelectOption[] = [
   { value: 'totalBytes', label: '总体积' },
   { value: 'hqBytes', label: '原件体积' },
   { value: 'lqBytes', label: '轻量副本体积' },
+]
+const nodeSortOptions: AppSelectOption[] = [
+  { value: 'manual', label: '手动顺序' },
+  { value: 'title', label: '名称' },
 ]
 const tagModeOptions: AppSelectOption[] = [
   { value: 'any', label: '任一' },
@@ -483,39 +496,24 @@ defineExpose({ focusChoosing, focusTrigger })
         <button ref="selectionTrigger" class="mw-button" @click="enterSelection">
           <ManagementIcon name="check" />{{ root ? '选择漫画' : '选择内容' }}
         </button>
+        <div v-if="!root && !chapterId" class="mw-node-sort-field">
+          <span aria-hidden="true">排序</span>
+          <AppSelect
+            class="mw-node-sort"
+            :model-value="nodeSort"
+            :options="nodeSortOptions"
+            label="章节排序"
+            @update:model-value="emit('update:node-sort', $event as NodeSort)"
+          />
+        </div>
+        <span v-if="chapterId" class="mw-library-summary">共 {{ scopeTotal }} 个媒体</span>
         <div class="mw-workbench-display" role="group" aria-label="内容显示">
-          <label class="mw-density"
-            >{{ chapterId ? '缩略图' : '封面'
-            }}<input
-              :value="tileSize"
-              type="range"
-              min="112"
-              max="220"
-              step="2"
-              :aria-label="`${chapterId ? '缩略图' : '封面'}大小`"
-              @input="emit('update:tileSize', Number(($event.target as HTMLInputElement).value))"
-          /></label>
-          <div class="mw-view-switch">
-            <button
-              type="button"
-              class="mw-icon-button"
-              aria-label="网格视图"
-              :aria-pressed="mode === 'grid'"
-              :class="{ active: mode === 'grid' }"
-              @click="emit('update:mode', 'grid')"
-            >
-              <ManagementIcon name="grid" /></button
-            ><button
-              type="button"
-              class="mw-icon-button"
-              aria-label="列表视图"
-              :aria-pressed="mode === 'list'"
-              :class="{ active: mode === 'list' }"
-              @click="emit('update:mode', 'list')"
-            >
-              <ManagementIcon name="list" />
-            </button>
-          </div>
+          <ManagementCoverDensity
+            :model-value="tileSize"
+            :label="chapterId ? '缩略图' : '封面'"
+            @update:model-value="emit('update:tileSize', $event)"
+          />
+          <ManagementViewSwitch :model-value="mode" @update:model-value="emit('update:mode', $event)" />
         </div>
         <button v-if="!root" class="mw-button" :disabled="!writable || !canOrder" @click="emit('begin-order')">
           调整顺序
@@ -928,8 +926,22 @@ defineExpose({ focusChoosing, focusTrigger })
 .mw-library-controls .mw-density {
   margin-left: 0;
 }
-.mw-library-controls .mw-density input {
-  width: 64px;
+.mw-node-sort-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--atlas-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.mw-library-controls .mw-node-sort {
+  width: 132px;
+}
+.mw-library-summary {
+  color: var(--atlas-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .mw-library-controls .mw-actionbar-spacer {
   flex: 1;

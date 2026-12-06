@@ -25,10 +25,6 @@ type RuleStore interface {
 	ListRules(ctx context.Context) ([]StoredRule, error)
 	// DeleteRule 在单个事务内删除规则与元数据；规则不存在返回 ErrRuleNotFound。
 	DeleteRule(ctx context.Context, sourceID string) error
-	// Seeded 报告默认规则是否已经播种过；默认规则只播种一次。
-	Seeded(ctx context.Context) (bool, error)
-	// MarkSeeded 记录默认规则已播种；重复调用保留首次时间。
-	MarkSeeded(ctx context.Context, at string) error
 	SaveMeta(ctx context.Context, meta OnlineSourceMeta) error
 	// SetGroup 在单个事务内更新一批来源的分组；未写入过的来源插入默认排序与可见状态。
 	SetGroup(ctx context.Context, sourceIDs []string, group, updatedAt string) error

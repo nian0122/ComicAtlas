@@ -1,4 +1,4 @@
-import { groupByLanguage, languageLabel, type OnlineRule } from '@/entities/online-source'
+import { groupByLanguage, languageLabel, type ContentWarning, type OnlineRule } from '@/entities/online-source'
 
 export type SourceStateFilter = 'all' | 'enabled' | 'disabled' | 'hidden'
 
@@ -7,6 +7,7 @@ export interface SourceFilter {
   language: string
   state: SourceStateFilter
   packageName: string
+  warning: ContentWarning | ''
 }
 
 function matchesQuery(source: OnlineRule, keyword: string): boolean {
@@ -31,6 +32,7 @@ export function filterSources(sources: OnlineRule[], filter: SourceFilter): Onli
       matchesQuery(source, keyword) &&
       (!filter.language || languageLabel(source.language) === filter.language) &&
       (!filter.packageName || source.packageName === filter.packageName) &&
+      (!filter.warning || source.contentWarning === filter.warning) &&
       matchesState(source, filter.state),
   )
 }

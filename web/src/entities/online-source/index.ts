@@ -1,5 +1,7 @@
 export { onlineSourceApi, mihonExtensionApi } from './api'
 export { onlineCoverUrl } from './model/cover-url'
+export { contentWarningLabel, contentWarningOptions } from './model/content-warning'
+export type { ContentWarning } from './model/content-warning'
 export { readWorkSummary, rememberWork } from './model/work-cache'
 export { groupByLanguage, languageLabel, languageOptions } from './model/language'
 export type { LanguageGroup } from './model/language'
@@ -20,7 +22,7 @@ export type {
   MihonExtension,
   MihonExtensionStatus,
   MihonHostStatus,
-  MihonRepositoryStatus,
+  MihonRepository,
   MihonSource,
   OnlineBrowseCategory,
   OnlineBrowseSection,

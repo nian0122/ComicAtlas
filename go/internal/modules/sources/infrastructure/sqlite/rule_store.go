@@ -3,7 +3,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"errors"
 
 	"comicatlas.local/backend/internal/modules/sources/application/ports"
 	"comicatlas.local/backend/internal/modules/sources/domain"
@@ -66,26 +65,6 @@ func (repository *ruleRepository) DeleteRule(ctx context.Context, sourceID strin
 		return err
 	}
 	return tx.Commit()
-}
-
-// Seeded 报告默认规则是否已经播种过。
-func (repository *ruleRepository) Seeded(ctx context.Context) (bool, error) {
-	var seededAt string
-	err := repository.database.Reader.QueryRowContext(ctx, "SELECT seeded_at FROM online_source_seed WHERE id=1").Scan(&seededAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-// MarkSeeded 记录默认规则已播种；重复调用保留首次时间。
-func (repository *ruleRepository) MarkSeeded(ctx context.Context, at string) error {
-	_, err := repository.database.Writer.ExecContext(ctx,
-		"INSERT INTO online_source_seed(id, seeded_at) VALUES(1, ?) ON CONFLICT(id) DO NOTHING", at)
-	return err
 }
 
 func (repository *ruleRepository) ListRules(ctx context.Context) ([]ports.StoredRule, error) {

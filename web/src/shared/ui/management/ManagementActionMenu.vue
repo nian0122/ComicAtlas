@@ -23,10 +23,16 @@ const props = withDefaults(
     scope: 'management',
   },
 )
+const emit = defineEmits<{ 'open-change': [open: boolean] }>()
 const root = ref<HTMLDetailsElement>()
 const content = ref<HTMLElement>()
 const open = ref(false)
 const panelStyle = ref<Record<string, string>>({})
+
+function onToggle(event: Event) {
+  open.value = (event.target as HTMLDetailsElement).open
+  emit('open-change', open.value)
+}
 
 function close(restore = false) {
   if (!root.value?.open) return
@@ -34,6 +40,8 @@ function close(restore = false) {
   open.value = false
   if (restore) root.value.querySelector('summary')?.focus({ preventScroll: true })
 }
+/* 菜单里的面板可以在提交后主动收起，并沿用同一套焦点归还。 */
+defineExpose({ close })
 function outside(event: PointerEvent) {
   const target = event.target as Node
   if (root.value?.contains(target) || content.value?.contains(target)) return
@@ -143,7 +151,7 @@ onBeforeUnmount(() => {
       'is-compact': props.compact,
       'is-reading': props.scope === 'reading',
     }"
-    @toggle="open = ($event.target as HTMLDetailsElement).open"
+    @toggle="onToggle"
     @keydown="escape"
     @focusout="onFocusOut"
   >

@@ -42,6 +42,15 @@ const emit = defineEmits<{ close: [] }>()
       </section>
 
       <section class="help-section">
+        <h3>内容分级</h3>
+        <p>
+          扩展的内容分级（安全 / 混合 / 成人）来自 Keiyoushi
+          扩展包声明，同一扩展下的来源共享该值；它只用于展示与筛选，不改变启停、下载或阅读。JSON
+          规则与内置来源没有这个声明。
+        </p>
+      </section>
+
+      <section class="help-section">
         <h3>导入与导出</h3>
         <p>导入会先校验全部规则，任一失败整批不生效；导出包含规则、启用状态与分组设置，用于备份或迁移。</p>
       </section>

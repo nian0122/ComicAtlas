@@ -35,7 +35,7 @@ private fun verify(apk: File, dataDirectory: File) {
     val meta = ApkMetadata.read(apk)
     val signerSha256 = SignatureVerifier.verify(apk)
     val jar = DexConverter.convert(apk, File(dataDirectory, "extensions"))
-    val sources = ExtensionLoader.load(jar, meta.entryClass)
+    val sources = ExtensionLoader.load(jar, meta.entryClass, meta.packageName)
     println(
         Protocol.objectOf(
             "packageName" to Protocol.string(meta.packageName),

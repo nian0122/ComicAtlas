@@ -232,8 +232,12 @@ func runServer(configuration config.Config) error {
 	if err = validateTaskDispatch(handlers); err != nil {
 		return err
 	}
-	downloadHandlers := map[string]jobsapp.Handler{"online_download": handlers["online_download"]}
+	downloadHandlers := map[string]jobsapp.Handler{
+		"online_download": handlers["online_download"],
+		"mihon_install":   handlers["mihon_install"],
+	}
 	delete(handlers, "online_download")
+	delete(handlers, "mihon_install")
 	onJobError := func(err error) {
 		logger.Warn("后台任务执行或状态提交失败", "diagnostic", err, "completionStage", jobsdomain.CompletionStage(err), "storageClass", persistence.FailureClass(err))
 	}

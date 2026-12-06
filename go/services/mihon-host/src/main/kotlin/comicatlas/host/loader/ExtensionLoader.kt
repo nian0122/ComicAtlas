@@ -17,15 +17,16 @@ object ExtensionLoader {
 
     fun load(jar: File): List<LoadedSource> = load(jar, entryClassName = null)
 
-    fun load(jar: File, entryClassName: String?): List<LoadedSource> {
+    fun load(jar: File, entryClassName: String?, packageName: String? = null): List<LoadedSource> {
         require(jar.isFile && jar.length() > 0) { "扩展 JAR 不存在或为空" }
         val loader = URLClassLoader(arrayOf(jar.toURI().toURL()), ExtensionLoader::class.java.classLoader)
-        val entry = entryClassName?.trim()?.takeIf { it.isNotEmpty() }
+        val raw = entryClassName?.trim()?.takeIf { it.isNotEmpty() }
             ?: loader.getResource("META-INF/extensions")
                 ?.readText()
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
             ?: throw IllegalArgumentException("扩展包缺少 META-INF/extensions 且未提供入口类")
+        val entry = resolveEntryClass(raw, packageName)
 
         val instance = loader.loadClass(entry).getDeclaredConstructor().newInstance()
         val sources = when (instance) {
@@ -36,3 +37,10 @@ object ExtensionLoader {
         return sources.map { it.toLoadedSource() }
     }
 }
+
+/**
+ * Android 清单的元数据允许以点开头的相对类名；按包名前缀解析，
+ * 与 Suwayomi `Extension.installExtension` 的 className 规则一致。
+ */
+internal fun resolveEntryClass(raw: String, packageName: String?): String =
+    if (raw.startsWith(".") && !packageName.isNullOrEmpty()) packageName + raw else raw

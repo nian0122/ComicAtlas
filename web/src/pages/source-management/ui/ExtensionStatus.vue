@@ -1,16 +1,20 @@
 <script setup lang="ts">
-import type { MihonHostStatus, MihonRepositoryStatus } from '@/entities/online-source'
+import { computed } from 'vue'
+import type { MihonHostStatus, MihonRepository } from '@/entities/online-source'
 import { ManagementIcon } from '@/shared/ui/management'
 
-defineProps<{
+const props = defineProps<{
   host: MihonHostStatus | null
-  repository: MihonRepositoryStatus | null
-  needsConfirm: boolean
-  confirming: boolean
+  repositories: MihonRepository[]
+  busy: string
   statusLoading: boolean
   statusError: string
 }>()
-defineEmits<{ retry: []; confirm: [] }>()
+defineEmits<{ retry: []; confirm: [id: string, fingerprint: string] }>()
+
+const unconfirmed = computed(() =>
+  props.repositories.filter((repository) => repository.fingerprint && !repository.confirmed),
+)
 </script>
 
 <template>
@@ -25,27 +29,50 @@ defineEmits<{ retry: []; confirm: [] }>()
       <span>扩展宿主不可用{{ host.error ? `：${host.error}` : '' }}。安装、更新和卸载暂不可用。</span>
       <button class="mw-button" @click="$emit('retry')">重试</button>
     </p>
-    <p v-else-if="needsConfirm" class="ext-alert" role="alert" data-testid="mihon-repository">
-      <ManagementIcon name="warning" :size="16" />
-      <span>
-        扩展仓库签名指纹待确认：<code>{{ repository?.fingerprint }}</code
-        >。确认前不会安装或更新扩展。
-      </span>
-      <button class="mw-button mw-button-primary" :disabled="confirming" @click="$emit('confirm')">
-        {{ confirming ? '确认中…' : '确认指纹' }}
-      </button>
-    </p>
+    <template v-else-if="unconfirmed.length">
+      <div class="ext-alerts" data-testid="mihon-repository">
+        <p
+          v-for="repository in unconfirmed"
+          :key="repository.id"
+          class="ext-alert"
+          role="alert"
+          :data-testid="`mihon-repository-${repository.id}`"
+        >
+          <ManagementIcon name="warning" :size="16" />
+          <span>
+            扩展仓库{{ repository.name ? `「${repository.name}」` : '' }}签名指纹待确认：<code>{{
+              repository.fingerprint
+            }}</code
+            >。确认前不会安装或更新该仓库中的扩展。
+          </span>
+          <button
+            class="mw-button mw-button-primary"
+            :disabled="Boolean(busy)"
+            @click="$emit('confirm', repository.id, repository.fingerprint)"
+          >
+            {{ busy === repository.id ? '确认中…' : '确认指纹' }}
+          </button>
+        </p>
+      </div>
+    </template>
     <p v-else-if="statusLoading && !host" class="mw-muted ext-pending" role="status">正在读取扩展宿主状态…</p>
     <p v-else-if="host" class="ext-ok" data-testid="mihon-host">
       <span class="ext-dot" aria-hidden="true" />
-      <span>宿主就绪</span>
+      <span>宿主就绪 · {{ repositories.length }} 个仓库</span>
       <span v-if="host.protocol" class="mw-muted">协议 {{ host.protocol }}</span>
-      <span v-if="repository?.fingerprint" class="mw-muted">仓库指纹已确认</span>
     </p>
   </div>
 </template>
 
 <style scoped>
+.ext-alerts {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+.ext-alerts .ext-alert {
+  margin-bottom: 0;
+}
 .ext-ok {
   display: flex;
   flex-wrap: wrap;

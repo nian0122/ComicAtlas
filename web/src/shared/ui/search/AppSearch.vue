@@ -35,7 +35,11 @@ function clear() {
   emit('search')
   input.value?.focus()
 }
+function focus() {
+  input.value?.focus()
+}
 onBeforeUnmount(() => clearTimeout(pending))
+defineExpose({ focus })
 </script>
 <template>
   <div

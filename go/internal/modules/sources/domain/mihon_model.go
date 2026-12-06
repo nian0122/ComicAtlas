@@ -1,7 +1,11 @@
 // Package domain 定义书源、扩展与在线阅读的稳定模型。
 package domain
 
-import "io"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+)
 
 // MihonPackageSource 是扩展包内的一个来源。
 type MihonPackageSource struct {
@@ -89,13 +93,6 @@ type MihonHostStatus struct {
 	Protocol int    `json:"protocol"`
 }
 
-// MihonRepositoryStatus 是仓库签名指纹状态；Confirmed 表示确认的指纹与当前目录一致。
-type MihonRepositoryStatus struct {
-	URL         string `json:"url"`
-	Fingerprint string `json:"fingerprint"`
-	Confirmed   bool   `json:"confirmed"`
-}
-
 // MihonCatalogSource 是目录中的一个来源。
 type MihonCatalogSource struct {
 	ID       int64
@@ -104,23 +101,64 @@ type MihonCatalogSource struct {
 	BaseURL  string
 }
 
-// MihonCatalogExtension 是目录中的一个扩展包。
-type MihonCatalogExtension struct {
-	Name         string
-	PackageName  string
-	VersionName  string
-	VersionCode  int64
-	ExtensionAPI string
-	APKURL       string
-	IconURL      string
-	Sources      []MihonCatalogSource
+// MihonRepository 是用户添加的扩展仓库记录。
+type MihonRepository struct {
+	URL         string
+	Name        string
+	Fingerprint string
+	AddedAt     string
 }
 
-// MihonCatalog 是仓库元数据与扩展清单。
-type MihonCatalog struct {
+// MihonRepositoryStatus 是一次目录读取中的仓库状态。
+type MihonRepositoryStatus struct {
+	ID          string `json:"id"`
+	URL         string `json:"url"`
+	Name        string `json:"name,omitempty"`
+	Fingerprint string `json:"fingerprint"`
+	Confirmed   bool   `json:"confirmed"`
+	Error       string `json:"error,omitempty"`
+}
+
+// MihonRepositoryCatalog 是单个仓库的元数据与扩展清单。
+type MihonRepositoryCatalog struct {
 	Name        string
 	Fingerprint string
 	Extensions  []MihonCatalogExtension
+}
+
+// RepositoryID 返回规范化仓库地址的稳定短标识。
+func RepositoryID(url string) string {
+	sum := sha256.Sum256([]byte(url))
+	return hex.EncodeToString(sum[:8])
+}
+
+// 内容分级沿用扩展索引的取值；目录没有声明时为空白。
+const (
+	ContentWarningSafe  = "SAFE"
+	ContentWarningMixed = "MIXED"
+	ContentWarningNSFW  = "NSFW"
+)
+
+// MihonCatalogExtension 是目录中的一个扩展包。
+// ContentWarning 是扩展包声明的内容分级，同一扩展下的来源共享该值。
+// RepositoryURL 是条目所属的规范化仓库地址。
+type MihonCatalogExtension struct {
+	Name           string
+	PackageName    string
+	VersionName    string
+	VersionCode    int64
+	ExtensionAPI   string
+	APKURL         string
+	IconURL        string
+	ContentWarning string
+	RepositoryURL  string
+	Sources        []MihonCatalogSource
+}
+
+// MihonCatalog 是多仓库合并后的目录快照。
+type MihonCatalog struct {
+	Repositories []MihonRepositoryStatus
+	Extensions   []MihonCatalogExtension
 }
 
 // MihonInstalledSource 是持久化的来源状态。
@@ -133,13 +171,16 @@ type MihonInstalledSource struct {
 
 // MihonExtension 是持久化的扩展安装记录。
 type MihonExtension struct {
-	PackageName  string
-	VersionName  string
-	VersionCode  int64
-	ExtensionAPI string
-	Fingerprint  string
-	APKSHA256    string
-	APKPath      string
-	InstalledAt  string
-	Sources      []MihonInstalledSource
+	PackageName   string
+	VersionName   string
+	VersionCode   int64
+	ExtensionAPI  string
+	Fingerprint   string
+	APKSHA256     string
+	APKPath       string
+	InstalledAt   string
+	Name          string
+	IconURL       string
+	RepositoryURL string
+	Sources       []MihonInstalledSource
 }

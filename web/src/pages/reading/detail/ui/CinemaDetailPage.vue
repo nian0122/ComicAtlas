@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { AppSearch } from '@/shared/ui/search'
 import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
-import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
+import { useCompactViewport } from '@/shared/lib/use-compact-viewport'
 import { comicApi, type ComicDetailVO } from '@/entities/comic'
 import { chapterDisplayTitle } from '@/entities/chapter'
 import { reactionApi } from '@/entities/reaction'
@@ -40,13 +41,9 @@ const route = useRoute(),
       options?: { align?: 'start' | 'center' | 'end' | 'nearest'; smooth?: boolean },
     ) => void
   }>(),
-  showSticky = ref(false),
-  compact = ref(false)
+  showSticky = ref(false)
+const compact = useCompactViewport()
 let seq = 0
-const viewport = window.matchMedia('(max-width: 899px)')
-function syncCompact(event?: MediaQueryListEvent) {
-  compact.value = event?.matches ?? viewport.matches
-}
 const chapters = computed(() =>
   filterChapters(
     comic.value?.chapters ?? [],
@@ -196,13 +193,8 @@ watch(
   },
   { immediate: true },
 )
-onMounted(() => {
-  syncCompact()
-  viewport.addEventListener('change', syncCompact)
-})
 onBeforeUnmount(() => {
   seq++
-  viewport.removeEventListener('change', syncCompact)
 })
 </script>
 <template>

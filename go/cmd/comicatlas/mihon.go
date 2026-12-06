@@ -64,7 +64,6 @@ func mihonInstallHandler(extensions *sourcesapp.Extensions) jobsapp.Handler {
 // mihonOptions 按配置组装宿主客户端与扩展依赖；未配置宿主包时返回空依赖，不影响启动。
 func mihonOptions(configuration config.Config, database *persistence.Database, queue *jobsapp.Store) (sourcesbootstrap.MihonOptions, sourcesbootstrap.MihonHost, error) {
 	options := sourcesbootstrap.MihonOptions{
-		RepositoryURL: configuration.MihonRepository,
 		DataDirectory: configuration.MihonDataDirectory,
 		Proxy:         configuration.SourceProxy,
 		Store:         sourcesqlite.NewExtensions(database),

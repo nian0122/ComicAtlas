@@ -266,8 +266,11 @@
   align-items: center;
   gap: 4px;
   max-width: 200px;
+  min-height: 24px;
+  margin-block: -3px;
   padding: 0;
   border: 0;
+  border-radius: 3px;
   background: none;
   color: inherit;
   font: inherit;
@@ -275,19 +278,27 @@
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
+  transition: color 160ms ease;
 }
 .mw-works-path button:hover {
   color: var(--atlas-text);
 }
+/* 路径条本身裁切溢出；焦点环内收，避免上下两边被裁掉。 */
+.mw-works-path button:focus-visible {
+  outline-offset: -2px;
+}
+.mw-works-path .mw-works-back {
+  width: 24px;
+  min-width: 24px;
+  justify-content: center;
+  border-radius: 4px;
+}
+.mw-works-path .mw-works-back:hover {
+  background: var(--atlas-control-fill-hover);
+}
 .mw-works-path > span {
   flex-shrink: 0;
   color: var(--atlas-faint);
-}
-.mw-works-path .mw-works-source {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--atlas-muted);
 }
 .mw-works-meta {
   margin: 0;
@@ -298,8 +309,11 @@
   text-overflow: ellipsis;
 }
 @media (max-width: 760px) {
+  /* 200% zoom 下也把来源/作品身份与操作放在同一行；放不下再自然换行。 */
   .mw-appbar-works {
-    width: 100%;
+    width: auto;
+    min-width: 0;
+    flex: 1 1 auto;
   }
 }
 .mw-inline-actions {
@@ -602,7 +616,7 @@
 }
 .mw-file-current {
   position: absolute;
-  left: 7px;
+  right: 7px;
   bottom: 7px;
   z-index: 2;
   border: 1px solid #ffffff2e;
@@ -940,7 +954,7 @@
     padding: 10px 14px;
   }
   .mw-appbar-actions {
-    width: 100%;
+    width: auto;
     flex-wrap: wrap;
   }
   .mw-toolbar {

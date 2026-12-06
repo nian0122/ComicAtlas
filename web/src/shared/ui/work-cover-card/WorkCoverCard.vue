@@ -35,9 +35,15 @@ const props = withDefaults(
     inlineActions?: boolean
     /** 来源不可用时封面不能再进入，只保留移除等本页动作。 */
     disabled?: boolean
+    /** 在线来源封面比例不固定：管理端来源网格用 3:4 容纳 3:4 / 横版来源图。 */
+    coverRatio?: '2:3' | '3:4'
+    /** 来源图比例不固定时用 contain，避免把横版封面裁成竖条。 */
+    coverFit?: 'cover' | 'contain'
   }>(),
   {
     cover: undefined,
+    coverRatio: '2:3',
+    coverFit: 'cover',
     label: '',
     stamp: '',
     favorite: undefined,
@@ -85,6 +91,8 @@ function openCopy() {
     :class="{
       'work-cover-card--reader': reader(),
       'work-cover-card--source-wrap': sourceWrap,
+      'work-cover-card--ratio-3-4': coverRatio === '3:4',
+      'work-cover-card--fit-contain': coverFit === 'contain',
     }"
   >
     <div class="work-cover-frame">
@@ -248,6 +256,12 @@ function openCopy() {
   height: 100%;
   object-fit: cover;
 }
+.work-cover-card--ratio-3-4 .work-cover-image {
+  aspect-ratio: 3 / 4;
+}
+.work-cover-card--fit-contain .work-cover-image img {
+  object-fit: contain;
+}
 .work-cover-card:hover .work-cover-image {
   border-color: var(--atlas-control-border-hover);
 }
@@ -407,7 +421,7 @@ function openCopy() {
   white-space: nowrap;
 }
 /*
- * 手机三列卡只有约 110px。页码行允许折两行，时间与来源保持单行；
+ * 手机两列卡约 170px，但来源名仍可能很长。页码行允许折两行，时间与来源保持单行；
  * 来源名宁可省略，也不能被拆成「漫画源 / 甲」这种读不出来的两段。
  */
 @media (max-width: 899px) {

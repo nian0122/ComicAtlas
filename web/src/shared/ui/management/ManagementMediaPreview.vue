@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import type { ChapterResponse } from '@/entities/chapter'
-import { ManagementIcon, ManagementImage } from '@/shared/ui/management'
-const props = defineProps<{ items: ChapterResponse['items']; active: string; title: string }>()
+import ManagementIcon from './ManagementIcon.vue'
+import ManagementImage from './ManagementImage.vue'
+import type { ManagementPreviewItem } from './preview'
+
+const props = defineProps<{ items: ManagementPreviewItem[]; active: string; title: string }>()
 const emit = defineEmits<{ close: []; change: [id: string] }>()
 const dialog = ref<HTMLDialogElement>(),
-  failed = ref(false)
+  failed = ref(false),
+  zoomed = ref(false)
 const index = computed(() => props.items.findIndex((item) => item.id === props.active))
 const filmstrip = computed(() => props.items.slice(Math.max(0, index.value - 10), index.value + 11))
 const current = computed(() => props.items[index.value])
@@ -13,6 +16,7 @@ watch(
   () => props.active,
   async (value) => {
     failed.value = false
+    zoomed.value = false
     await nextTick()
     if (value && current.value && !dialog.value?.open) dialog.value?.showModal()
     if (!value) dialog.value?.close()
@@ -42,12 +46,24 @@ function keyboard(event: KeyboardEvent) {
     <template v-if="current">
       <header>
         <div>
-          <strong>{{ current.fileName }}</strong
+          <strong>{{ current.title }}</strong
           ><small>{{ title }} · {{ index + 1 }} / {{ items.length }}</small>
         </div>
-        <button class="mw-button" aria-label="关闭媒体预览" @click="emit('close')">
-          <ManagementIcon name="close" />
-        </button>
+        <div class="mw-preview-actions">
+          <button
+            v-if="current.mediaType !== 'video'"
+            class="mw-button"
+            type="button"
+            :aria-pressed="zoomed"
+            :aria-label="zoomed ? '适应窗口' : '原始大小'"
+            @click="zoomed = !zoomed"
+          >
+            {{ zoomed ? '适应窗口' : '原始大小' }}
+          </button>
+          <button class="mw-button" aria-label="关闭媒体预览" @click="emit('close')">
+            <ManagementIcon name="close" />
+          </button>
+        </div>
       </header>
       <div class="mw-media-stage">
         <button class="mw-icon-button" aria-label="上一项媒体" :disabled="index <= 0" @click="step(-1)">
@@ -61,13 +77,20 @@ function keyboard(event: KeyboardEvent) {
         <video
           v-else-if="current.mediaType === 'video'"
           :key="current.id"
-          :src="current.autoContentUrl"
+          :src="current.src"
           controls
           playsinline
           preload="metadata"
           @error="failed = true"
         />
-        <img v-else :key="current.id" :src="current.autoContentUrl" :alt="current.fileName" @error="failed = true" />
+        <img
+          v-else
+          :key="current.id"
+          :class="{ 'is-actual': zoomed }"
+          :src="current.src"
+          :alt="current.title"
+          @error="failed = true"
+        />
         <button class="mw-icon-button" aria-label="下一项媒体" :disabled="index >= items.length - 1" @click="step(1)">
           <ManagementIcon name="right" />
         </button>
@@ -76,11 +99,11 @@ function keyboard(event: KeyboardEvent) {
         <button
           v-for="item in filmstrip"
           :key="item.id"
-          :aria-label="`预览${item.fileName}`"
+          :aria-label="`预览${item.title}`"
           :aria-current="item.id === active ? 'true' : undefined"
           @click="emit('change', item.id)"
         >
-          <ManagementImage :src="item.previewUrl" :alt="item.fileName" /><ManagementIcon
+          <ManagementImage :src="item.thumb || item.src" :alt="item.title" /><ManagementIcon
             v-if="item.mediaType === 'video'"
             name="video"
           />
@@ -120,6 +143,12 @@ function keyboard(event: KeyboardEvent) {
   margin-top: 6px;
   color: var(--atlas-muted);
 }
+.mw-preview-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
 .mw-media-stage {
   flex: 1;
   min-height: 0;
@@ -128,6 +157,7 @@ function keyboard(event: KeyboardEvent) {
   align-items: center;
   justify-content: center;
   padding: 20px 0;
+  overflow: auto;
 }
 .mw-media-stage > img,
 .mw-media-stage > video {
@@ -135,6 +165,10 @@ function keyboard(event: KeyboardEvent) {
   max-width: calc(100% - 90px);
   max-height: calc(100dvh - 210px);
   object-fit: contain;
+}
+.mw-media-stage > img.is-actual {
+  max-width: none;
+  max-height: none;
 }
 .mw-filmstrip {
   display: flex;

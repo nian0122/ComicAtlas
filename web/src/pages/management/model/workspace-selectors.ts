@@ -1,4 +1,6 @@
 import { comicCoverUrl, type ComicDetailVO, type NodePreview, type NodePreviewRef } from '@/entities/comic'
+import { catalogIndex, chapterIndex } from '@/shared/ui/chapter-browser'
+import { formatBytes } from '@/shared/ui/management'
 import type { ChapterResponse } from '@/entities/chapter'
 import type { StorageObject, StorageQuery } from '@/entities/storage'
 import type { FileRow } from '@/widgets/management-files'
@@ -110,7 +112,11 @@ export function buildSourceRows(input: SourceRowsInput): FileRow[] {
       id: media.id,
       title: media.fileName,
       kind: media.mediaType,
-      subtitle: `第 ${media.pageNumber} 项`,
+      subtitle:
+        media.width && media.height
+          ? `${media.width} × ${media.height} · ${formatBytes(media.size)}`
+          : `第 ${media.pageNumber} 项`,
+      index: String(media.pageNumber).padStart(2, '0'),
       cover: media.mediaType === 'video' ? null : media.previewUrl,
       videoSource: media.mediaType === 'video' ? media.contentUrl : undefined,
       previewImages: [],
@@ -131,6 +137,7 @@ export function buildSourceRows(input: SourceRowsInput): FileRow[] {
         title: catalog.title,
         kind: 'catalog' as const,
         subtitle: `${counts.get(catalog.id) ?? 0} 个子项`,
+        index: catalogIndex(catalog.sortOrder),
         cover: null,
         previewImages: nodePreviews.get('catalog:' + catalog.id)?.images.map((image) => image.previewUrl) ?? [],
         bytes: null,
@@ -148,6 +155,7 @@ export function buildSourceRows(input: SourceRowsInput): FileRow[] {
           title: chapterItem.title,
           kind: 'chapter' as const,
           subtitle: preview ? `${preview.mediaCount} 个媒体` : '章节',
+          index: chapterIndex(chapterItem.globalOrder),
           cover: null,
           previewImages: preview?.images.map((image) => image.previewUrl) ?? [],
           bytes: null,
@@ -159,6 +167,14 @@ export function buildSourceRows(input: SourceRowsInput): FileRow[] {
       }),
   ]
   return rows.sort((a, b) => a.order - b.order)
+}
+
+export type NodeSort = 'manual' | 'title'
+
+/** 内容层排序只切换浏览顺序；手动顺序是默认，不复制或改写源行。 */
+export function sortNodeRows<T extends { title: string }>(rows: T[], sort: NodeSort): T[] {
+  if (sort === 'manual') return rows
+  return [...rows].sort((left, right) => left.title.localeCompare(right.title, 'zh-Hans-CN', { numeric: true }))
 }
 
 export function buildRows(input: RowsInput): FileRow[] {
