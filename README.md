@@ -1,8 +1,8 @@
 # ComicAtlas
 
-ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地目录，或接入在线书源，在浏览器里阅读图片和视频，管理章节、进度、收藏与评价。3.0 使用 Go + SQLite 后端和 Vue 前端，支持 Docker Compose 和 Windows/Linux 桌面安装。
+ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地目录，或接入在线书源，在浏览器里阅读图片和视频，管理章节、进度、收藏与评价。3.x 使用 Go + SQLite 后端和 Vue 前端，支持 Docker Compose 和 Windows/Linux 桌面安装。
 
-**当前版本**：v3.0.0（正式版）。变更与升级说明见 [3.0.0 发布说明](docs/releases/v3.0.0.md)，历史版本见 [Releases](https://github.com/nian0122/ComicAtlas/releases)。
+**当前版本**：v3.1.0（正式版）。变更与升级说明见 [3.1.0 发布说明](docs/releases/v3.1.0.md)，历史版本见 [Releases](https://github.com/nian0122/ComicAtlas/releases)。
 
 本仓库只包含发布所需的运行源码、构建配置、发布工具和公开文档；应用开发与测试在独立仓库维护。
 
@@ -13,7 +13,7 @@ ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地�
 ## 功能
 
 - 导入：ZIP、CBZ（含 `.z01` 起的分卷）和本地目录。
-- 在线书源：内置 E-Hentai 与 Mihon 扩展源，支持来源浏览、多源搜索、分组/筛选/偏好、登录 Cookie、Cloudflare 挑战求解、在线收藏/追更/下载。
+- 在线书源：内置 E-Hentai 与 Mihon 扩展源（支持自建扩展仓库和内容分级），来源浏览、多源搜索、分组/筛选/偏好、登录 Cookie、Cloudflare 挑战求解、在线收藏/追更/下载。
 - 阅读：影院式图片阅读、视频连续播放与按需控制层、移动端布局、阅读进度、收藏、评价和阅读标记，支持本地与在线续读。
 - 整理：分类、标签、元数据与封面编辑、章节排序、批量编辑和目录移动。
 - 在线工作台：管理端来源与扩展管理、作品详情、章节预览、下载与追更。
@@ -24,7 +24,7 @@ ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地�
 
 ## 在线书源
 
-管理端「来源」页（`http://127.0.0.1:18079/manage/sources`）可安装和启用 Mihon 扩展、管理来源、导入需要登录的站点 Cookie；阅读端 `/online` 浏览和搜索，收藏与更新在 `/favorites` 和在线工作台查看。在线来源需要访问第三方站点，来源改版或限流时可能失效。
+管理端「来源」页（`http://127.0.0.1:18079/manage/sources`）用于添加扩展仓库（默认不预置；仅 HTTPS，需确认签名指纹）、安装和启用 Mihon 扩展、管理来源、导入需要登录的站点 Cookie；扩展目录按安全/混合/成人分级筛选。阅读端 `/online` 浏览和搜索，收藏与更新在 `/favorites` 和在线工作台查看。在线来源需要访问第三方站点，来源改版或限流时可能失效。
 
 使用 Cloudflare 托管挑战的来源时，可另跑 FlareSolverr 或 Byparr 并在 `.env` 设置：
 
@@ -46,10 +46,10 @@ COMICATLAS_MIHON_CHALLENGE_FALLBACK=true
 
 ## 快速开始
 
-1. 获取源码：下载 [v3.0.0 源码包](https://github.com/nian0122/ComicAtlas/archive/refs/tags/v3.0.0.zip) 并解压，或克隆后检出标签：
+1. 获取源码：下载 [v3.1.0 源码包](https://github.com/nian0122/ComicAtlas/archive/refs/tags/v3.1.0.zip) 并解压，或克隆后检出标签：
 
    ```sh
-   git clone --branch v3.0.0 https://github.com/nian0122/ComicAtlas.git
+   git clone --branch v3.1.0 https://github.com/nian0122/ComicAtlas.git
    ```
 
 2. 在项目目录执行一键启动：
@@ -212,7 +212,7 @@ rm -rf storage
 
 ## 文档与反馈
 
-- [发布说明](docs/releases/v3.0.0.md) · [历史版本](https://github.com/nian0122/ComicAtlas/releases)
+- [发布说明](docs/releases/v3.1.0.md) · [历史版本](https://github.com/nian0122/ComicAtlas/releases)
 - [在线书源](docs/online-sources.md)
 - [OpenAPI 定义](go/docs/openapi.json)
 - 问题反馈请提交 [Issues](https://github.com/nian0122/ComicAtlas/issues)。这是个人项目，不承诺响应时间。

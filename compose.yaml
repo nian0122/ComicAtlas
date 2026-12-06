@@ -2,7 +2,7 @@ name: comicatlas
 
 services:
   backend:
-    image: ghcr.io/nian0122/comicatlas-go:3.0.0
+    image: ghcr.io/nian0122/comicatlas-go:3.1.0
     pull_policy: missing
     build:
       context: ./go
@@ -37,7 +37,7 @@ services:
       start_period: 5s
 
   web:
-    image: ghcr.io/nian0122/comicatlas-web:3.0.0
+    image: ghcr.io/nian0122/comicatlas-web:3.1.0
     pull_policy: missing
     build:
       context: ./web
@@ -67,7 +67,7 @@ services:
 
   ai:
     profiles: [ai]
-    image: ghcr.io/nian0122/comicatlas-ai:3.0.0
+    image: ghcr.io/nian0122/comicatlas-ai:3.1.0
     pull_policy: missing
     build:
       context: ./go/services/ai
