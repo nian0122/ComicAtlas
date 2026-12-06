@@ -52,7 +52,7 @@ const cards = computed(() =>
     sourceLabel: item.sourceAvailable ? item.sourceName || item.sourceId : '来源不可用',
     readerMeta: favoriteReaderMeta(item),
     managementMetadata: [
-      item.author || '未知作者',
+      ...(item.author ? [item.author] : []),
       item.sourceAvailable ? item.sourceName || item.sourceId : '来源不可用',
       `${favoriteBindingLabel(item)} · ${favoriteCheckLabel(item)}`,
     ],
@@ -205,6 +205,8 @@ function remove(favorite: OnlineFavorite) {
             source-wrap
             :metadata="reader() ? item.readerMeta : item.managementMetadata"
             :badges="item.badges"
+            :cover-ratio="reader() ? '2:3' : '3:4'"
+            :cover-fit="reader() ? 'cover' : 'contain'"
             :action-label="''"
             :disabled="!item.item.sourceAvailable"
             :open-label="`打开《${item.item.title}》，${item.sourceLabel}${item.readerMeta.length ? `，${item.readerMeta.join('，')}` : ''}`"
@@ -239,6 +241,8 @@ function remove(favorite: OnlineFavorite) {
               :surface="surface"
               :metadata="reader() ? item.readerMeta : item.managementMetadata"
               :badges="item.badges"
+              :cover-ratio="reader() ? '2:3' : '3:4'"
+              :cover-fit="reader() ? 'cover' : 'contain'"
               :test-id="`online-favorites-item-${item.item.workKey}`"
               @open="open(item.item)"
               @toggle-favorite="remove(item.item)"

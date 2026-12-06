@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useOnlineWorkspace } from '../model/use-online-workspace'
 import type { OnlineSurface } from '../model/surface'
 import type { WorkDetailModel } from '../model/use-work-detail'
 import OnlineBrowseView from './OnlineBrowseView.vue'
+import OnlineChapterStage from './OnlineChapterStage.vue'
 import OnlineIcon from './OnlineIcon.vue'
 import OnlineState from './OnlineState.vue'
+import OnlineWorkDialogs from './OnlineWorkDialogs.vue'
 import OnlineWorkStage from './OnlineWorkStage.vue'
 import SourceStage from './SourceStage.vue'
 
@@ -40,6 +42,8 @@ const {
   retryGlobalSource,
   openWork,
   closeWork,
+  openChapterScope,
+  closeChapterScope,
   activeSource,
   activeIdentity,
   sourceMissing,
@@ -52,6 +56,18 @@ const {
 
 const workOpen = computed(() => Boolean(state.value.work))
 const workSummary = computed(() => (state.value.work ? inspectedWork.value : null))
+/** 管理端作品页内的章节范围；阅读端仍只展示作品页。 */
+const chapterOpen = computed(() => props.surface === 'management' && Boolean(state.value.work && state.value.chapter))
+const activeChapter = computed(() =>
+  chapterOpen.value
+    ? (props.workDetail?.chapters.value.find((chapter) => chapter.key === state.value.chapter) ?? null)
+    : null,
+)
+const chapterLoading = computed(
+  () => chapterOpen.value && !activeChapter.value && Boolean(props.workDetail?.detailLoading.value),
+)
+/** 单源结果数量与读取状态由舞台上报，供应用栏显示当前书源概况。 */
+const stageSummary = ref({ count: 0, loading: false, error: '', scope: '' })
 
 defineExpose({
   refresh,
@@ -61,7 +77,16 @@ defineExpose({
   workSummary,
   workSourceId: computed(() => state.value.source),
   workSourceName: inspectedSourceName,
+  stageSource: activeSource,
+  stageIdentity: activeIdentity,
+  stageSummary,
+  backToSources,
   closeWork,
+  openSourceById,
+  chapterOpen,
+  activeChapter,
+  openChapterScope,
+  closeChapter: closeChapterScope,
 })
 </script>
 <template>
@@ -120,6 +145,7 @@ defineExpose({
         @back="backToSources()"
         @open-work="openWork(activeSource.id, $event)"
         @filters-change="updateFilters"
+        @summary="stageSummary = $event"
       />
 
       <OnlineBrowseView
@@ -156,18 +182,39 @@ defineExpose({
       @action="backToSources()"
     />
 
-    <OnlineWorkStage
-      v-else-if="state.work"
-      :key="`${state.source}:${state.work}`"
-      :surface="surface"
-      :source-id="state.source"
-      :source="workSource"
-      :source-name="inspectedSourceName"
-      :identity="workIdentity"
-      :work="inspectedWork ?? { workKey: state.work, title: '', author: '', cover: '' }"
-      :model="workDetail"
-      @close="closeWork()"
-    />
+    <template v-else-if="state.work">
+      <OnlineWorkStage
+        v-show="!chapterOpen"
+        :key="`${state.source}:${state.work}`"
+        :surface="surface"
+        :source-id="state.source"
+        :source="workSource"
+        :source-name="inspectedSourceName"
+        :identity="workIdentity"
+        :work="inspectedWork ?? { workKey: state.work, title: '', author: '', cover: '' }"
+        :model="workDetail"
+        @close="closeWork()"
+        @open-chapter="openChapterScope"
+      />
+
+      <OnlineChapterStage
+        v-if="chapterOpen && activeChapter && workDetail"
+        :key="`${state.source}:${state.work}:${state.chapter}`"
+        :source-id="state.source"
+        :work="inspectedWork ?? { workKey: state.work, title: '', author: '', cover: '' }"
+        :chapter="activeChapter"
+        :model="workDetail"
+      />
+      <div v-else-if="chapterLoading" class="mw-loading" role="status">正在读取章节…</div>
+      <div v-else-if="chapterOpen" class="mw-empty" data-testid="online-chapter-missing">
+        <OnlineIcon name="warning" :size="22" />
+        <h2>这个章节不可用</h2>
+        <p>章节可能已下架，或作品资料还没有读取完成。</p>
+        <button class="mw-button" @click="closeChapterScope()">返回作品</button>
+      </div>
+
+      <OnlineWorkDialogs v-if="workDetail" :model="workDetail" />
+    </template>
   </div>
 </template>
 <style scoped>

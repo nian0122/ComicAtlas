@@ -1,8 +1,8 @@
 import { onlineCoverUrl, onlineSourceApi, type OnlinePageItem } from '@/entities/online-source'
 import { createSessionCache } from '@/shared/lib/session-cache'
 
-/** 章节卡最多拼 3 张页面图：首图占左列，后两张占右侧上下两格。 */
-const PREVIEW_COUNT = 3
+/** 章节卡只取首张页面图作为代表；多图拼接在空白/透明页上会留下空洞。 */
+const PREVIEW_COUNT = 1
 /** 章节页请求走来源扩展，控制并发避免一次拖垮来源；进入视口的卡片会排队补图。 */
 const MAX_CONCURRENT = 6
 const CACHE_TTL_MS = 5 * 60_000
@@ -44,7 +44,7 @@ async function withSlot<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /**
- * 只为进入视口的章节卡取页面预览：最多 3 个并发，结果按来源/作品/章节缓存 5 分钟。
+ * 只为进入视口的章节卡取首张页面预览：最多 6 个并发，结果按来源/作品/章节缓存 5 分钟。
  * 失败不写缓存，卡片保留章节序号占位，下一次进入视口再试。
  */
 export function loadChapterPreview(

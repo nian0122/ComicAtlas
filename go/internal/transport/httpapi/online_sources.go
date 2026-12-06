@@ -518,22 +518,23 @@ func (application *Application) serveOnlineDownload(response http.ResponseWriter
 	return http.StatusAccepted
 }
 
-// OnlineRuleView 是管理端规则条目：来源信息加规则版本与更新时间；扩展来源附带包信息。
+// OnlineRuleView 是管理端规则条目：来源信息加规则版本与更新时间；扩展来源附带包信息与内容分级。
 type OnlineRuleView struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Kind          string `json:"kind"`
-	Version       string `json:"version"`
-	Enabled       bool   `json:"enabled"`
-	Group         string `json:"group"`
-	SortOrder     int    `json:"sortOrder"`
-	Hidden        bool   `json:"hidden"`
-	UpdatedAt     string `json:"updatedAt"`
-	Language      string `json:"language,omitempty"`
-	PackageName   string `json:"packageName,omitempty"`
-	ExtensionName string `json:"extensionName,omitempty"`
-	VersionCode   int64  `json:"versionCode,omitempty"`
-	HasUpdate     bool   `json:"hasUpdate"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Kind           string `json:"kind"`
+	Version        string `json:"version"`
+	Enabled        bool   `json:"enabled"`
+	Group          string `json:"group"`
+	SortOrder      int    `json:"sortOrder"`
+	Hidden         bool   `json:"hidden"`
+	UpdatedAt      string `json:"updatedAt"`
+	Language       string `json:"language,omitempty"`
+	PackageName    string `json:"packageName,omitempty"`
+	ExtensionName  string `json:"extensionName,omitempty"`
+	ContentWarning string `json:"contentWarning,omitempty"`
+	VersionCode    int64  `json:"versionCode,omitempty"`
+	HasUpdate      bool   `json:"hasUpdate"`
 }
 
 func (application *Application) serveOnlineRuleManagement(response http.ResponseWriter, request *http.Request, resource []string) int {
@@ -577,6 +578,7 @@ func (application *Application) serveOnlineRuleManagement(response http.Response
 				if extension, ok := extensions[id]; ok {
 					view.PackageName, view.ExtensionName = extension.PackageName, extension.Name
 					view.VersionCode, view.HasUpdate = extension.VersionCode, extension.HasUpdate
+					view.ContentWarning = extension.ContentWarning
 				}
 				return view
 			}

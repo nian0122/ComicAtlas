@@ -1,18 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { useCompactViewport } from '@/shared/lib/use-compact-viewport'
 
 defineOptions({ inheritAttrs: false })
 withDefaults(defineProps<{ inHeader?: boolean }>(), { inHeader: true })
-const compact = ref(false)
-const media = window.matchMedia('(max-width: 899px)')
-function syncViewport() {
-  compact.value = media.matches
-}
-onMounted(() => {
-  syncViewport()
-  media.addEventListener('change', syncViewport)
-})
-onBeforeUnmount(() => media.removeEventListener('change', syncViewport))
+const compact = useCompactViewport()
 </script>
 
 <template>

@@ -5,6 +5,7 @@ import type { OnlineRule } from '@/entities/online-source'
 import { ManagementShell } from '@/widgets/management-shell'
 import { ManagementIcon, ManagementTabs } from '@/shared/ui/management'
 import ExtensionInspector from './ExtensionInspector.vue'
+import ExtensionRepositoryDialog from './ExtensionRepositoryDialog.vue'
 import SourceCatalog from './SourceCatalog.vue'
 import SourceGroupDialog from './SourceGroupDialog.vue'
 import SourceHelpDialog from './SourceHelpDialog.vue'
@@ -69,7 +70,6 @@ const {
   pending,
   errors,
   removing,
-  confirming,
   statusLoading,
   catalogLoading,
   catalogLoaded,
@@ -78,13 +78,17 @@ const {
   actionError: extensionActionError,
   notice: extensionNotice,
   host,
-  repository,
-  needsConfirm,
+  repositories,
+  repositoryBusy,
+  repositoryError,
+  clearRepositoryError,
   loadStatus,
   loadCatalog,
   refresh: refreshExtensions,
   install,
   remove,
+  addRepository,
+  removeRepository,
   confirmRepository,
 } = useMihonExtensions({ onChange: () => void loadSources(true) })
 
@@ -93,16 +97,25 @@ const tab = ref<Tab>('sources')
 const selectedPackage = ref('')
 const packageFilter = ref('')
 const helpOpen = ref(false)
+const repositoryDialogOpen = ref(false)
 const catalog = ref<InstanceType<typeof SourceCatalog>>()
 let lastInspected = ''
 
 const selectedExtension = computed(() => views.value.find((view) => view.packageName === selectedPackage.value) ?? null)
 const selectedPending = computed(() => pending.value[selectedPackage.value] ?? null)
 const selectedError = computed(() => errors.value[selectedPackage.value] ?? '')
-const canInstall = computed(() => host.value?.state === 'ready' && !needsConfirm.value)
+const selectedRepository = computed(
+  () => repositories.value.find((repository) => repository.id === selectedExtension.value?.repositoryId) ?? null,
+)
+const canInstall = computed(() => {
+  if (host.value?.state !== 'ready' || !selectedExtension.value) return false
+  return selectedRepository.value?.confirmed === true
+})
 const installHint = computed(() => {
-  if (needsConfirm.value) return '请先确认扩展仓库签名指纹'
   if (host.value?.state !== 'ready') return '扩展宿主不可用'
+  if (!selectedExtension.value) return ''
+  if (!selectedRepository.value) return selectedExtension.value.repositoryId ? '扩展仓库已移除' : '请先添加扩展仓库'
+  if (!selectedRepository.value.confirmed) return '请先确认该仓库的签名指纹'
   return ''
 })
 const packageLabel = computed(
@@ -219,6 +232,11 @@ function showPackageSources() {
   void nextTick(() => document.querySelector<HTMLElement>('[data-testid="source-search"] input')?.focus())
 }
 
+function openRepositoryDialog() {
+  clearRepositoryError()
+  repositoryDialogOpen.value = true
+}
+
 function clearPackageFilter() {
   packageFilter.value = ''
 }
@@ -318,9 +336,9 @@ function openSource(source: OnlineRule) {
           ref="catalog"
           :views="views"
           :host="host"
-          :repository="repository"
-          :needs-confirm="needsConfirm"
-          :confirming="confirming"
+          :repositories="repositories"
+          :repository-error="repositoryError"
+          :repository-busy="repositoryBusy"
           :status-loading="statusLoading"
           :catalog-loading="catalogLoading"
           :catalog-loaded="catalogLoaded"
@@ -332,10 +350,21 @@ function openSource(source: OnlineRule) {
           @load="loadCatalog()"
           @install="install"
           @inspect="inspectExtension"
-          @confirm="confirmRepository()"
+          @confirm="confirmRepository"
           @retry-status="loadStatus()"
+          @manage-repositories="openRepositoryDialog"
         />
       </div>
+
+      <ExtensionRepositoryDialog
+        :open="repositoryDialogOpen"
+        :repositories="repositories"
+        :busy="repositoryBusy"
+        :error="repositoryError"
+        @close="repositoryDialogOpen = false"
+        @add="addRepository"
+        @remove="removeRepository"
+      />
 
       <SourceGroupDialog
         :open="groupOpen"

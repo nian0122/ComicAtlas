@@ -22,6 +22,8 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
   const detailLoading = ref(false)
   const detailError = ref('')
   const selectedChapters = ref<string[]>([])
+  /** 选择模式由模型持有，应用栏才能在同一次选择会话里切换主操作。 */
+  const selectionMode = ref(false)
   /** 右侧详情面板当前检查的章节；空值表示面板显示作品资料。 */
   const inspectedChapterKey = ref('')
   const chapterImports = ref<Record<string, string | null>>({})
@@ -71,6 +73,7 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
     selectedWork.value = null
     workSourceId.value = ''
     selectedChapters.value = []
+    selectionMode.value = false
     chapterImports.value = {}
     pendingImports.value = new Set()
     chapterStates.value = {}
@@ -134,6 +137,7 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
     detail.value = null
     chapters.value = []
     selectedChapters.value = []
+    selectionMode.value = false
     chapterImports.value = {}
     pendingImports.value = new Set()
     chapterStates.value = {}
@@ -370,6 +374,7 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
     detailLoading,
     detailError,
     selectedChapters,
+    selectionMode,
     inspectedChapterKey,
     chapterImports,
     pendingImports,

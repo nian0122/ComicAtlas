@@ -74,6 +74,14 @@ function submitRemove() {
         <dt>扩展 API</dt>
         <dd>{{ extension.extensionApi }}</dd>
       </div>
+      <div v-if="extension.repositoryName">
+        <dt>仓库</dt>
+        <dd>{{ extension.repositoryName }}</dd>
+      </div>
+      <div v-else-if="extension.installed && extension.repositoryId">
+        <dt>仓库</dt>
+        <dd class="mw-muted">仓库已移除</dd>
+      </div>
       <div>
         <dt>状态</dt>
         <dd>

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +20,10 @@ var (
 	ErrRepositoryKeyChanged = errors.New("扩展仓库签名指纹已变化")
 	// ErrUnknownExtension 表示扩展包未安装或不在目录中。
 	ErrUnknownExtension = errors.New("扩展包不存在")
+	// ErrRepositoryExists 表示同一地址的扩展仓库已存在。
+	ErrRepositoryExists = errors.New("扩展仓库已存在")
+	// ErrRepositoryInvalid 表示仓库地址或仓库内容无效。
+	ErrRepositoryInvalid = errors.New("扩展仓库无效")
 )
 
 // MihonSourceFactory 为一个已安装来源创建适配器；由 bootstrap 注入。
@@ -25,20 +31,19 @@ type MihonSourceFactory func(extension domain.MihonExtension, source domain.Miho
 
 // Extensions 管理扩展目录、安装、卸载与来源注册。
 type Extensions struct {
-	changes       sync.Mutex
-	registry      *Registry
-	store         ports.ExtensionStore
-	host          ports.MihonHost
-	catalog       ports.MihonCatalog
-	fetcher       ports.MihonPackageFetcher
-	tasks         ports.MihonInstallTasks
-	factory       MihonSourceFactory
-	repositoryURL string
+	changes  sync.Mutex
+	registry *Registry
+	store    ports.ExtensionStore
+	host     ports.MihonHost
+	catalog  ports.MihonCatalog
+	fetcher  ports.MihonPackageFetcher
+	tasks    ports.MihonInstallTasks
+	factory  MihonSourceFactory
 }
 
 // NewExtensions 组装扩展管理服务。
-func NewExtensions(registry *Registry, repositoryURL string, store ports.ExtensionStore, host ports.MihonHost, catalog ports.MihonCatalog, fetcher ports.MihonPackageFetcher, tasks ports.MihonInstallTasks, factory MihonSourceFactory) *Extensions {
-	return &Extensions{registry: registry, repositoryURL: repositoryURL, store: store, host: host, catalog: catalog, fetcher: fetcher, tasks: tasks, factory: factory}
+func NewExtensions(registry *Registry, store ports.ExtensionStore, host ports.MihonHost, catalog ports.MihonCatalog, fetcher ports.MihonPackageFetcher, tasks ports.MihonInstallTasks, factory MihonSourceFactory) *Extensions {
+	return &Extensions{registry: registry, store: store, host: host, catalog: catalog, fetcher: fetcher, tasks: tasks, factory: factory}
 }
 
 // HostStatus 探测宿主可用性；启动失败返回状态与原因，由管理页展示而不阻止服务运行。
@@ -57,64 +62,165 @@ func (extensions *Extensions) HostStatus(ctx context.Context) domain.MihonHostSt
 	return status
 }
 
-// RepositoryStatus 返回本地确认的仓库地址与签名指纹；不发网络请求。
-func (extensions *Extensions) RepositoryStatus(ctx context.Context) (domain.MihonRepositoryStatus, error) {
-	fingerprint, found, err := extensions.store.Repository(ctx)
+// Repositories 返回本地仓库记录；状态接口不访问网络。
+func (extensions *Extensions) Repositories(ctx context.Context) ([]domain.MihonRepositoryStatus, error) {
+	repositories, err := extensions.store.ListRepositories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	statuses := make([]domain.MihonRepositoryStatus, 0, len(repositories))
+	for _, repository := range repositories {
+		statuses = append(statuses, domain.MihonRepositoryStatus{
+			ID: domain.RepositoryID(repository.URL), URL: repository.URL, Name: repository.Name,
+			Fingerprint: repository.Fingerprint, Confirmed: true,
+		})
+	}
+	return statuses, nil
+}
+
+// AddRepository 校验地址与目录后保存仓库。
+func (extensions *Extensions) AddRepository(ctx context.Context, rawURL string) (domain.MihonRepositoryStatus, error) {
+	repositoryURL, err := normalizeRepositoryURL(rawURL)
+	if err != nil {
+		return domain.MihonRepositoryStatus{}, fmt.Errorf("%w: %v", ErrRepositoryInvalid, err)
+	}
+	repositories, err := extensions.store.ListRepositories(ctx)
 	if err != nil {
 		return domain.MihonRepositoryStatus{}, err
 	}
-	return domain.MihonRepositoryStatus{URL: extensions.repositoryURL, Fingerprint: fingerprint, Confirmed: found}, nil
-}
-
-// CatalogStatus 读取目录并报告确认状态；指纹变化时返回目录与 ErrRepositoryKeyChanged。
-func (extensions *Extensions) CatalogStatus(ctx context.Context) (domain.MihonCatalog, domain.MihonRepositoryStatus, error) {
-	catalog, err := extensions.Catalog(ctx)
-	status := domain.MihonRepositoryStatus{URL: extensions.repositoryURL, Fingerprint: catalog.Fingerprint}
-	switch {
-	case errors.Is(err, ErrRepositoryKeyChanged):
-		return catalog, status, err
-	case err != nil:
-		return domain.MihonCatalog{}, status, err
-	}
-	stored, found, storeErr := extensions.store.Repository(ctx)
-	if storeErr != nil {
-		return domain.MihonCatalog{}, status, storeErr
-	}
-	status.Confirmed = found && stored == catalog.Fingerprint
-	return catalog, status, nil
-}
-
-// Catalog 读取目录并固化首次看到的仓库签名指纹；变化时要求确认。
-func (extensions *Extensions) Catalog(ctx context.Context) (domain.MihonCatalog, error) {
-	catalog, err := extensions.catalog.Fetch(ctx)
-	if err != nil {
-		if ctx.Err() != nil {
-			return domain.MihonCatalog{}, ctx.Err()
+	for _, repository := range repositories {
+		if repository.URL == repositoryURL {
+			return domain.MihonRepositoryStatus{}, ErrRepositoryExists
 		}
-		return domain.MihonCatalog{}, fmt.Errorf("%w: %w", ErrUpstream, err)
 	}
-	stored, found, err := extensions.store.Repository(ctx)
+	fetched, err := extensions.catalog.Fetch(ctx, repositoryURL)
+	if err != nil {
+		if errors.Is(err, domain.ErrCatalogInvalid) {
+			return domain.MihonRepositoryStatus{}, fmt.Errorf("%w: %v", ErrRepositoryInvalid, err)
+		}
+		return domain.MihonRepositoryStatus{}, fmt.Errorf("%w: %w", ErrUpstream, err)
+	}
+	record := domain.MihonRepository{
+		URL: repositoryURL, Name: fetched.Name, Fingerprint: fetched.Fingerprint,
+		AddedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	if err = extensions.store.AddRepository(ctx, record); err != nil {
+		return domain.MihonRepositoryStatus{}, err
+	}
+	return domain.MihonRepositoryStatus{
+		ID: domain.RepositoryID(record.URL), URL: record.URL, Name: record.Name,
+		Fingerprint: record.Fingerprint, Confirmed: true,
+	}, nil
+}
+
+// RemoveRepository 删除仓库记录；已安装扩展保持不变。
+func (extensions *Extensions) RemoveRepository(ctx context.Context, id string) error {
+	repositories, err := extensions.store.ListRepositories(ctx)
+	if err != nil {
+		return err
+	}
+	for _, repository := range repositories {
+		if domain.RepositoryID(repository.URL) == id {
+			return extensions.store.RemoveRepository(ctx, repository.URL)
+		}
+	}
+	return ports.ErrRepositoryNotFound
+}
+
+// ConfirmRepository 接受仓库的新签名指纹。
+func (extensions *Extensions) ConfirmRepository(ctx context.Context, id, fingerprint string) error {
+	if fingerprint == "" {
+		return ErrRepositoryKeyChanged
+	}
+	repositories, err := extensions.store.ListRepositories(ctx)
+	if err != nil {
+		return err
+	}
+	for _, repository := range repositories {
+		if domain.RepositoryID(repository.URL) == id {
+			return extensions.store.SaveRepositoryFingerprint(ctx, repository.URL, fingerprint)
+		}
+	}
+	return ports.ErrRepositoryNotFound
+}
+
+// CatalogStatus 并行读取全部仓库并合并目录；单个仓库失败通过状态返回。
+func (extensions *Extensions) CatalogStatus(ctx context.Context) (domain.MihonCatalog, error) {
+	return extensions.catalogSnapshot(ctx)
+}
+
+// Catalog 供安装使用，与 CatalogStatus 使用同一份实时快照。
+func (extensions *Extensions) Catalog(ctx context.Context) (domain.MihonCatalog, error) {
+	return extensions.catalogSnapshot(ctx)
+}
+
+func (extensions *Extensions) catalogSnapshot(ctx context.Context) (domain.MihonCatalog, error) {
+	stored, err := extensions.store.ListRepositories(ctx)
 	if err != nil {
 		return domain.MihonCatalog{}, err
 	}
-	if !found {
-		if err = extensions.store.SaveRepository(ctx, catalog.Fingerprint); err != nil {
-			return domain.MihonCatalog{}, err
-		}
-		return catalog, nil
+	results := make([]domain.MihonRepositoryCatalog, len(stored))
+	failures := make([]error, len(stored))
+	var wait sync.WaitGroup
+	for index, repository := range stored {
+		wait.Add(1)
+		go func(index int, repository domain.MihonRepository) {
+			defer wait.Done()
+			results[index], failures[index] = extensions.catalog.Fetch(ctx, repository.URL)
+		}(index, repository)
 	}
-	if stored != catalog.Fingerprint {
-		return catalog, ErrRepositoryKeyChanged
+	wait.Wait()
+	catalog := domain.MihonCatalog{Repositories: make([]domain.MihonRepositoryStatus, 0, len(stored))}
+	indexByPackage := map[string]int{}
+	for index, repository := range stored {
+		status := domain.MihonRepositoryStatus{
+			ID: domain.RepositoryID(repository.URL), URL: repository.URL, Name: repository.Name,
+			Fingerprint: repository.Fingerprint, Confirmed: true,
+		}
+		if failures[index] != nil {
+			status.Error = failures[index].Error()
+		} else {
+			fetched := results[index]
+			if fetched.Name != "" {
+				status.Name = fetched.Name
+			}
+			status.Fingerprint = fetched.Fingerprint
+			status.Confirmed = fetched.Fingerprint == repository.Fingerprint
+			for _, entry := range fetched.Extensions {
+				entry.RepositoryURL = repository.URL
+				if position, ok := indexByPackage[entry.PackageName]; ok {
+					if entry.VersionCode > catalog.Extensions[position].VersionCode {
+						catalog.Extensions[position] = entry
+					}
+					continue
+				}
+				indexByPackage[entry.PackageName] = len(catalog.Extensions)
+				catalog.Extensions = append(catalog.Extensions, entry)
+			}
+		}
+		catalog.Repositories = append(catalog.Repositories, status)
 	}
 	return catalog, nil
 }
 
-// ConfirmRepository 显式接受新的仓库签名指纹。
-func (extensions *Extensions) ConfirmRepository(ctx context.Context, fingerprint string) error {
-	if fingerprint == "" {
-		return ErrRepositoryKeyChanged
+func normalizeRepositoryURL(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" {
+		return "", errors.New("请提供 HTTPS 仓库地址")
 	}
-	return extensions.store.SaveRepository(ctx, fingerprint)
+	// 拒绝 userinfo 与空查询分隔符，避免凭据被写入仓库记录或伪装出未知查询。
+	if parsed.User != nil || parsed.ForceQuery || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", errors.New("仓库地址不能包含凭据、查询参数或片段")
+	}
+	switch {
+	case strings.HasSuffix(parsed.Path, "/index.min.json"):
+		parsed.Path = strings.TrimSuffix(parsed.Path, "/index.min.json") + "/repo.json"
+	case strings.HasSuffix(parsed.Path, "/repo.json"):
+	default:
+		return "", errors.New("请提供 repo.json 或 index.min.json 地址")
+	}
+	return parsed.String(), nil
 }
 
 // Installed 返回已安装扩展。
@@ -131,6 +237,10 @@ func (extensions *Extensions) SubmitInstall(ctx context.Context, packageName str
 	entry, ok := findCatalogExtension(catalog, packageName)
 	if !ok {
 		return "", ErrUnknownExtension
+	}
+	status, ok := findCatalogRepository(catalog, entry.RepositoryURL)
+	if !ok || !status.Confirmed {
+		return "", ErrRepositoryKeyChanged
 	}
 	return extensions.tasks.CreateInstall(ctx, packageName, entry.VersionCode)
 }
@@ -150,11 +260,15 @@ func (extensions *Extensions) Install(ctx context.Context, packageName string, v
 	if entry.VersionCode != versionCode {
 		return domain.ErrCatalogMismatch
 	}
+	status, ok := findCatalogRepository(catalog, entry.RepositoryURL)
+	if !ok || !status.Confirmed {
+		return ErrRepositoryKeyChanged
+	}
 	previous, err := extensions.Installed(ctx)
 	if err != nil {
 		return err
 	}
-	path, hash, err := extensions.fetcher.Download(ctx, entry.APKURL)
+	path, hash, err := extensions.fetcher.Download(ctx, entry.APKURL, entry.RepositoryURL)
 	if err != nil {
 		return err
 	}
@@ -167,7 +281,11 @@ func (extensions *Extensions) Install(ctx context.Context, packageName string, v
 			old = item
 		}
 	}
-	record := domain.MihonExtension{PackageName: packageName, VersionCode: versionCode, Fingerprint: catalog.Fingerprint, APKPath: path, APKSHA256: hash, InstalledAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	record := domain.MihonExtension{
+		PackageName: packageName, VersionCode: versionCode, Fingerprint: status.Fingerprint,
+		APKPath: path, APKSHA256: hash, InstalledAt: time.Now().UTC().Format(time.RFC3339Nano),
+		Name: entry.Name, IconURL: entry.IconURL, RepositoryURL: entry.RepositoryURL,
+	}
 	defer func() {
 		if err != nil && old.APKSHA256 != hash {
 			extensions.discard(ctx, record)
@@ -180,7 +298,7 @@ func (extensions *Extensions) Install(ctx context.Context, packageName string, v
 	if installed.PackageName != packageName || installed.VersionCode != versionCode {
 		return domain.ErrCatalogMismatch
 	}
-	if installed.SignerSHA256 != catalog.Fingerprint {
+	if installed.SignerSHA256 != status.Fingerprint {
 		return domain.ErrSignatureMismatch
 	}
 	record.VersionName, record.ExtensionAPI = installed.VersionName, installed.ExtensionAPI
@@ -316,4 +434,13 @@ func findCatalogExtension(catalog domain.MihonCatalog, packageName string) (doma
 		}
 	}
 	return domain.MihonCatalogExtension{}, false
+}
+
+func findCatalogRepository(catalog domain.MihonCatalog, repositoryURL string) (domain.MihonRepositoryStatus, bool) {
+	for _, repository := range catalog.Repositories {
+		if repository.URL == repositoryURL {
+			return repository, true
+		}
+	}
+	return domain.MihonRepositoryStatus{}, false
 }

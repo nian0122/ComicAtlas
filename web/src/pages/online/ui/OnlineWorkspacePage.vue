@@ -11,7 +11,15 @@ import {
 } from '@/widgets/online-workspace'
 import { useTaskBadge } from '@/entities/task'
 import { useOnlineFavorites } from '@/entities/online-favorite'
-import { onlineCoverUrl, type OnlineMangaSummary } from '@/entities/online-source'
+import {
+  languageLabel,
+  onlineCoverUrl,
+  type OnlineChapter,
+  type OnlineMangaSummary,
+  type OnlineSource,
+  type SourceIdentity,
+} from '@/entities/online-source'
+import { IdentityTile } from '@/shared/ui/identity-tile'
 import { ManagementIcon, ManagementImage } from '@/shared/ui/management'
 
 const router = useRouter()
@@ -23,7 +31,16 @@ type WorkspaceExpose = {
   workSummary: OnlineMangaSummary | null
   workSourceId: string
   workSourceName: string
+  stageSource: OnlineSource | null
+  stageIdentity?: SourceIdentity
+  stageSummary: { count: number; loading: boolean; error: string; scope: string }
+  backToSources: () => void
   closeWork: () => void
+  chapterOpen: boolean
+  activeChapter: OnlineChapter | null
+  openChapterScope: (chapterKey: string) => void
+  closeChapter: () => void
+  openSourceById: (sourceId: string) => void
 }
 const workspace = ref<WorkspaceExpose>()
 const activeTasks = useTaskBadge('online_download')
@@ -56,10 +73,33 @@ const workCover = computed(() => {
   return cover && sourceId.value ? onlineCoverUrl(sourceId.value, cover) : null
 })
 const workMeta = computed(() => {
-  const parts = [workAuthor.value, workStatus.value]
+  const parts = [workAuthor.value, workStatus.value].filter((part) => part && part !== '未知')
   if (downloadedCount.value) parts.push(`已下载 ${downloadedCount.value}`)
-  if (!parts.some(Boolean) && workDetail.detailLoading.value) return '正在读取作品与章节…'
-  return parts.filter(Boolean).join(' · ')
+  if (!parts.length) return workDetail.detailLoading.value ? '正在读取作品与章节…' : '来源未提供作者与状态'
+  return parts.join(' · ')
+})
+
+/* 单个书源是工作台里的当前范围：身份、版本与结果数量跟随时迁，而不是页内再放一条标题。 */
+const stageOpen = computed(() => !workOpen.value && Boolean(workspace.value?.stageSource))
+const stageSource = computed(() => workspace.value?.stageSource ?? null)
+const stageIdentity = computed(() => workspace.value?.stageIdentity)
+const stageSummary = computed(() => workspace.value?.stageSummary ?? { count: 0, loading: false, error: '', scope: '' })
+const stageMeta = computed(() => {
+  const source = stageSource.value
+  if (!source) return ''
+  const extension = stageIdentity.value?.extensionName
+  return [languageLabel(source.language), extension && extension !== source.name ? extension : '', `v${source.version}`]
+    .filter(Boolean)
+    .join(' · ')
+})
+const stageCountLabel = computed(() => {
+  if (stageSummary.value.loading) return '读取中…'
+  if (stageSummary.value.error) return '读取失败'
+  if (stageSummary.value.scope) {
+    const unit = stageSummary.value.scope.startsWith('搜索') ? '个结果' : '部'
+    return `${stageSummary.value.scope} · ${stageSummary.value.count} ${unit}`
+  }
+  return `已加载 ${stageSummary.value.count} 部`
 })
 
 const {
@@ -72,8 +112,31 @@ const {
   () => sourceName.value,
 )
 
+/** 主行动优先落到第一个未读章节；全部已读时回到第一章，文案改为“重新阅读”。 */
+const resumeChapter = computed(
+  () =>
+    workDetail.chapters.value.find((chapter) => !workDetail.chapterStates.value[chapter.key]?.read) ??
+    workDetail.chapters.value[0] ??
+    null,
+)
+const resumePosition = computed(() => {
+  const chapter = resumeChapter.value
+  if (!chapter) return 0
+  return workDetail.chapters.value.findIndex((item) => item.key === chapter.key) + 1
+})
+const hasReadChapter = computed(() =>
+  workDetail.chapters.value.some((chapter) => workDetail.chapterStates.value[chapter.key]?.read),
+)
+const startLabel = computed(() => {
+  if (!workDetail.chapters.value.length) return '暂无章节'
+  if (!hasReadChapter.value) return '开始阅读'
+  if (resumeChapter.value && !workDetail.chapterStates.value[resumeChapter.value.key]?.read) {
+    return `继续阅读 · 第 ${resumePosition.value} 章`
+  }
+  return '重新阅读'
+})
 const startTarget = computed(() => {
-  const chapter = workDetail.chapters.value[0]
+  const chapter = resumeChapter.value
   if (!chapter || !sourceId.value) return null
   return chapterReaderTarget({
     sourceId: sourceId.value,
@@ -83,28 +146,103 @@ const startTarget = computed(() => {
   })
 })
 
+/* 章节是作品页内的下一级范围：应用栏只放返回路径与本章主操作，页面内容交给章节舞台。 */
+const chapterOpen = computed(() => Boolean(workspace.value?.chapterOpen))
+const activeChapter = computed(() => workspace.value?.activeChapter ?? null)
+const chapterTitle = computed(() => activeChapter.value?.title || '未命名章节')
+const chapterPosition = computed(() => {
+  if (!activeChapter.value) return 0
+  return workDetail.chapters.value.findIndex((chapter) => chapter.key === activeChapter.value?.key) + 1
+})
+const showChapterPosition = computed(() => {
+  const position = chapterPosition.value
+  if (!position) return false
+  return !new RegExp(`第\\s*${position}\\s*[话章回]`).test(chapterTitle.value)
+})
+const previousChapter = computed(() =>
+  chapterPosition.value > 1 ? workDetail.chapters.value[chapterPosition.value - 2] : null,
+)
+const nextChapter = computed(() =>
+  chapterPosition.value > 0 ? workDetail.chapters.value[chapterPosition.value] : null,
+)
+function openChapterByKey(key: string) {
+  workspace.value?.openChapterScope(key)
+}
+function openPreviousChapter() {
+  if (previousChapter.value) openChapterByKey(previousChapter.value.key)
+}
+function openNextChapter() {
+  if (nextChapter.value) openChapterByKey(nextChapter.value.key)
+}
+const chapterStartTarget = computed(() => {
+  const chapter = activeChapter.value
+  if (!chapter || !sourceId.value) return null
+  return chapterReaderTarget({
+    sourceId: sourceId.value,
+    workKey: workKey.value,
+    chapterKey: chapter.key,
+    chapterId: workDetail.chapterImports.value[chapter.key],
+  })
+})
+const chapterImported = computed(() =>
+  activeChapter.value ? workDetail.chapterImports.value[activeChapter.value.key] : null,
+)
+const chapterPending = computed(() =>
+  activeChapter.value ? workDetail.pendingImports.value.has(activeChapter.value.key) : false,
+)
+const chapterTask = computed(() =>
+  activeChapter.value ? workDetail.taskStates.value[activeChapter.value.key] : undefined,
+)
+const chapterDownloadLabel = computed(() => {
+  if (chapterImported.value) return '已下载'
+  if (chapterPending.value) return '已提交'
+  if (chapterTask.value) return '下载中…'
+  return '保存到本地作品'
+})
+const chapterDownloadDisabled = computed(() =>
+  Boolean(chapterImported.value || chapterPending.value || chapterTask.value),
+)
+const chapterMeta = computed(() =>
+  [sourceName.value, chapterImported.value ? '已下载' : chapterTask.value ? '下载中' : '未下载']
+    .filter(Boolean)
+    .join(' · '),
+)
+
 const undownloadedCount = computed(() => workDetail.undownloadedChapters.value.length)
 const selectedCount = computed(() => workDetail.selectedChapters.value.length)
+/** 选择会话里应用栏只服务选择；没有选择时主操作禁用，而不是回落下载全部。 */
+const choosing = computed(() => workDetail.selectionMode.value || selectedCount.value > 0)
 const canDownloadAll = computed(
   () => workDetail.importsLoaded.value && undownloadedCount.value > 0 && !workDetail.downloading.value,
 )
 const canDownloadSelected = computed(() => selectedCount.value > 0 && !workDetail.downloading.value)
+const canDownload = computed(() => (choosing.value ? canDownloadSelected.value : canDownloadAll.value))
+const downloadLabel = computed(() =>
+  choosing.value ? `保存所选 (${selectedCount.value})` : `保存未下载章节 (${undownloadedCount.value})`,
+)
+const downloadShortLabel = computed(() =>
+  choosing.value ? `保存所选 (${selectedCount.value})` : `保存 (${undownloadedCount.value})`,
+)
+const downloadAria = computed(() =>
+  choosing.value ? `保存所选 ${selectedCount.value} 章` : `保存未下载章节 ${undownloadedCount.value} 章`,
+)
+const downloadHint = computed(() => (choosing.value && !selectedCount.value ? '先选择章节' : undefined))
 function downloadAll() {
   if (canDownloadAll.value) void workDetail.downloadUndownloaded()
 }
 function requestDownload() {
-  if (!selectedCount.value || !canDownloadSelected.value) {
-    downloadAll()
+  if (choosing.value) {
+    if (canDownloadSelected.value) void workDetail.downloadSelected()
     return
   }
-  void workDetail.downloadSelected()
+  downloadAll()
 }
 
 const workRefreshing = computed(
   () => workDetail.detailLoading.value || workDetail.importsLoading.value || workDetail.statesLoading.value,
 )
 const refreshing = computed(() => (workOpen.value ? workRefreshing.value : (workspace.value?.refreshing ?? false)))
-const refreshable = computed(() => (workOpen.value ? true : (workspace.value?.refreshable ?? false)))
+const refreshable = computed(() => (workOpen.value ? !chapterOpen.value : (workspace.value?.refreshable ?? false)))
 
 function refreshCurrent() {
   if (workOpen.value) {
@@ -116,6 +254,11 @@ function refreshCurrent() {
 
 function closeWork() {
   workspace.value?.closeWork()
+}
+
+/** 面包屑中的书源是作品的直属上级：直接打开该书源，而不是回退到进入作品前的历史位置。 */
+function openWorkSource() {
+  if (sourceId.value) workspace.value?.openSourceById(sourceId.value)
 }
 
 const inspectorToggle = ref<HTMLButtonElement>()
@@ -142,6 +285,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onDocumentKeydown)
 watch(workOpen, (open) => {
   if (!open) workDetail.closeWork()
 })
+// 进入章节时收起作品检查器，避免章节页与详情面板同时占位。
+watch(chapterOpen, (open) => {
+  if (open) inspectorOpen.value = false
+})
 // 从章节行的“详情”进入时自动打开右侧检查器。
 watch(
   () => workDetail.inspectedChapterKey.value,
@@ -165,9 +312,10 @@ function navigate(section: string) {
     title="在线"
     :active-tasks="activeTasks"
     :busy="false"
-    :inspector="workOpen && inspectorOpen"
+    :inspector="workOpen && inspectorOpen && !chapterOpen"
     :outline="false"
-    :works="workOpen"
+    :works="workOpen || stageOpen"
+    :works-label="chapterOpen ? '当前章节' : workOpen ? '当前在线作品' : '当前书源'"
     :refreshing="refreshing"
     :refreshable="refreshable"
     @section="navigate"
@@ -175,15 +323,72 @@ function navigate(section: string) {
     @inspector-close="setInspector(false)"
   >
     <template #heading>
-      <div v-if="workOpen" class="mw-appbar-works" data-testid="online-work-head">
+      <div v-if="chapterOpen && activeChapter" class="mw-appbar-works" data-testid="online-chapter-head">
         <ManagementImage class="mw-works-poster" :src="workCover" :alt="workTitle" />
         <div class="mw-works-copy">
           <nav class="mw-works-path" aria-label="当前位置">
-            <button type="button" data-testid="work-stage-back" @click="closeWork">
-              <ManagementIcon name="back" :size="12" />在线
+            <button
+              type="button"
+              class="mw-works-back"
+              data-testid="chapter-stage-back"
+              aria-label="返回进入作品前的位置"
+              @click="closeWork"
+            >
+              <ManagementIcon name="back" :size="14" />
             </button>
+            <button
+              type="button"
+              data-testid="chapter-stage-online"
+              aria-label="返回全部在线书源"
+              @click="workspace?.backToSources()"
+            >
+              在线
+            </button>
+            <template v-if="sourceName">
+              <span aria-hidden="true">/</span>
+              <button type="button" data-testid="chapter-back-source" :title="sourceName" @click="openWorkSource">
+                {{ sourceName }}
+              </button>
+            </template>
             <span aria-hidden="true">/</span>
-            <span class="mw-works-source">{{ sourceName }}</span>
+            <button type="button" data-testid="chapter-back-work" :title="workTitle" @click="workspace?.closeChapter()">
+              {{ workTitle }}
+            </button>
+          </nav>
+          <div class="mw-title-line">
+            <h1 :title="chapterTitle">{{ chapterTitle }}</h1>
+            <span v-if="showChapterPosition" class="mw-muted">第 {{ chapterPosition }} 章</span>
+          </div>
+          <p class="mw-works-meta">{{ chapterMeta }}</p>
+        </div>
+      </div>
+      <div v-else-if="workOpen" class="mw-appbar-works" data-testid="online-work-head">
+        <ManagementImage class="mw-works-poster" :src="workCover" :alt="workTitle" />
+        <div class="mw-works-copy">
+          <nav class="mw-works-path" aria-label="当前位置">
+            <button
+              type="button"
+              class="mw-works-back"
+              data-testid="work-stage-back"
+              aria-label="返回进入作品前的位置"
+              @click="closeWork"
+            >
+              <ManagementIcon name="back" :size="14" />
+            </button>
+            <button
+              type="button"
+              data-testid="work-stage-online"
+              aria-label="返回全部在线书源"
+              @click="workspace?.backToSources()"
+            >
+              在线
+            </button>
+            <template v-if="sourceName">
+              <span aria-hidden="true">/</span>
+              <button type="button" data-testid="work-stage-source" :title="sourceName" @click="openWorkSource">
+                {{ sourceName }}
+              </button>
+            </template>
           </nav>
           <div class="mw-title-line">
             <h1 :title="workTitle">{{ workTitle }}</h1>
@@ -192,13 +397,79 @@ function navigate(section: string) {
           <p class="mw-works-meta">{{ workMeta }}</p>
         </div>
       </div>
+      <div v-else-if="stageSource" class="mw-appbar-works" data-testid="online-source-head">
+        <IdentityTile class="online-source-mark" :name="stageSource.name" :url="stageIdentity?.iconUrl" :size="40" />
+        <div class="mw-works-copy">
+          <nav class="mw-works-path" aria-label="当前位置">
+            <button
+              type="button"
+              data-testid="source-stage-back"
+              aria-label="返回全部在线书源"
+              @click="workspace?.backToSources()"
+            >
+              <ManagementIcon name="back" :size="12" />在线
+            </button>
+          </nav>
+          <div class="mw-title-line">
+            <h1 :title="stageSource.name">{{ stageSource.name }}</h1>
+            <span class="mw-muted" aria-live="polite">{{ stageCountLabel }}</span>
+          </div>
+          <p class="mw-works-meta">{{ stageMeta }}</p>
+        </div>
+      </div>
       <div v-else class="mw-appbar-copy">
         <div class="mw-title-line"><h1 title="在线">在线</h1></div>
       </div>
     </template>
 
     <template #actions>
-      <template v-if="workOpen">
+      <template v-if="chapterOpen && activeChapter">
+        <div class="online-chapter-nav" role="group" aria-label="章节导航">
+          <button
+            type="button"
+            class="mw-icon-button"
+            :disabled="!previousChapter"
+            :aria-label="previousChapter ? `上一章：${previousChapter.title}` : '已经是第一章'"
+            :title="previousChapter ? `上一章：${previousChapter.title}` : '已经是第一章'"
+            data-testid="online-chapter-previous"
+            @click="openPreviousChapter()"
+          >
+            <ManagementIcon name="back" :size="15" />
+          </button>
+          <button
+            type="button"
+            class="mw-icon-button"
+            :disabled="!nextChapter"
+            :aria-label="nextChapter ? `下一章：${nextChapter.title}` : '已经是最后一章'"
+            :title="nextChapter ? `下一章：${nextChapter.title}` : '已经是最后一章'"
+            data-testid="online-chapter-next"
+            @click="openNextChapter()"
+          >
+            <ManagementIcon name="right" :size="15" />
+          </button>
+        </div>
+        <RouterLink
+          v-if="chapterStartTarget"
+          :to="chapterStartTarget"
+          class="mw-button mw-button-primary"
+          data-testid="online-chapter-read"
+        >
+          <ManagementIcon name="book" :size="15" />阅读本章
+        </RouterLink>
+        <span v-else class="mw-button online-head-disabled" aria-disabled="true">
+          <ManagementIcon name="book" :size="15" />阅读本章
+        </span>
+        <button
+          type="button"
+          class="mw-button"
+          :disabled="chapterDownloadDisabled"
+          data-testid="online-chapter-download"
+          @click="workDetail.downloadChapter(activeChapter.key)"
+        >
+          <ManagementIcon name="download" :size="15" />{{ chapterDownloadLabel }}
+        </button>
+      </template>
+      <template v-else-if="workOpen">
         <template v-if="!inspectorOpen">
           <RouterLink
             v-if="startTarget"
@@ -206,10 +477,10 @@ function navigate(section: string) {
             class="mw-button mw-works-secondary"
             data-testid="online-start"
           >
-            <ManagementIcon name="book" :size="16" />开始阅读
+            <ManagementIcon name="book" :size="16" />{{ startLabel }}
           </RouterLink>
           <span v-else class="mw-button mw-works-secondary online-head-disabled" aria-disabled="true">
-            <ManagementIcon name="book" :size="16" />暂无章节
+            <ManagementIcon name="book" :size="16" />{{ startLabel }}
           </span>
           <button
             type="button"
@@ -226,18 +497,15 @@ function navigate(section: string) {
         <button
           type="button"
           class="mw-button mw-button-primary online-download-primary"
-          :disabled="selectedCount ? !canDownloadSelected : !canDownloadAll"
-          :aria-label="selectedCount ? `下载所选 ${selectedCount} 章` : `下载未下载章节 ${undownloadedCount} 章`"
-          :data-testid="selectedCount ? 'online-download' : 'online-header-download'"
+          :disabled="!canDownload"
+          :aria-label="downloadAria"
+          :title="downloadHint"
+          :data-testid="choosing ? 'online-download' : 'online-header-download'"
           @click="requestDownload()"
         >
           <ManagementIcon name="download" :size="15" />
-          <span class="online-download-long">{{
-            selectedCount ? `下载所选 (${selectedCount})` : `下载未下载章节 (${undownloadedCount})`
-          }}</span>
-          <span class="online-download-short">{{
-            selectedCount ? `下载所选 (${selectedCount})` : `下载 (${undownloadedCount})`
-          }}</span>
+          <span class="online-download-long">{{ downloadLabel }}</span>
+          <span class="online-download-short">{{ downloadShortLabel }}</span>
         </button>
         <button
           ref="inspectorToggle"
@@ -288,6 +556,11 @@ function navigate(section: string) {
 .online-head-favorite.is-favorite :deep(svg) {
   fill: currentColor;
 }
+.online-chapter-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
 .online-download-short {
   display: none;
 }
@@ -304,6 +577,9 @@ function navigate(section: string) {
   background: var(--atlas-surface);
   color: var(--atlas-faint);
   cursor: default;
+}
+.online-source-mark {
+  flex: 0 0 auto;
 }
 .mw-online-content {
   min-width: 0;

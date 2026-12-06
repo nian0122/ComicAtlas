@@ -25,9 +25,15 @@ import { ManagementFiles } from '@/widgets/management-files'
 import { ManagementOrder } from '@/widgets/management-order'
 import { ManagementTrash } from '@/widgets/management-trash'
 import { ManagementStorage } from '@/widgets/management-storage'
-import { ManagementPreview } from '@/widgets/management-preview'
+
 import { ManagementTasks } from '@/widgets/management-tasks'
-import { ManagementIcon, ManagementImage, ManagementActionMenu } from '@/shared/ui/management'
+import {
+  ManagementActionMenu,
+  ManagementIcon,
+  ManagementImage,
+  ManagementMediaPreview,
+  type ManagementPreviewItem,
+} from '@/shared/ui/management'
 import { useManagementWorkspace } from '../model/use-management-workspace'
 import { useManagementPanels } from '../model/use-management-panels'
 import type { LibraryFilters } from '../model/library-filters'
@@ -156,6 +162,16 @@ const {
   inspectImportTask,
 } = panels
 const w = reactive(workspace)
+/** 本地媒体与在线页面共用同一份管理端预览控件，这里只把章节媒体映射成预览条目。 */
+const previewItems = computed<ManagementPreviewItem[]>(() =>
+  (w.chapter?.items ?? []).map((item) => ({
+    id: item.id,
+    title: item.fileName,
+    mediaType: item.mediaType,
+    src: item.autoContentUrl,
+    thumb: item.previewUrl,
+  })),
+)
 const dragActive = ref(false),
   dragCount = ref(0),
   dragBytes = ref(0)
@@ -578,9 +594,11 @@ const emptyState = computed(() => {
           ref="toolbarRef"
           :root="w.root"
           :chapter-id="w.chapterId"
+          :scope-total="w.scopeTotal"
           :keyword="w.keyword"
           :sort="w.sort"
           :sort-order="w.sortOrder"
+          :node-sort="w.nodeSort"
           :mode="w.mode"
           :tile-size="w.tileSize"
           :selection-mode="w.selectionMode"
@@ -601,6 +619,7 @@ const emptyState = computed(() => {
           @update:keyword="w.keyword = $event"
           @update:sort="w.sort = $event"
           @update:sort-order="w.sortOrder = $event"
+          @update:node-sort="w.nodeSort = $event"
           @update:mode="w.mode = $event"
           @update:tile-size="w.tileSize = $event"
           @update:selection-mode="w.selectionMode = $event"
@@ -849,8 +868,8 @@ const emptyState = computed(() => {
         :count="dragCount"
         :bytes="dragBytes"
       />
-      <ManagementPreview
-        :items="w.chapter?.items ?? []"
+      <ManagementMediaPreview
+        :items="previewItems"
         :active="w.previewId"
         :title="w.heading || ''"
         @close="w.previewId = ''"

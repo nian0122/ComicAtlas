@@ -1,3 +1,5 @@
+import type { ContentWarning } from './content-warning'
+
 export interface OnlineSource {
   id: string
   name: string
@@ -92,6 +94,8 @@ export interface OnlineRule {
   language?: string
   packageName?: string
   extensionName?: string
+  /** 扩展包级内容分级；规则与内置来源没有该声明。 */
+  contentWarning?: ContentWarning
   versionCode?: number
   hasUpdate?: boolean
 }
@@ -216,6 +220,11 @@ export interface MihonExtension {
   versionName: string
   versionCode: number
   extensionApi?: string
+  /** 扩展包级内容分级；目录不可读时缺省。 */
+  contentWarning?: ContentWarning
+  /** 扩展包所属仓库；目录不可读时按安装记录回退。 */
+  repositoryId?: string
+  repositoryName?: string
   installed?: boolean
   hasUpdate?: boolean
   sources: MihonSource[]
@@ -227,20 +236,24 @@ export interface MihonHostStatus {
   protocol?: number
 }
 
-export interface MihonRepositoryStatus {
+/** 一个扩展仓库的当前状态；指纹与已确认值不一致时 confirmed 为 false。 */
+export interface MihonRepository {
+  id: string
   url: string
+  name?: string
   fingerprint: string
   confirmed: boolean
+  error?: string
 }
 
 export interface MihonExtensionStatus {
   host: MihonHostStatus
-  repository: MihonRepositoryStatus
+  repositories: MihonRepository[]
   installed: MihonExtension[]
 }
 
 export interface MihonCatalog {
-  repository?: MihonRepositoryStatus
+  repositories: MihonRepository[]
   extensions: MihonExtension[]
 }
 

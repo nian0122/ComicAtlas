@@ -17,7 +17,7 @@ withDefaults(
   }>(),
   { surface: 'management', identity: undefined, model: undefined },
 )
-defineEmits<{ close: [] }>()
+defineEmits<{ close: []; openChapter: [chapterKey: string] }>()
 </script>
 
 <template>
@@ -31,5 +31,11 @@ defineEmits<{ close: [] }>()
     :surface="surface"
     @close="$emit('close')"
   />
-  <OnlineManagementWorkStage v-else-if="model" :source-id="sourceId" :work="work" :model="model" />
+  <OnlineManagementWorkStage
+    v-else-if="model"
+    :source-id="sourceId"
+    :work="work"
+    :model="model"
+    @open-chapter="$emit('openChapter', $event)"
+  />
 </template>

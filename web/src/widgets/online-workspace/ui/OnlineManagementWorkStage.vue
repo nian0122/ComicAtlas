@@ -5,11 +5,9 @@ import { RecycleScroller } from 'vue-virtual-scroller'
 import type { OnlineChapter, OnlineMangaSummary } from '@/entities/online-source'
 import { useOnlineFavorites } from '@/entities/online-favorite'
 import { ManagementPagedFeed } from '@/shared/ui/pagination'
-import { AppDialog } from '@/shared/ui/dialog'
 import { AppSearch } from '@/shared/ui/search'
 import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
-import { ManagementIcon } from '@/shared/ui/management'
-import ImportTargetPicker from './ImportTargetPicker.vue'
+import { ManagementCoverDensity, ManagementIcon, ManagementViewSwitch } from '@/shared/ui/management'
 import OnlineChapterCard from './OnlineChapterCard.vue'
 import { useChapterNavigation } from '../model/chapter-navigation'
 import { MAX_SELECTED_CHAPTERS, type WorkDetailModel } from '../model/use-work-detail'
@@ -20,6 +18,7 @@ const props = defineProps<{
   work: OnlineMangaSummary
   model: WorkDetailModel
 }>()
+const emit = defineEmits<{ openChapter: [chapterKey: string] }>()
 
 const {
   selectedWork,
@@ -27,6 +26,7 @@ const {
   detailLoading,
   detailError,
   selectedChapters,
+  selectionMode,
   inspectedChapterKey,
   chapterImports,
   pendingImports,
@@ -46,16 +46,6 @@ const {
   submittedTaskId,
   taskStates,
   downloadQueue,
-  batchConfirmOpen,
-  batchConfirmCount,
-  batchConfirmTarget,
-  targetPickerOpen,
-  targetMode,
-  targetKeyword,
-  targetResults,
-  targetSelected,
-  targetSearching,
-  targetError,
   openWork,
   retryDetail,
   retryImports,
@@ -65,23 +55,13 @@ const {
   loadChapterStatus,
   toggleRead,
   toggleBookmarked,
-  pendingMarkRead,
   requestMarkPreviousRead,
-  confirmMarkPreviousRead,
-  cancelMarkPreviousRead,
   downloadChapter,
-  confirmPendingBatch,
-  cancelPendingBatch,
   pauseTask,
   resumeTask,
-  chooseTargetMode,
-  searchTargets,
-  selectTarget,
-  confirmTarget,
-  closeTargetPicker,
 } = props.model
 const favorites = useOnlineFavorites()
-const { openChapter, openInBrowser } = useChapterNavigation()
+const { openInBrowser } = useChapterNavigation()
 
 const workKey = computed(() => selectedWork.value?.workKey ?? props.work.workKey)
 const favoriteItem = computed(() =>
@@ -106,11 +86,12 @@ watch(
   { immediate: true },
 )
 
-const selectionMode = ref(false)
 const choosing = computed(() => selectionMode.value || selectedChapters.value.length > 0)
 const chapterQuery = ref('')
 const chapterFilter = ref<'all' | 'undownloaded' | 'downloaded'>('all')
 const sort = ref<'earliest' | 'latest'>('earliest')
+const chapterDensity = ref(168)
+const chapterView = ref<'grid' | 'list'>('grid')
 const sortOptions: AppSelectOption[] = [
   { value: 'earliest', label: '最早在前' },
   { value: 'latest', label: '最新在前' },
@@ -194,8 +175,8 @@ function onStatusKey(event: KeyboardEvent) {
   void nextTick(() => document.getElementById(`chapter-filter-${order[next]}-tab`)?.focus())
 }
 
-function confirmBatch() {
-  void confirmPendingBatch()
+function startSelection() {
+  selectionMode.value = true
 }
 
 function clearSelection() {
@@ -209,7 +190,7 @@ function clearChapterFilters() {
 }
 
 function openRow(chapter: OnlineChapter) {
-  openChapter(chapter, props.sourceId, workKey.value, chapterImports.value)
+  emit('openChapter', chapter.key)
 }
 
 function browserOpenRow(chapter: OnlineChapter) {
@@ -247,7 +228,7 @@ function browserOpenRow(chapter: OnlineChapter) {
         </template>
 
         <template v-else>
-          <button class="mw-button" @click="selectionMode = true">
+          <button class="mw-button" @click="startSelection()">
             <ManagementIcon name="check" :size="15" />选择章节
           </button>
           <AppSearch
@@ -305,6 +286,14 @@ function browserOpenRow(chapter: OnlineChapter) {
             label="章节排序"
             @update:model-value="sort = $event as 'earliest' | 'latest'"
           />
+          <div class="work-toolbar-end">
+            <ManagementCoverDensity
+              :model-value="chapterDensity"
+              label="封面"
+              @update:model-value="chapterDensity = $event"
+            />
+            <ManagementViewSwitch :model-value="chapterView" @update:model-value="chapterView = $event" />
+          </div>
         </template>
       </div>
 
@@ -391,7 +380,11 @@ function browserOpenRow(chapter: OnlineChapter) {
         data-testid="online-chapters"
       >
         <template #default="{ items }">
-          <div class="mw-file-collection mw-file-grid" :class="{ 'mw-selection-mode': choosing }">
+          <div
+            class="mw-file-collection"
+            :class="[chapterView === 'grid' ? 'mw-file-grid' : 'mw-file-list', { 'mw-selection-mode': choosing }]"
+            :style="chapterView === 'grid' ? { '--mw-tile-size': `${chapterDensity}px` } : undefined"
+          >
             <OnlineChapterCard
               v-for="item in items"
               :key="item.key"
@@ -407,10 +400,11 @@ function browserOpenRow(chapter: OnlineChapter) {
               :status-pending="importsLoading"
               :read="chapterStates[item.key]?.read ?? false"
               :bookmarked="chapterStates[item.key]?.bookmarked ?? false"
+              :layout="chapterView"
               @toggle="toggleChapter"
               @inspect="inspectChapter($event.key)"
-              @status="loadChapterStatus"
               @open="openRow($event)"
+              @status="loadChapterStatus"
               @toggle-read="toggleRead($event.key)"
               @toggle-bookmark="toggleBookmarked($event.key)"
               @mark-previous-read="requestMarkPreviousRead($event.key)"
@@ -431,62 +425,10 @@ function browserOpenRow(chapter: OnlineChapter) {
       <footer v-if="!detailLoading && !detailError && chapters.length" class="mw-pagination work-footer">
         <span
           >共 {{ chapters.length }} 章 · 已下载 {{ downloadedCount }} · 已读 {{ readCount }} · 书签
-          {{ bookmarkedCount }} · 单击阅读，勾选后下载</span
+          {{ bookmarkedCount }} · 单击进入章节，勾选后可保存</span
         >
       </footer>
     </div>
-
-    <AppDialog :open="batchConfirmOpen" title="保存到本地作品" @close="cancelPendingBatch()">
-      <div class="work-batch-confirm" data-testid="online-batch-confirm">
-        <p>
-          将 <strong>{{ batchConfirmCount }}</strong> 章保存到《{{ batchConfirmTarget }}》。
-        </p>
-        <p class="mw-muted">任务可以暂停或取消；完成后章节会出现在本地作品。</p>
-        <div class="work-batch-actions">
-          <button class="mw-button" data-testid="online-batch-cancel" @click="cancelPendingBatch()">取消</button>
-          <button
-            class="mw-button mw-button-primary"
-            data-testid="online-batch-submit"
-            :disabled="downloading"
-            @click="confirmBatch()"
-          >
-            开始下载
-          </button>
-        </div>
-      </div>
-    </AppDialog>
-
-    <AppDialog :open="Boolean(pendingMarkRead)" title="标记为已读" @close="cancelMarkPreviousRead()">
-      <div class="work-batch-confirm" data-testid="mark-read-confirm">
-        <p>
-          将把之前的 <strong>{{ pendingMarkRead?.count }}</strong> 章标记为已读。
-        </p>
-        <p class="mw-muted">已读状态会同步到来源，操作后可以逐章取消。</p>
-        <div class="work-batch-actions">
-          <button class="mw-button" data-testid="mark-read-cancel" @click="cancelMarkPreviousRead()">取消</button>
-          <button class="mw-button mw-button-primary" data-testid="mark-read-submit" @click="confirmMarkPreviousRead()">
-            标记为已读
-          </button>
-        </div>
-      </div>
-    </AppDialog>
-
-    <AppDialog :open="targetPickerOpen" title="保存到本地作品" @close="closeTargetPicker()">
-      <ImportTargetPicker
-        :mode="targetMode"
-        :keyword="targetKeyword"
-        :results="targetResults"
-        :selected="targetSelected"
-        :searching="targetSearching"
-        :error="targetError"
-        @update:mode="chooseTargetMode"
-        @update:keyword="targetKeyword = $event"
-        @search="searchTargets()"
-        @select="selectTarget($event)"
-        @confirm="confirmTarget()"
-        @cancel="closeTargetPicker()"
-      />
-    </AppDialog>
   </article>
 </template>
 
@@ -548,6 +490,12 @@ function browserOpenRow(chapter: OnlineChapter) {
 }
 .work-sort {
   max-width: 140px;
+}
+.work-toolbar-end {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
 }
 .work-toolbar-spacer {
   flex: 1;
@@ -695,21 +643,5 @@ function browserOpenRow(chapter: OnlineChapter) {
   .work-status-filter button {
     min-height: 44px;
   }
-}
-.work-batch-confirm {
-  display: grid;
-  gap: 10px;
-}
-.work-batch-confirm p {
-  margin: 0;
-  color: var(--atlas-text);
-  font-size: 13px;
-  line-height: 1.6;
-}
-.work-batch-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 8px;
 }
 </style>

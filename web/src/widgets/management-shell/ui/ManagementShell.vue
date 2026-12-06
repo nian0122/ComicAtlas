@@ -12,10 +12,12 @@ const props = withDefaults(
     outline: boolean
     busy: boolean
     works?: boolean
+    /** 应用栏进入作品/书源后，区域名称随当前对象变化。 */
+    worksLabel?: string
     refreshing?: boolean
     refreshable?: boolean
   }>(),
-  { meta: '', works: false, refreshing: false, refreshable: true },
+  { meta: '', works: false, worksLabel: '当前漫画', refreshing: false, refreshable: true },
 )
 const emit = defineEmits<{ section: [value: string]; refresh: []; 'inspector-close': [] }>()
 const collapsed = ref(localStorage.getItem('comicatlas.management.sidebar') === 'closed')
@@ -177,7 +179,7 @@ const navigation = [
       </div>
     </aside>
     <section class="mw-workspace" :inert="inspector && inspectorNarrow">
-      <header class="mw-appbar" :role="works ? 'region' : undefined" :aria-label="works ? '当前漫画' : undefined">
+      <header class="mw-appbar" :role="works ? 'region' : undefined" :aria-label="works ? worksLabel : undefined">
         <button
           v-if="collapsed"
           class="mw-icon-button mw-appbar-expand"

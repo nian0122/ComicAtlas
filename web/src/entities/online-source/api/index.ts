@@ -2,6 +2,7 @@ import { request } from '@/shared/api/http'
 import type {
   MihonCatalog,
   MihonExtensionStatus,
+  MihonRepository,
   OnlineBrowseCategory,
   OnlineBrowseSection,
   OnlineChapter,
@@ -168,8 +169,15 @@ export const mihonExtensionApi = {
       body: { enabled },
       response: 'empty',
     }),
-  confirmRepository: (fingerprint: string) =>
-    request<void>('/online-sources/manage/extensions/repository/confirm', {
+  addRepository: (url: string) =>
+    request<MihonRepository>('/online-sources/manage/extensions/repositories', { method: 'POST', body: { url } }),
+  removeRepository: (id: string) =>
+    request<void>(`/online-sources/manage/extensions/repositories/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      response: 'empty',
+    }),
+  confirmRepository: (id: string, fingerprint: string) =>
+    request<void>(`/online-sources/manage/extensions/repositories/${encodeURIComponent(id)}/confirm`, {
       method: 'POST',
       body: { fingerprint },
       response: 'empty',

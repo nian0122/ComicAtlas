@@ -10,6 +10,7 @@ import { useReadingNavigation } from '@/features/reading-navigation'
 import { useScreenWakeLock } from '@/shared/lib/screen-wake-lock'
 import { formatTime } from '@/shared/lib/video-time'
 import { isVideoItem, sourceOf } from '../model/feed'
+import { PLAYBACK_RATES } from '../model/playback-rate'
 import { useChapterFeed } from '../model/use-chapter-feed'
 import { useFeedSwipe } from '../model/use-feed-swipe'
 import { useVideoPlayback } from '../model/use-video-playback'
@@ -50,7 +51,6 @@ const stage = ref<HTMLElement>(),
   saveError = ref(''),
   comicTitle = ref('')
 
-const playbackRates = [0.5, 1, 1.25, 1.5, 2] as const
 const DOUBLE_TAP_MS = 320
 const currentVideo = computed(() => isVideoItem(current.value))
 const stageRatio = computed(() => {
@@ -599,7 +599,6 @@ function leave(): void {
           <img class="feed-media is-image" :src="sourceOf(previewItem)" alt="" draggable="false" />
         </template>
       </div>
-      <div class="feed-scrim" aria-hidden="true" />
       <div
         v-if="currentVideo && isBuffering && !mediaError"
         class="feed-buffering"
@@ -722,7 +721,7 @@ function leave(): void {
     <AppDialog scope="reading" class="feed-sheet" :open="speedOpen" title="播放速度" @close="closeSpeed">
       <div class="feed-speeds" role="group" aria-label="选择播放速度">
         <button
-          v-for="rate in playbackRates"
+          v-for="rate in PLAYBACK_RATES"
           :key="rate"
           :class="{ on: playbackRate === rate }"
           :aria-pressed="playbackRate === rate"
@@ -834,15 +833,6 @@ function leave(): void {
 .feed-slide-up-leave-to,
 .feed-slide-down-enter-from {
   transform: translate3d(0, -100%, 0);
-}
-.feed-scrim {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  background:
-    linear-gradient(transparent 50%, #000000d9 86%, #000000f2 100%),
-    linear-gradient(#000000b8 0%, #000000b8 8%, transparent 24%);
 }
 .feed-top {
   position: absolute;
@@ -1181,12 +1171,14 @@ function leave(): void {
   border-radius: 0;
 }
 .feed-speeds {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
   padding: 18px 20px;
 }
 .feed-speeds button {
+  flex: 0 0 calc((100% - 24px) / 4);
   height: 48px;
   color: var(--reader-tool);
   background: #171716;
@@ -1198,6 +1190,11 @@ function leave(): void {
   color: #0b0b0a;
   background: #f2f0ec;
   border-color: #f2f0ec;
+}
+@media (min-width: 600px) {
+  .feed-speeds button {
+    flex-basis: calc((100% - 56px) / 8);
+  }
 }
 @keyframes feed-spin {
   to {

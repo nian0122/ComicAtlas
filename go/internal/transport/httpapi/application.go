@@ -286,7 +286,7 @@ func (application *Application) Serve(response http.ResponseWriter, request *htt
 			return application.analysisAction(response, request, inspected, resource[2])
 		}
 		taskEngine := application.Jobs
-		if inspected.Type == "online_download" && application.DownloadJobs != nil {
+		if (inspected.Type == "online_download" || inspected.Type == "mihon_install") && application.DownloadJobs != nil {
 			taskEngine = application.DownloadJobs
 		}
 		var err error
@@ -507,6 +507,12 @@ func applicationError(response http.ResponseWriter, err error) int {
 		return fail(response, 502, "SOURCE_FAILED", "书源请求失败，请稍后重试")
 	case errors.Is(err, sourcesapp.ErrUnknownExtension):
 		return fail(response, 404, "NOT_FOUND", "扩展包不存在")
+	case errors.Is(err, sourcesapp.ErrRepositoryExists):
+		return fail(response, 409, "CONFLICT", "扩展仓库已存在")
+	case errors.Is(err, sourcesapp.ErrRepositoryInvalid):
+		return fail(response, 400, "VALIDATION_ERROR", err.Error())
+	case errors.Is(err, sourcesports.ErrRepositoryNotFound):
+		return fail(response, 404, "NOT_FOUND", "扩展仓库不存在")
 	case errors.Is(err, ingestiondomain.ErrOnlineWorkConflict):
 		var conflict *ingestiondomain.OnlineWorkConflictError
 		message := "来源作品已绑定其他本地作品，不自动改绑"

@@ -17,11 +17,10 @@ const props = withDefaults(
     compactRowGap?: number
     extraRowHeight?: number
     compactExtraRowHeight?: number
-    /** ≤359px 的列数；用于保住 320 下的页码与来源。 */
-    narrowColumns?: number
-    narrowExtraRowHeight?: number
+    /** ≤599px 的手机列数；600–899px 的平板仍用 compactColumns。 */
+    phoneColumns?: number
     breakpoint?: number
-    narrowBreakpoint?: number
+    phoneBreakpoint?: number
     buffer?: number
   }>(),
   {
@@ -34,10 +33,9 @@ const props = withDefaults(
     compactRowGap: 26,
     extraRowHeight: 0,
     compactExtraRowHeight: undefined,
-    narrowColumns: undefined,
-    narrowExtraRowHeight: undefined,
+    phoneColumns: undefined,
     breakpoint: 900,
-    narrowBreakpoint: 360,
+    phoneBreakpoint: 600,
     buffer: 400,
   },
 )
@@ -47,26 +45,25 @@ const root = ref<HTMLElement>()
 const scroller = ref<{ updateVisibleItems: (itemsChanged: boolean, checkPositionDiff?: boolean) => void }>()
 const width = ref(0)
 const compact = ref(false)
-const narrow = ref(false)
+const phone = ref(false)
 let scrollFrame = 0
 let observer: ResizeObserver | undefined
 let media: MediaQueryList | undefined
-let narrowMedia: MediaQueryList | undefined
+let phoneMedia: MediaQueryList | undefined
 
 const layout = computed(() =>
   computeVirtualGridLayout({
     width: width.value,
     compact: compact.value,
     columns: props.columns,
-    compactColumns: narrow.value && props.narrowColumns ? props.narrowColumns : props.compactColumns,
+    compactColumns: phone.value && props.phoneColumns ? props.phoneColumns : props.compactColumns,
     aspectRatio: props.aspectRatio,
     columnGap: props.columnGap,
     rowGap: props.rowGap,
     compactColumnGap: props.compactColumnGap,
     compactRowGap: props.compactRowGap,
     extraRowHeight: props.extraRowHeight,
-    compactExtraRowHeight:
-      narrow.value && props.narrowExtraRowHeight != null ? props.narrowExtraRowHeight : props.compactExtraRowHeight,
+    compactExtraRowHeight: props.compactExtraRowHeight,
   }),
 )
 
@@ -77,8 +74,8 @@ function measure() {
 function syncCompact(event?: MediaQueryListEvent) {
   compact.value = event?.matches ?? media?.matches ?? false
 }
-function syncNarrow(event?: MediaQueryListEvent) {
-  narrow.value = event?.matches ?? narrowMedia?.matches ?? false
+function syncPhone(event?: MediaQueryListEvent) {
+  phone.value = event?.matches ?? phoneMedia?.matches ?? false
 }
 function keyOf(item: T) {
   return item && typeof item === 'object' ? String((item as Record<string, unknown>)[props.itemKey]) : String(item)
@@ -110,11 +107,11 @@ function onScroll() {
 onMounted(() => {
   measure()
   media = window.matchMedia(`(max-width: ${Math.max(0, props.breakpoint - 1)}px)`)
-  narrowMedia = window.matchMedia(`(max-width: ${Math.max(0, props.narrowBreakpoint - 1)}px)`)
+  phoneMedia = window.matchMedia(`(max-width: ${Math.max(0, props.phoneBreakpoint - 1)}px)`)
   syncCompact()
-  syncNarrow()
+  syncPhone()
   media.addEventListener('change', syncCompact)
-  narrowMedia.addEventListener('change', syncNarrow)
+  phoneMedia.addEventListener('change', syncPhone)
   window.addEventListener('scroll', onScroll, { passive: true })
   if (typeof ResizeObserver === 'undefined' || !root.value) return
   observer = new ResizeObserver((entries) => {
@@ -126,7 +123,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   observer?.disconnect()
   media?.removeEventListener('change', syncCompact)
-  narrowMedia?.removeEventListener('change', syncNarrow)
+  phoneMedia?.removeEventListener('change', syncPhone)
   window.removeEventListener('scroll', onScroll)
   cancelAnimationFrame(scrollFrame)
 })

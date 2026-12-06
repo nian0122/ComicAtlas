@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { groupBySourceGroup, languageLabel, type OnlineRule } from '@/entities/online-source'
+import {
+  contentWarningLabel,
+  contentWarningOptions,
+  groupBySourceGroup,
+  languageLabel,
+  type ContentWarning,
+  type OnlineRule,
+} from '@/entities/online-source'
 import { ManagementActionMenu, ManagementIcon } from '@/shared/ui/management'
 import { IdentityTile } from '@/shared/ui/identity-tile'
 import { AppSearch } from '@/shared/ui/search'
@@ -47,6 +54,7 @@ const emit = defineEmits<{
 
 const query = ref('')
 const language = ref('')
+const warning = ref<ContentWarning | ''>('')
 const state = ref<SourceStateFilter>('all')
 const root = ref<HTMLElement>()
 
@@ -70,6 +78,7 @@ const scope = computed(() =>
     language: '',
     state: 'all',
     packageName: props.packageName,
+    warning: '',
   }),
 )
 const base = computed(() =>
@@ -78,6 +87,7 @@ const base = computed(() =>
     language: language.value,
     state: 'all',
     packageName: props.packageName,
+    warning: '',
   }),
 )
 const counts = computed(() => sourceStateCounts(base.value))
@@ -87,6 +97,7 @@ const filtered = computed(() =>
     language: language.value,
     state: state.value,
     packageName: props.packageName,
+    warning: warning.value,
   }),
 )
 const groups = computed(() => groupBySourceGroup(filtered.value))
@@ -105,7 +116,7 @@ const allDisabled = computed(
 const pendingSelected = computed(() => selectedSources.value.some((source) => props.pending[source.id]))
 const languages = computed(() => sourceLanguageOptions(scope.value))
 const hasFilters = computed(() =>
-  Boolean(query.value.trim() || language.value || state.value !== 'all' || props.packageName),
+  Boolean(query.value.trim() || language.value || warning.value || state.value !== 'all' || props.packageName),
 )
 const countLabel = computed(() =>
   hasFilters.value
@@ -128,6 +139,17 @@ const languageSelectOptions = computed<AppSelectOption[]>(() => {
     options.push({ value: language.value, label: `${language.value}（0）` })
   return [{ value: '', label: `全部语言（${scope.value.length}）` }, ...options]
 })
+const warnings = computed(() => contentWarningOptions(base.value))
+const hasWarnings = computed(() => props.sources.some((source) => Boolean(source.contentWarning)))
+const warningSelectOptions = computed<AppSelectOption[]>(() => {
+  const options = warnings.value.map((option) => ({
+    value: option.value,
+    label: `${option.label}（${option.count}）`,
+  }))
+  if (warning.value && !warnings.value.some((option) => option.value === warning.value))
+    options.push({ value: warning.value, label: `${contentWarningLabel(warning.value)}（0）` })
+  return [{ value: '', label: `全部分级（${base.value.length}）` }, ...options]
+})
 const stateSelectOptions = computed<AppSelectOption[]>(() =>
   stateOptions.value.map((option) => ({ value: option.value, label: `${option.label}（${option.count}）` })),
 )
@@ -141,8 +163,18 @@ const errorDetail = computed(() => {
 function resetFilters() {
   query.value = ''
   language.value = ''
+  warning.value = ''
   state.value = 'all'
   if (props.packageName) emit('clear-package')
+}
+
+function setWarning(value: unknown) {
+  warning.value = (value ?? '') as ContentWarning | ''
+}
+
+/** 安全是默认分级，不额外占一个徽标；只提示混合与成人。 */
+function warningBadge(source: OnlineRule) {
+  return source.contentWarning === 'SAFE' ? '' : contentWarningLabel(source.contentWarning)
 }
 
 function toggleAll() {
@@ -197,6 +229,14 @@ function tileName(source: OnlineRule) {
           label="按语言筛选"
           test-id="source-language"
           @update:model-value="language = String($event ?? '')"
+        />
+        <AppSelect
+          v-if="hasWarnings"
+          :model-value="warning"
+          :options="warningSelectOptions"
+          label="按内容分级筛选"
+          test-id="source-warning"
+          @update:model-value="setWarning"
         />
         <AppSelect
           :model-value="state"
@@ -380,6 +420,14 @@ function tileName(source: OnlineRule) {
               <h3>
                 {{ source.name }}
                 <span v-if="source.hidden" class="source-badge">已隐藏</span>
+                <span
+                  v-if="warningBadge(source)"
+                  class="source-badge source-badge-warning"
+                  :class="{ 'is-nsfw': source.contentWarning === 'NSFW' }"
+                  :data-testid="`source-warning-${source.id}`"
+                >
+                  {{ warningBadge(source) }}
+                </span>
                 <button
                   v-if="source.hasUpdate && source.packageName"
                   class="source-badge source-badge-update"
@@ -736,6 +784,14 @@ function tileName(source: OnlineRule) {
   border-color: color-mix(in srgb, var(--atlas-warning) 45%, var(--atlas-line));
   color: var(--atlas-warning);
   cursor: pointer;
+}
+.source-badge-warning {
+  border-color: color-mix(in srgb, var(--atlas-warning) 45%, var(--atlas-line));
+  color: var(--atlas-warning);
+}
+.source-badge-warning.is-nsfw {
+  border-color: color-mix(in srgb, var(--atlas-error) 45%, var(--atlas-line));
+  color: var(--atlas-error);
 }
 .source-badge-update:hover {
   background: color-mix(in srgb, var(--atlas-warning) 10%, transparent);

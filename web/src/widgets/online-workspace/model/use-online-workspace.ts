@@ -159,12 +159,12 @@ export function useOnlineWorkspace(surface: OnlineSurface) {
 
   function updateGroup(group: string) {
     if (group === state.value.group) return
-    navigate({ ...state.value, group, source: '', work: '', filters: '' }, 'replace')
+    navigate({ ...state.value, group, source: '', work: '', chapter: '', filters: '' }, 'replace')
   }
 
   function openSource(source: OnlineSource) {
     remember(source.id)
-    navigate({ ...state.value, source: source.id, section: '', category: '', work: '', filters: '' })
+    navigate({ ...state.value, source: source.id, section: '', category: '', work: '', chapter: '', filters: '' })
   }
 
   function openSourceById(sourceId: string) {
@@ -183,6 +183,7 @@ export function useOnlineWorkspace(surface: OnlineSurface) {
         q: filters.keyword,
         filters: filters.filters,
         work: '',
+        chapter: '',
       },
       'replace',
     )
@@ -195,15 +196,15 @@ export function useOnlineWorkspace(surface: OnlineSurface) {
   }
 
   function backToSources() {
-    returnToOnline({ ...state.value, source: '', section: '', category: '', work: '', filters: '' })
+    returnToOnline({ ...state.value, source: '', section: '', category: '', work: '', chapter: '', filters: '' })
   }
 
   function submitGlobalSearch(keyword: string) {
-    navigate({ ...state.value, q: keyword, work: '', filters: '' })
+    navigate({ ...state.value, q: keyword, work: '', chapter: '', filters: '' })
   }
 
   function clearGlobalSearch() {
-    navigate({ ...state.value, q: '', work: '' }, 'replace')
+    navigate({ ...state.value, q: '', work: '', chapter: '' }, 'replace')
   }
 
   function retryGlobalSource(sourceId: string) {
@@ -213,7 +214,7 @@ export function useOnlineWorkspace(surface: OnlineSurface) {
   function openWork(sourceId: string, item: OnlineMangaSummary) {
     favorites.clearMessage()
     rememberWork(sourceId, item)
-    navigate({ ...state.value, source: sourceId, work: item.workKey })
+    navigate({ ...state.value, source: sourceId, work: item.workKey, chapter: '' })
   }
 
   function openFavorite(favorite: OnlineFavorite) {
@@ -226,7 +227,18 @@ export function useOnlineWorkspace(surface: OnlineSurface) {
   }
 
   function closeWork() {
-    returnToOnline({ ...state.value, work: '' })
+    returnToOnline({ ...state.value, work: '', chapter: '' })
+  }
+
+  /** 章节是作品页内的下一级范围；保留作品参数，只把当前章节写入 URL。 */
+  function openChapterScope(chapterKey: string) {
+    if (!state.value.work || !chapterKey) return
+    navigate({ ...state.value, chapter: chapterKey })
+  }
+
+  function closeChapterScope() {
+    if (!state.value.chapter) return
+    navigate({ ...state.value, chapter: '' })
   }
 
   async function refresh() {
@@ -321,5 +333,7 @@ export function useOnlineWorkspace(surface: OnlineSurface) {
     openWork,
     openFavorite,
     closeWork,
+    openChapterScope,
+    closeChapterScope,
   }
 }

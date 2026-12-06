@@ -1,5 +1,11 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { mihonExtensionApi, type MihonCatalog, type MihonExtensionStatus } from '@/entities/online-source'
+import {
+  mihonExtensionApi,
+  type MihonCatalog,
+  type MihonExtension,
+  type MihonExtensionStatus,
+  type MihonRepository,
+} from '@/entities/online-source'
 import { taskApi, type TaskStatus } from '@/entities/task'
 import { getApiErrorMessage } from '@/shared/api/http'
 import { mergeExtensions, type ExtensionView } from './extension-catalog'
@@ -34,13 +40,33 @@ export function useMihonExtensions(options: ExtensionOptions = {}) {
   const pending = ref<Record<string, ExtensionTask>>({})
   const errors = ref<Record<string, string>>({})
   const removing = ref('')
-  const confirming = ref(false)
+  const repositoryBusy = ref('')
+  const repositoryError = ref('')
 
-  const views = computed(() => mergeExtensions(catalog.value?.extensions ?? null, status.value?.installed ?? []))
   const installed = computed(() => status.value?.installed ?? [])
   const host = computed(() => status.value?.host ?? null)
-  const repository = computed(() => catalog.value?.repository ?? status.value?.repository ?? null)
-  const needsConfirm = computed(() => Boolean(repository.value?.fingerprint && !repository.value.confirmed))
+  const repositories = computed(() => catalog.value?.repositories ?? status.value?.repositories ?? [])
+
+  /**
+   * 目录读取失败时状态接口只回退仓库 id、名称为空；用仓库列表按 id 补齐名称，
+   * 避免已安装扩展在合并后被误判为「仓库已移除」。
+   */
+  function withRepositoryNames(entries: MihonExtension[], known: MihonRepository[]): MihonExtension[] {
+    if (!entries.length || !known.length) return entries
+    const names = new Map(known.map((repository) => [repository.id, repository.name ?? '']))
+    return entries.map((entry) => {
+      if (entry.repositoryName || !entry.repositoryId) return entry
+      const name = names.get(entry.repositoryId)
+      return name ? { ...entry, repositoryName: name } : entry
+    })
+  }
+
+  const views = computed(() =>
+    mergeExtensions(
+      catalog.value?.extensions ?? null,
+      withRepositoryNames(status.value?.installed ?? [], repositories.value),
+    ),
+  )
 
   async function loadStatus(quiet = false) {
     if (!quiet) statusLoading.value = true
@@ -198,20 +224,59 @@ export function useMihonExtensions(options: ExtensionOptions = {}) {
     }
   }
 
-  async function confirmRepository() {
-    const fingerprint = repository.value?.fingerprint
-    if (!fingerprint || confirming.value) return
-    confirming.value = true
-    actionError.value = ''
+  /** 打开仓库对话框时清空上次动作的错误，避免重开后仍显示旧提示。 */
+  function clearRepositoryError() {
+    repositoryError.value = ''
+  }
+
+  async function addRepository(url: string) {
+    if (repositoryBusy.value) return
+    repositoryBusy.value = 'add'
+    repositoryError.value = ''
     notice.value = ''
     try {
-      await mihonExtensionApi.confirmRepository(fingerprint)
+      const added = await mihonExtensionApi.addRepository(url)
+      notice.value = `已添加扩展仓库 ${added.name || added.url}`
+      await refresh()
+      options.onChange?.()
+    } catch (cause) {
+      repositoryError.value = getApiErrorMessage(cause, '添加扩展仓库失败')
+    } finally {
+      repositoryBusy.value = ''
+    }
+  }
+
+  async function removeRepository(repository: MihonRepository) {
+    if (repositoryBusy.value) return
+    repositoryBusy.value = repository.id
+    repositoryError.value = ''
+    notice.value = ''
+    try {
+      await mihonExtensionApi.removeRepository(repository.id)
+      notice.value = `已移除扩展仓库 ${repository.name || repository.url}`
+      await refresh()
+      options.onChange?.()
+    } catch (cause) {
+      repositoryError.value = getApiErrorMessage(cause, '移除扩展仓库失败')
+    } finally {
+      repositoryBusy.value = ''
+    }
+  }
+
+  async function confirmRepository(id: string, fingerprint: string) {
+    if (repositoryBusy.value) return
+    repositoryBusy.value = id
+    repositoryError.value = ''
+    notice.value = ''
+    try {
+      await mihonExtensionApi.confirmRepository(id, fingerprint)
       notice.value = '已确认扩展仓库签名指纹'
       await loadCatalog()
+      await loadStatus(true)
     } catch (cause) {
-      actionError.value = getApiErrorMessage(cause, '确认仓库指纹失败')
+      repositoryError.value = getApiErrorMessage(cause, '确认仓库指纹失败')
     } finally {
-      confirming.value = false
+      repositoryBusy.value = ''
     }
   }
 
@@ -231,17 +296,20 @@ export function useMihonExtensions(options: ExtensionOptions = {}) {
     pending,
     errors,
     removing,
-    confirming,
     views,
     installed,
     host,
-    repository,
-    needsConfirm,
+    repositories,
+    repositoryBusy,
+    repositoryError,
+    clearRepositoryError,
     loadStatus,
     loadCatalog,
     refresh,
     install,
     remove,
+    addRepository,
+    removeRepository,
     confirmRepository,
   }
 }

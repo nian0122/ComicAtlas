@@ -263,7 +263,7 @@ internal class HostServer(
         val digest = DexConverter.sha256(apk)
         require(request.text("sha256") == digest) { "扩展包内容已改变" }
         val jar = DexConverter.convert(apk, File(dataDirectory, "extensions"))
-        val sources = ExtensionLoader.load(jar, meta.entryClass)
+        val sources = ExtensionLoader.load(jar, meta.entryClass, meta.packageName)
         val hostSources = sources.map { HostSource(digest, it.id, it.name, it.language, it.source) }
         registry.put(
             digest,

@@ -43,6 +43,11 @@ type OnlineRuleGroup struct {
 	Group     string   `json:"group"`
 }
 
+// MihonRepositoryAdd 是添加扩展仓库的请求。
+type MihonRepositoryAdd struct {
+	URL string `json:"url"`
+}
+
 // MihonRepositoryConfirm 是扩展仓库签名指纹轮换的显式确认请求。
 type MihonRepositoryConfirm struct {
 	Fingerprint string `json:"fingerprint"`

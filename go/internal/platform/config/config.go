@@ -50,7 +50,6 @@ type Config struct {
 	MihonHostJar            string
 	MihonJava               string
 	MihonDataDirectory      string
-	MihonRepository         string
 	MihonChallengeSolver    *url.URL
 	MihonChallengeTimeout   time.Duration
 	MihonChallengeFallback  bool
@@ -192,7 +191,6 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("MIHON_HOST_JAR 必须为绝对路径")
 	}
 	configuration.MihonJava = value("MIHON_JAVA", "")
-	configuration.MihonRepository = value("MIHON_REPOSITORY", "https://raw.githubusercontent.com/keiyoushi/extensions/repo/repo.json")
 	configuration.MihonDataDirectory = value("MIHON_DATA_DIR", filepath.Join(configuration.DataDirectory, "mihon"))
 	if !filepath.IsAbs(configuration.MihonDataDirectory) {
 		return Config{}, fmt.Errorf("MIHON_DATA_DIR 必须为绝对路径")
