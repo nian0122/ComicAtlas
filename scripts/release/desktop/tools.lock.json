@@ -101,7 +101,8 @@
       "ffmpeg": {
         "enableGpl": true,
         "enableLibx264": true,
-        "note": "Windows FFmpeg 必须使用与 Linux 相同的 FFmpeg 5.1.9 与 x264 0.164.3095+gitbaee400 源码；首版不要求 NVENC。"
+        "enableNvenc": true,
+        "note": "Windows FFmpeg 必须使用与 Linux 相同的 FFmpeg 5.1.9 与 x264 0.164.3095+gitbaee400 源码，并启用 h264_nvenc；ffnvcodec 头文件来自 mediaToolSources.nvCodecHeaders。应用层只用 NVENC 编码、CPU 解码。"
       },
       "djpeg": {
         "patch": "go/tools/djpeg/backing_store.c",

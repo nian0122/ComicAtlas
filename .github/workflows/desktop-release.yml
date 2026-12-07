@@ -243,6 +243,10 @@ jobs:
             fi
             verify_tool "$TOOLS/ffmpeg.exe" '5.1.9' || return 1
             verify_tool "$TOOLS/ffprobe.exe" '5.1.9' || return 1
+            if ! "$TOOLS/ffmpeg.exe" -hide_banner -encoders 2>/dev/null | grep -q 'h264_nvenc'; then
+              echo "ffmpeg.exe 未启用 h264_nvenc" >&2
+              return 1
+            fi
             verify_tool "$TOOLS/cwebp.exe" '1.6.0' || return 1
             verify_tool "$TOOLS/dwebp.exe" '1.6.0' || return 1
             verify_tool "$TOOLS/djpeg.exe" '3.2.0' || return 1
@@ -279,6 +283,12 @@ jobs:
             make install
           )
 
+          echo '==> 安装 nv-codec-headers'
+          download_verified nvCodecHeaders "$WORK/nvcodec.tar.gz"
+          mkdir -p "$WORK/src/nvcodec"
+          tar -xzf "$WORK/nvcodec.tar.gz" -C "$WORK/src/nvcodec" --strip-components=1
+          make -C "$WORK/src/nvcodec" install PREFIX="$PREFIX"
+
           echo '==> 构建 FFmpeg 5.1.9'
           download_verified ffmpeg "$WORK/ffmpeg.tar.xz"
           mkdir -p "$WORK/src/ffmpeg"
@@ -287,13 +297,13 @@ jobs:
             cd "$WORK/src/ffmpeg"
             ./configure --prefix="$PREFIX" \
               --disable-autodetect --disable-everything \
-              --enable-gpl --enable-libx264 --pkg-config-flags=--static \
+              --enable-gpl --enable-libx264 --enable-ffnvcodec --enable-nvenc --pkg-config-flags=--static \
               --disable-network --disable-doc --disable-debug --enable-small \
               --enable-ffmpeg --enable-ffprobe --enable-protocol=file \
               --enable-demuxer=mov,matroska,avi --enable-muxer=mp4,matroska,webm,image2 \
               --enable-decoder=h264,hevc,vp8,vp9,mpeg4,mjpeg,aac,mp3,opus,vorbis,rawvideo,pcm_s16le \
               --enable-parser=h264,hevc,vp8,vp9,mpeg4video,aac,mpegaudio,opus,vorbis \
-              --enable-encoder=mpeg4,libx264,aac,mjpeg --enable-indev=lavfi \
+              --enable-encoder=mpeg4,libx264,h264_nvenc,aac,mjpeg --enable-indev=lavfi \
               --enable-filter=color,format,scale,pad,aresample,anull,sine
             make -j"$NPROC"
             make install
