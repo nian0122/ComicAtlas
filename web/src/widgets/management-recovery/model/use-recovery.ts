@@ -11,6 +11,8 @@ import { comicApi, type ComicDetailVO } from '@/entities/comic'
 import { taskApi, type Task } from '@/entities/task'
 import { recoveryCommands, repairBody, repairBinding } from '@/features/recover-library'
 import { ApiError, getApiErrorMessage } from '@/shared/api/http'
+import { createActivePolling } from '@/shared/lib/active-polling'
+import { randomUUID } from '@/shared/lib/uuid'
 export function useRecovery(
   props: { mode: 'scan' | 'repair'; comicId: string; taskId: string },
   accepted: (task: Task) => void,
@@ -149,7 +151,7 @@ export function useRecovery(
         receipt.value = {
           comic: props.comicId,
           body: props.mode === 'repair' ? repairBody(comic.value!) : null,
-          key: crypto.randomUUID(),
+          key: randomUUID(),
         }
       }
       if (!receipt.value) throw new Error('缺少本次明确受理范围')
@@ -243,22 +245,16 @@ export function useRecovery(
   void boot().finally(() => {
     initializing.value = false
   })
-  const timer = window.setInterval(() => {
-    if (
-      !document.hidden &&
-      running.value &&
-      !busy.value &&
-      !loading.value &&
-      !moreLoading.value &&
-      !sourceLoading.value
-    )
-      void refresh()
-  }, 2000)
+  const polling = createActivePolling(
+    () => refresh(),
+    () => running.value && !busy.value && !loading.value && !moreLoading.value && !sourceLoading.value,
+  )
+  polling.start()
   onBeforeUnmount(() => {
     disposed = true
     ++generation
     ++sourceGeneration
-    window.clearInterval(timer)
+    polling.stop()
   })
   return {
     task,

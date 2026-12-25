@@ -130,6 +130,13 @@ func (application *Application) serveReading(response http.ResponseWriter, reque
 		}
 		if resource[0] == "history" {
 			result, err := application.Reading.History(ctx, request.URL.Query().Get("kind"), page, size)
+			if err == nil {
+				for index := range result.Items {
+					if result.Items[index].Kind == "anime" {
+						result.Items[index].CoverURL = application.animeImageURL(result.Items[index].CoverURL)
+					}
+				}
+			}
 			return sendResult(response, result, err), true
 		}
 		parameters := request.URL.Query()

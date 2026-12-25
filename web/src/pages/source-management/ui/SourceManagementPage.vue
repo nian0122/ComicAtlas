@@ -3,9 +3,11 @@ import { computed, nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { OnlineRule } from '@/entities/online-source'
 import { ManagementShell } from '@/widgets/management-shell'
-import { ManagementIcon, ManagementTabs } from '@/shared/ui/management'
+import { AppButton } from '@/shared/ui/button'
+import { ManagementCallout, ManagementIcon, ManagementTabs } from '@/shared/ui/management'
 import ExtensionInspector from './ExtensionInspector.vue'
 import ExtensionRepositoryDialog from './ExtensionRepositoryDialog.vue'
+import ExtensionStatus from './ExtensionStatus.vue'
 import SourceCatalog from './SourceCatalog.vue'
 import SourceGroupDialog from './SourceGroupDialog.vue'
 import SourceHelpDialog from './SourceHelpDialog.vue'
@@ -137,9 +139,10 @@ const pageMeta = computed(() => {
     ? `${views.value.length} 个扩展 · ${installedCount.value} 个已安装`
     : `${installedCount.value} 个扩展已安装`
 })
-const refreshing = computed(() =>
-  tab.value === 'sources' ? sourcesLoading.value : catalogLoading.value || statusLoading.value,
-)
+const refreshing = computed(() => {
+  if (tab.value === 'sources') return sourcesLoading.value
+  return catalogLoading.value || statusLoading.value
+})
 
 function clearSelectionAndFocus() {
   clearSelection()
@@ -166,14 +169,19 @@ const tabs = computed(() => [
     label: '书源',
     count: sourcesError.value && !sources.value.length ? null : sources.value.length,
   },
-  { id: 'extensions', label: '扩展', count: null },
+  {
+    id: 'extensions',
+    label: '扩展',
+    count: catalogLoaded.value || installedCount.value ? views.value.length : null,
+  },
 ])
 
 function selectTab(next: string) {
   const value = next as Tab
   tab.value = value
-  if (value === 'extensions') void ensureCatalog()
-  else selectedPackage.value = ''
+  if (value === 'extensions') {
+    void ensureCatalog()
+  } else selectedPackage.value = ''
 }
 
 function refreshCurrent() {
@@ -261,38 +269,69 @@ function openSource(source: OnlineRule) {
     @inspector-close="closeInspector()"
   >
     <template #actions>
-      <button
-        class="mw-button"
-        type="button"
+      <AppButton
+        variant="secondary"
         aria-label="书源与扩展帮助"
         title="书源与扩展帮助"
         data-testid="source-help"
         @click="helpOpen = true"
       >
         <ManagementIcon name="info" :size="16" />帮助
-      </button>
-      <button v-if="tab === 'sources'" class="mw-button" data-testid="source-import" @click="openImport">
+      </AppButton>
+      <AppButton v-if="tab === 'sources'" variant="primary" data-testid="source-import" @click="openImport">
         <ManagementIcon name="upload" :size="15" />导入书源规则
-      </button>
-      <button
+      </AppButton>
+      <AppButton
         v-if="tab === 'sources' && sources.length"
-        class="mw-button"
+        variant="secondary"
+        :loading="exporting"
         :disabled="exporting"
         data-testid="source-export"
         @click="exportRules()"
       >
-        <ManagementIcon name="download" :size="15" />{{ exporting ? '正在导出…' : '导出规则' }}
-      </button>
+        <ManagementIcon v-if="!exporting" name="download" :size="15" />{{ exporting ? '正在导出…' : '导出规则' }}
+      </AppButton>
     </template>
     <div class="mw-content">
-      <ManagementTabs
-        :tabs="tabs"
-        :model-value="tab"
-        label="书源管理视图"
-        id-prefix="source"
-        test-id-prefix="tab"
-        @update:model-value="selectTab"
+      <ExtensionStatus
+        :host="host"
+        :repositories="repositories"
+        :installed="installedCount"
+        :busy="repositoryBusy"
+        :status-loading="statusLoading"
+        :status-error="statusError"
+        @retry="loadStatus()"
+        @confirm="confirmRepository"
       />
+      <div class="source-tabs">
+        <ManagementTabs
+          :tabs="tabs"
+          :model-value="tab"
+          label="书源管理视图"
+          id-prefix="source"
+          test-id-prefix="tab"
+          @update:model-value="selectTab"
+        />
+      </div>
+
+      <ManagementCallout
+        v-if="extensionActionError"
+        class="source-tab-notice"
+        tone="error"
+        role="alert"
+        data-testid="extension-action-error"
+      >
+        {{ extensionActionError }}
+      </ManagementCallout>
+      <ManagementCallout
+        v-if="extensionNotice"
+        class="source-tab-notice"
+        tone="success"
+        role="status"
+        data-testid="extension-notice"
+      >
+        {{ extensionNotice }}
+      </ManagementCallout>
 
       <div v-if="tab === 'sources'" id="source-panel-sources" role="tabpanel" aria-labelledby="source-tab-sources">
         <SourceList
@@ -326,23 +365,14 @@ function openSource(source: OnlineRule) {
       </div>
 
       <div v-else id="source-panel-extensions" role="tabpanel" aria-labelledby="source-tab-extensions">
-        <p v-if="extensionActionError" class="mw-error" role="alert" data-testid="extension-action-error">
-          {{ extensionActionError }}
-        </p>
-        <p v-if="extensionNotice" class="mw-muted" role="status" data-testid="extension-notice">
-          {{ extensionNotice }}
-        </p>
         <SourceCatalog
           ref="catalog"
           :views="views"
           :host="host"
           :repositories="repositories"
           :repository-error="repositoryError"
-          :repository-busy="repositoryBusy"
-          :status-loading="statusLoading"
           :catalog-loading="catalogLoading"
           :catalog-loaded="catalogLoaded"
-          :status-error="statusError"
           :catalog-error="catalogError"
           :pending="pending"
           :errors="errors"
@@ -350,8 +380,6 @@ function openSource(source: OnlineRule) {
           @load="loadCatalog()"
           @install="install"
           @inspect="inspectExtension"
-          @confirm="confirmRepository"
-          @retry-status="loadStatus()"
           @manage-repositories="openRepositoryDialog"
         />
       </div>
@@ -420,3 +448,12 @@ function openSource(source: OnlineRule) {
     </template>
   </ManagementShell>
 </template>
+
+<style scoped>
+.source-tabs {
+  margin-top: 16px;
+}
+.source-tab-notice {
+  margin-top: 12px;
+}
+</style>

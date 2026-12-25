@@ -3,15 +3,15 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { RecycleScroller } from 'vue-virtual-scroller'
 import type { OnlineChapter, OnlineMangaSummary } from '@/entities/online-source'
-import { useOnlineFavorites } from '@/entities/online-favorite'
 import { ManagementPagedFeed } from '@/shared/ui/pagination'
 import { AppSearch } from '@/shared/ui/search'
 import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
 import { ManagementCoverDensity, ManagementIcon, ManagementViewSwitch } from '@/shared/ui/management'
 import OnlineChapterCard from './OnlineChapterCard.vue'
 import { useChapterNavigation } from '../model/chapter-navigation'
+import { downloadTaskLabel } from '../model/download-status'
+import { useMarkWorkSeen } from '../model/use-mark-work-seen'
 import { MAX_SELECTED_CHAPTERS, type WorkDetailModel } from '../model/use-work-detail'
-import type { DownloadTaskState } from '../model/use-work-downloads'
 
 const props = defineProps<{
   sourceId: string
@@ -60,22 +60,12 @@ const {
   pauseTask,
   resumeTask,
 } = props.model
-const favorites = useOnlineFavorites()
 const { openInBrowser } = useChapterNavigation()
 
 const workKey = computed(() => selectedWork.value?.workKey ?? props.work.workKey)
-const favoriteItem = computed(() =>
-  favorites.items.find((item) => item.sourceId === props.sourceId && item.workKey === workKey.value),
-)
-const seenRequested = ref(false)
-watch(
-  () => favoriteItem.value?.newChapters ?? 0,
-  (count) => {
-    if (count <= 0 || !favoriteItem.value || seenRequested.value) return
-    seenRequested.value = true
-    void favorites.seen(props.sourceId, workKey.value)
-  },
-  { immediate: true },
+useMarkWorkSeen(
+  () => props.sourceId,
+  () => workKey.value,
 )
 
 watch(
@@ -127,23 +117,6 @@ const someVisibleSelected = computed(
     selectableChapters.value.some((chapter) => selectedChapters.value.includes(chapter.key)),
 )
 const queueHeight = computed(() => `${Math.min(downloadQueue.value.length, 7) * 44}px`)
-
-function queueStateLabel(state: DownloadTaskState) {
-  switch (state.status) {
-    case 'queued':
-      return '排队中'
-    case 'running':
-      return state.totalCount ? `下载中 ${state.completedCount}/${state.totalCount}` : '下载中'
-    case 'cancelling':
-      return '暂停中'
-    case 'cancelled':
-      return '已暂停'
-    case 'failed':
-      return state.failureMessage || '下载失败'
-    default:
-      return ''
-  }
-}
 
 function toggleAllVisible() {
   const keys = selectableChapters.value.map((chapter) => chapter.key)
@@ -335,7 +308,7 @@ function browserOpenRow(chapter: OnlineChapter) {
         <template #default="{ item }">
           <div class="online-download-queue-row" :data-testid="`download-task-${item.chapterKey}`">
             <span class="online-download-queue-title">{{ item.title || item.chapterKey }}</span>
-            <span class="online-download-queue-state">{{ queueStateLabel(item.state) }}</span>
+            <span class="online-download-queue-state">{{ downloadTaskLabel(item.state) }}</span>
             <progress
               v-if="item.state.totalCount"
               class="online-download-queue-progress"

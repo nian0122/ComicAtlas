@@ -5,6 +5,7 @@ import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { FAVORITES_PAGE_SIZE, useFavoritesStore, type FavoriteItem } from '@/entities/favorite'
 import { useOnlineFavorites, type OnlineFavorite } from '@/entities/online-favorite'
+import { useAnimeFavoriteStore, type AnimeFavoriteView } from '@/entities/anime'
 import { reactionApi } from '@/entities/reaction'
 import { getApiErrorMessage } from '@/shared/api/http'
 import { AppButton } from '@/shared/ui/button'
@@ -14,10 +15,13 @@ import { VirtualGrid } from '@/shared/ui/virtual-grid'
 import { OnlineFavoritesView } from '@/widgets/online-workspace'
 import { FAVORITES_COVER_GRID } from '@/shared/ui/work-cover-card'
 import { favoritesQuery, readFavoritesScope, type FavoritesScope } from '../model/favorites-scope'
+import AnimeFavoritesPanel from './AnimeFavoritesPanel.vue'
 import FavoriteCoverCard from './FavoriteCoverCard.vue'
 
 const store = useFavoritesStore()
 const online = useOnlineFavorites()
+const anime = useAnimeFavoriteStore()
+const busy = computed(() => store.loading || store.loadingMore)
 const route = useRoute()
 const router = useRouter()
 const query = ref('')
@@ -41,6 +45,7 @@ let undoTimer: ReturnType<typeof setTimeout> | undefined
 const scope = computed<FavoritesScope>(() => readFavoritesScope(route.query))
 const localCount = computed(() => (store.loaded && !store.error ? store.total : null))
 const onlineCount = computed(() => (online.loaded && !online.error ? online.count : null))
+const animeCount = computed(() => (anime.loaded && !anime.error ? anime.count : null))
 const searchActive = computed(() => !!query.value.trim())
 const visible = computed(() =>
   store.items.filter((item) => item.comicTitle.toLowerCase().includes(query.value.trim().toLowerCase())),
@@ -50,23 +55,20 @@ let searchRun = 0
 /** 搜索必须覆盖全部收藏，而不是只筛当前已加载页；按页拉完后用同一张网格展示。 */
 async function searchAll() {
   const run = ++searchRun
-  if (store.loading) {
+  if (busy.value) {
     await new Promise<void>((resolve) => {
-      const stop = watch(
-        () => store.loading,
-        (loading) => {
-          if (loading) return
-          stop()
-          resolve()
-        },
-      )
-      if (!store.loading) {
+      const stop = watch(busy, (loading) => {
+        if (loading) return
+        stop()
+        resolve()
+      })
+      if (!busy.value) {
         stop()
         resolve()
       }
     })
   }
-  while (run === searchRun && searchActive.value && store.hasMore && !store.loading && !store.error) {
+  while (run === searchRun && searchActive.value && store.hasMore && !busy.value && !store.error) {
     const next = store.page + 1
     if (next > pages.value) return
     await store.fetchPage(next, true)
@@ -77,7 +79,7 @@ watch(searchActive, (active) => {
   else searchRun++
 })
 async function loadNext() {
-  if (store.loading || store.error || store.loadMoreError || !store.hasMore) return
+  if (busy.value || store.error || store.loadMoreError || !store.hasMore) return
   const next = store.page + 1
   if (next > pages.value) return
   await store.fetchPage(next, true)
@@ -99,7 +101,9 @@ function setScope(next: FavoritesScope) {
 function onTabKey(event: KeyboardEvent, current: FavoritesScope) {
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
   event.preventDefault()
-  const next: FavoritesScope = current === 'local' ? 'online' : 'local'
+  const order: FavoritesScope[] = ['local', 'online', 'anime']
+  const index = order.indexOf(current)
+  const next = order[(index + (event.key === 'ArrowRight' ? 1 : -1) + order.length) % order.length]!
   setScope(next)
   void nextTick(() => document.getElementById(`favorites-tab-${next}`)?.focus())
 }
@@ -111,6 +115,15 @@ function openOnlineFavorite(favorite: OnlineFavorite) {
 }
 function browseOnline() {
   void router.push({ name: 'online-catalog', query: { tab: 'sources' } })
+}
+function openAnimeFavorite(favorite: AnimeFavoriteView) {
+  void router.push({
+    name: 'online-catalog',
+    query: { medium: 'anime', animeSource: favorite.sourceId, animeWork: favorite.url },
+  })
+}
+function browseAnime() {
+  void router.push({ name: 'online-catalog', query: { medium: 'anime' } })
 }
 function browseLibrary() {
   void router.push('/library')
@@ -143,7 +156,7 @@ function resumeUndo() {
 }
 /** 本地喜欢在列表内直接取消；取消后重读已加载窗口，后续页面前移不会留下空位。 */
 async function unlike(item: FavoriteItem) {
-  if (removing.value.includes(item.targetId) || store.loading) return
+  if (removing.value.includes(item.targetId) || busy.value) return
   removing.value = [...removing.value, item.targetId]
   actionError.value = ''
   try {
@@ -191,9 +204,10 @@ function retryOnline() {
 watch(
   scope,
   () => {
-    // 两个页签的计数要同进同出；进入页面时并行取两侧，避免「在线收藏」先空一格。
+    // 三个页签的计数并行读取、互不阻塞；进入页面时同时取三侧，避免页签先空一格。
     void store.ensureFresh()
     if (!online.loaded && !online.loading) void online.load()
+    void anime.ensureFresh()
   },
   { immediate: true },
 )
@@ -227,6 +241,18 @@ watch(
         >
           在线收藏<span v-if="onlineCount !== null" class="favorites-tab-count">{{ onlineCount }}</span>
         </button>
+        <button
+          id="favorites-tab-anime"
+          type="button"
+          role="tab"
+          :aria-selected="scope === 'anime'"
+          :tabindex="scope === 'anime' ? 0 : -1"
+          aria-controls="favorites-panel-anime"
+          @click="setScope('anime')"
+          @keydown="onTabKey($event, 'anime')"
+        >
+          动漫收藏<span v-if="animeCount !== null" class="favorites-tab-count">{{ animeCount }}</span>
+        </button>
       </nav>
     </header>
 
@@ -241,7 +267,7 @@ watch(
         @update:model-value="
           (value) => {
             store.oldest = Boolean(value)
-            store.changeOrder()
+            void store.fetchPage(1)
           }
         "
       />
@@ -256,8 +282,8 @@ watch(
         {{ actionError }}<AppButton variant="text" @click="actionError = ''">知道了</AppButton>
       </div>
       <template v-if="searchActive">
-        <p v-if="store.loading || store.hasMore" class="ca-muted favorites-search-state" role="status">
-          {{ store.loading ? '正在搜索全部收藏…' : `还有 ${store.total - store.items.length} 项待加载…` }}
+        <p v-if="busy || store.hasMore" class="ca-muted favorites-search-state" role="status">
+          {{ busy ? '正在搜索全部收藏…' : `还有 ${store.total - store.items.length} 项待加载…` }}
         </p>
         <VirtualGrid v-if="visible.length" :items="visible" item-key="targetId" v-bind="FAVORITES_COVER_GRID">
           <template #default="{ item }">
@@ -278,9 +304,9 @@ watch(
           :page-size="FAVORITES_PAGE_SIZE"
           :total="store.total"
           :loading="store.loading"
-          :loading-more="store.loading && store.items.length > 0"
+          :loading-more="store.loadingMore"
           :append-error="store.loadMoreError"
-          :disabled="store.loading"
+          :disabled="busy"
           label="喜欢分页"
           @page-change="goPage"
           @load-more="loadNext"
@@ -303,7 +329,12 @@ watch(
       />
     </div>
 
-    <div v-else id="favorites-panel-online" role="tabpanel" aria-labelledby="favorites-tab-online">
+    <div
+      v-else-if="scope === 'online'"
+      id="favorites-panel-online"
+      role="tabpanel"
+      aria-labelledby="favorites-tab-online"
+    >
       <OnlineFavoritesView
         surface="reader"
         :items="online.items"
@@ -316,6 +347,9 @@ watch(
         @browse="browseOnline"
         @reload-favorites="retryOnline"
       />
+    </div>
+    <div v-else id="favorites-panel-anime" role="tabpanel" aria-labelledby="favorites-tab-anime">
+      <AnimeFavoritesPanel @open="openAnimeFavorite" @browse="browseAnime" />
     </div>
 
     <div

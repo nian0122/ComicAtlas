@@ -1,4 +1,5 @@
 export type {
+  AnimeHistoryVO,
   HistoryEntry,
   HistoryKind,
   HistoryPage,

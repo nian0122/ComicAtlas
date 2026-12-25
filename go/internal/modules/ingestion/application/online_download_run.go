@@ -153,6 +153,9 @@ func onlineWriteFailure(err error) error {
 	if errors.Is(err, sourcesdomain.ErrPageTooLarge) {
 		return jobsdomain.NewFailure(jobsdomain.FailureOnlinePageTooLarge, err)
 	}
+	if errors.Is(err, sourcesdomain.ErrPageInvalid) {
+		return jobsdomain.NewFailure(jobsdomain.FailureOnlinePageInvalid, err)
+	}
 	return jobsdomain.NewFailure(jobsdomain.FailureWrite, err)
 }
 
@@ -524,6 +527,16 @@ func (downloader *OnlineDownloader) writePage(directory, name string, content io
 		return 0, err
 	}
 	written, copyErr := io.Copy(file, io.LimitReader(content, limit+1))
+	if copyErr == nil && written > limit {
+		_ = file.Close()
+		_ = downloader.media.Remove(temporary)
+		return 0, sourcesdomain.ErrPageTooLarge
+	}
+	if copyErr == nil && !imagetype.Complete(file, path.Ext(name), written) {
+		_ = file.Close()
+		_ = downloader.media.Remove(temporary)
+		return 0, sourcesdomain.ErrPageInvalid
+	}
 	closeErr := file.Close()
 	if copyErr != nil || closeErr != nil {
 		_ = downloader.media.Remove(temporary)
@@ -531,10 +544,6 @@ func (downloader *OnlineDownloader) writePage(directory, name string, content io
 			return 0, copyErr
 		}
 		return 0, closeErr
-	}
-	if written > limit {
-		_ = downloader.media.Remove(temporary)
-		return 0, sourcesdomain.ErrPageTooLarge
 	}
 	if err = downloader.media.Rename(temporary, final); err != nil {
 		_ = downloader.media.Remove(temporary)

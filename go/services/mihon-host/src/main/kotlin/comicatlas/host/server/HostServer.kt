@@ -101,14 +101,16 @@ internal class HostServer(
         try {
             exchange.responseHeaders.set("Content-Type", response.contentType)
             exchange.responseHeaders.set("Cache-Control", "no-store")
+            val stream = response.stream
             val length = when {
-                response.stream != null -> 0
+                // 上游长度已知时显式下发，截断的响应体由 HTTP 客户端按短读失败处理。
+                stream != null -> stream.contentLength.takeIf { it > 0 } ?: 0L
                 response.status == 204 -> -1
                 else -> response.body.size.toLong()
             }
             exchange.sendResponseHeaders(response.status, length)
-            if (response.stream != null) {
-                response.stream.use { stream -> stream.content.use { it.copyTo(exchange.responseBody) } }
+            if (stream != null) {
+                stream.use { image -> image.content.use { it.copyTo(exchange.responseBody) } }
                 exchange.responseBody.close()
             } else {
                 exchange.responseBody.use { it.write(response.body) }

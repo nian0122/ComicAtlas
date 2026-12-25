@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { languageLabel, type MihonSource } from '@/entities/online-source'
-import { ManagementIcon, taskStageLabel } from '@/shared/ui/management'
+import { AppButton } from '@/shared/ui/button'
+import { ManagementBadge, ManagementCallout, ManagementIcon, taskStageLabel } from '@/shared/ui/management'
 import { IdentityTile } from '@/shared/ui/identity-tile'
 import { extensionDisplayName, type ExtensionView } from '../model/extension-catalog'
 import type { ExtensionTask } from '../model/use-mihon-extensions'
@@ -53,14 +54,15 @@ function submitRemove() {
         <h2 tabindex="-1" data-testid="extension-inspector-title">{{ extensionDisplayName(extension) }}</h2>
         <p class="inspector-package" :title="extension.packageName">{{ extension.packageName }}</p>
       </div>
-      <button
-        class="mw-icon-button"
+      <AppButton
+        variant="text"
+        icon-only
         aria-label="关闭扩展详情"
         data-testid="extension-inspector-close"
         @click="emit('close')"
       >
         <ManagementIcon name="close" />
-      </button>
+      </AppButton>
     </header>
 
     <dl class="inspector-meta">
@@ -85,43 +87,50 @@ function submitRemove() {
       <div>
         <dt>状态</dt>
         <dd>
-          <span v-if="!extension.installed" class="mw-muted">未安装</span>
-          <span v-else-if="extension.hasUpdate" class="inspector-update">可更新</span>
-          <span v-else class="inspector-ok">已安装，最新版本</span>
+          <ManagementBadge v-if="!extension.installed">未安装</ManagementBadge>
+          <ManagementBadge v-else-if="extension.hasUpdate" tone="warning">可更新</ManagementBadge>
+          <ManagementBadge v-else tone="success">已安装，最新版本</ManagementBadge>
         </dd>
       </div>
     </dl>
 
     <div class="inspector-actions">
-      <button v-if="pending" class="mw-button mw-button-primary" disabled data-testid="extension-install-detail">
-        <ManagementIcon name="loading" :size="15" class="mw-spin" />
+      <AppButton v-if="pending" variant="primary" loading disabled data-testid="extension-install-detail">
         {{ pending.update ? '正在更新…' : '正在安装…' }}
-      </button>
-      <button
+      </AppButton>
+      <AppButton
         v-else-if="!extension.installed"
-        class="mw-button mw-button-primary"
+        variant="primary"
         :disabled="!canInstall"
         :title="installHint"
         data-testid="extension-install-detail"
         @click="emit('install')"
       >
         安装扩展
-      </button>
-      <button
+      </AppButton>
+      <AppButton
         v-else-if="extension.hasUpdate"
-        class="mw-button mw-button-primary"
+        variant="primary"
         :disabled="!canInstall"
         :title="installHint"
         data-testid="extension-install-detail"
         @click="emit('install')"
       >
         更新到 v{{ extension.versionName }}
-      </button>
+      </AppButton>
       <p v-if="pending?.stage" class="inspector-stage">{{ taskStageLabel(pending.stage) }}</p>
-      <p v-if="error" class="mw-error inspector-error" role="alert">{{ error }}</p>
-      <button v-if="extension.installed" class="inspector-source-link" @click="emit('sources')">
+      <ManagementCallout v-if="error" class="inspector-error" tone="error" role="alert">
+        {{ error }}
+      </ManagementCallout>
+      <AppButton
+        v-if="extension.installed"
+        size="sm"
+        variant="text"
+        class="inspector-source-link"
+        @click="emit('sources')"
+      >
         在书源中查看这些来源<ManagementIcon name="right" :size="14" />
-      </button>
+      </AppButton>
     </div>
 
     <h3 class="inspector-section-title">
@@ -130,56 +139,57 @@ function submitRemove() {
     <p v-if="!extension.sources.length" class="mw-muted inspector-empty">扩展没有声明来源。</p>
     <ul v-else class="inspector-sources">
       <li v-for="source in extension.sources" :key="source.id">
-        <span class="inspector-source-name">{{ source.name }}</span>
-        <span class="inspector-source-lang">{{ languageLabel(source.language) }}</span>
-        <span
-          v-if="extension.installed"
-          class="inspector-source-state"
-          :class="{ 'is-off': !source.enabled }"
-          :title="source.enabled ? '已启用' : '已停用'"
-        >
-          {{ source.enabled ? '已启用' : '已停用' }}
-        </span>
-        <button
-          v-if="extension.installed"
-          class="inspector-source-settings"
-          type="button"
-          :data-testid="`source-login-cookies-${source.id}`"
-          title="导入登录 Cookie"
-          @click="openLoginCookies(source)"
-        >
-          登录
-        </button>
-        <button
-          v-if="extension.installed"
-          class="inspector-source-settings"
-          type="button"
-          :data-testid="`source-settings-${source.id}`"
-          @click="openPreferences(source)"
-        >
-          设置
-        </button>
+        <div class="inspector-source-head">
+          <span class="inspector-source-name">{{ source.name }}</span>
+          <ManagementBadge :dot="false">{{ languageLabel(source.language) }}</ManagementBadge>
+        </div>
+        <div v-if="extension.installed" class="inspector-source-foot">
+          <ManagementBadge :tone="source.enabled ? 'success' : 'neutral'">{{
+            source.enabled ? '已启用' : '已停用'
+          }}</ManagementBadge>
+          <div class="inspector-source-actions">
+            <AppButton
+              size="sm"
+              variant="text"
+              :data-testid="`source-login-cookies-${source.id}`"
+              title="导入登录 Cookie"
+              @click="openLoginCookies(source)"
+            >
+              登录
+            </AppButton>
+            <AppButton size="sm" :data-testid="`source-settings-${source.id}`" @click="openPreferences(source)">
+              设置
+            </AppButton>
+          </div>
+        </div>
       </li>
     </ul>
 
     <div v-if="extension.installed" class="inspector-danger">
       <template v-if="!confirmingRemove">
-        <button
-          class="mw-button mw-button-danger"
+        <AppButton
+          variant="danger"
+          :loading="removing"
           :disabled="removing"
           data-testid="extension-remove"
           @click="confirmingRemove = true"
         >
-          <ManagementIcon name="trash" :size="15" />{{ removing ? '正在卸载…' : '卸载扩展' }}
-        </button>
+          <ManagementIcon v-if="!removing" name="trash" :size="15" />{{ removing ? '正在卸载…' : '卸载扩展' }}
+        </AppButton>
       </template>
       <div v-else class="inspector-confirm" role="alert">
         <p>卸载后，该扩展与其来源会从书源中移除，已绑定的下载目标不会删除。</p>
         <div class="inspector-confirm-actions">
-          <button class="mw-button" @click="confirmingRemove = false">取消</button>
-          <button class="mw-button mw-button-danger" data-testid="extension-confirm-remove" @click="submitRemove">
+          <AppButton size="sm" @click="confirmingRemove = false">取消</AppButton>
+          <AppButton
+            size="sm"
+            variant="danger"
+            :loading="removing"
+            data-testid="extension-confirm-remove"
+            @click="submitRemove"
+          >
             确认卸载
-          </button>
+          </AppButton>
         </div>
       </div>
     </div>
@@ -215,6 +225,9 @@ function submitRemove() {
   align-items: flex-start;
   gap: 12px;
 }
+.inspector-head > .app-button {
+  flex: 0 0 auto;
+}
 .inspector-title {
   flex: 1;
   min-width: 0;
@@ -234,15 +247,12 @@ function submitRemove() {
 .inspector-package {
   margin: 0;
   color: var(--atlas-faint);
-  font-family: 'Cascadia Code', 'Consolas', monospace;
+  font-family: var(--atlas-mono);
   font-size: 11px;
   line-height: 1.5;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.inspector-head .mw-icon-button {
-  flex: 0 0 auto;
 }
 .inspector-meta {
   display: grid;
@@ -253,7 +263,7 @@ function submitRemove() {
 }
 .inspector-meta > div {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
@@ -270,49 +280,23 @@ function submitRemove() {
   color: var(--atlas-faint);
   font-size: 11px;
 }
-.inspector-update {
-  color: var(--atlas-warning);
-}
-.inspector-ok {
-  color: var(--atlas-success);
-}
 .inspector-actions {
   display: grid;
   gap: 8px;
   margin-top: 18px;
 }
-.inspector-actions .mw-button {
+.inspector-actions > .app-button {
   width: 100%;
+}
+.inspector-source-link {
+  justify-self: start;
+  color: var(--atlas-muted);
 }
 .inspector-stage {
   margin: 0;
   color: var(--atlas-warning);
   font-size: 11px;
   text-align: center;
-}
-.inspector-source-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  align-self: flex-start;
-  min-height: 34px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--atlas-muted);
-  font: inherit;
-  font-size: 12px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.inspector-source-link:hover {
-  color: var(--atlas-text);
-}
-.inspector-source-link:focus-visible {
-  outline: 2px solid var(--atlas-control-focus);
-  outline-offset: 2px;
-  border-radius: 4px;
 }
 .inspector-error {
   margin: 0;
@@ -344,63 +328,41 @@ function submitRemove() {
   list-style: none;
 }
 .inspector-sources li {
+  display: grid;
+  gap: 7px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--atlas-line);
+}
+.inspector-source-head,
+.inspector-source-foot {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--atlas-line);
-  font-size: 12px;
+  min-width: 0;
 }
 .inspector-source-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  color: var(--atlas-text);
+  font-size: 12px;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.inspector-source-lang {
+.inspector-source-actions {
+  display: inline-flex;
   flex: 0 0 auto;
-  padding: 0 6px;
-  border: 1px solid var(--atlas-line);
-  border-radius: 999px;
-  color: var(--atlas-faint);
-  font-size: 11px;
-  line-height: 18px;
-}
-.inspector-source-state {
-  flex: 0 0 auto;
-  color: var(--atlas-success);
-  font-size: 11px;
-}
-.inspector-source-state.is-off {
-  color: var(--atlas-faint);
-}
-.inspector-source-settings {
-  flex: 0 0 auto;
-  height: 30px;
-  padding: 0 9px;
-  border: 1px solid var(--atlas-line);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--atlas-muted);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-.inspector-source-settings:hover {
-  border-color: var(--atlas-control-border-hover);
-  color: var(--atlas-text);
-}
-.inspector-source-settings:focus-visible {
-  outline: 2px solid var(--atlas-control-focus);
-  outline-offset: 2px;
+  align-items: center;
+  gap: 4px;
 }
 .inspector-danger {
   margin-top: 22px;
   padding-top: 18px;
   border-top: 1px solid var(--atlas-line);
 }
-.inspector-danger .mw-button {
+.inspector-danger > .app-button {
   width: 100%;
 }
 .inspector-confirm {
@@ -425,10 +387,5 @@ function submitRemove() {
   color: var(--atlas-faint);
   font-size: 12px;
   line-height: 1.6;
-}
-@media (pointer: coarse) {
-  .inspector-source-settings {
-    min-height: 44px;
-  }
 }
 </style>

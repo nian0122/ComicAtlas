@@ -99,20 +99,6 @@ func UploadActive(session UploadSession, now string) error {
 	}
 	return nil
 }
-func UploadBudget(space UploadSpace, limits UploadLimits, reserved, requested int64, active int) error {
-	if space.Total < 0 || space.Available < 0 || space.Available > space.Total || limits.MinFreeBytes < 0 || limits.MinFreePercent < 0 || limits.MinFreePercent > 50 || reserved < 0 || requested < 0 || reserved > MaxUploadSessionBytes || requested > MaxUploadSessionBytes {
-		return ErrUploadValidation
-	}
-	if active >= MaxUploadSessions || reserved > MaxUploadSessionBytes-requested {
-		return ErrUploadSpace
-	}
-	// 预留两条接收流的临时分片；已落盘的声明字节从 remaining reservation 扣除。
-	floor := max(limits.MinFreeBytes, (space.Total/100)*int64(limits.MinFreePercent)+(space.Total%100*int64(limits.MinFreePercent)+99)/100)
-	if space.Available < floor || space.Available-floor < 2*UploadChunkBytes || space.Available-floor-2*UploadChunkBytes < reserved+requested {
-		return ErrUploadSpace
-	}
-	return nil
-}
 func UploadNames(existing, reserved []string, files []UploadFile) error {
 	names := map[string]bool{}
 	for _, name := range existing {

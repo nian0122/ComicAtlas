@@ -17,8 +17,8 @@ import (
 
 	"comicatlas.local/backend/internal/modules/sources/application"
 	"comicatlas.local/backend/internal/modules/sources/domain"
-	"comicatlas.local/backend/internal/modules/sources/internal/fetch"
 	"comicatlas.local/backend/internal/modules/sources/internal/rules"
+	"comicatlas.local/backend/internal/platform/outbound"
 )
 
 const defaultPageSize = 20
@@ -27,7 +27,7 @@ var errStaleAsset = errors.New("页面地址已失效")
 
 type ruleSource struct {
 	rule       *rules.Rule
-	client     *fetch.Client
+	client     *outbound.Client
 	pagesMu    sync.Mutex
 	pagesCache map[string]ruleCachedPages
 }
@@ -44,7 +44,7 @@ const (
 )
 
 // NewRuleSource 用不可变规则和共享网络客户端创建规则书源。
-func NewRuleSource(rule *rules.Rule, client *fetch.Client) (application.Source, error) {
+func NewRuleSource(rule *rules.Rule, client *outbound.Client) (application.Source, error) {
 	if rule == nil {
 		return nil, application.ErrInvalidReference
 	}
@@ -248,7 +248,7 @@ func (source *ruleSource) pageStream(ctx context.Context, address string) (domai
 		_ = stream.Close()
 		return domain.PageStream{}, fmt.Errorf("%w: 返回 %d", errStaleAsset, stream.Status)
 	}
-	if fetch.RetryableStatus(stream.Status) {
+	if outbound.RetryableStatus(stream.Status) {
 		_ = stream.Close()
 		return domain.PageStream{}, transientStatus(stream.Status)
 	}
@@ -357,10 +357,10 @@ func wrapFetchError(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
-	if errors.Is(err, fetch.ErrOversize) {
+	if errors.Is(err, outbound.ErrOversize) {
 		return fmt.Errorf("%w: %v: %w", application.ErrUpstream, err, domain.ErrPageTooLarge)
 	}
-	if errors.Is(err, fetch.ErrRestricted) {
+	if errors.Is(err, outbound.ErrRestricted) {
 		return upstreamError("%v", err)
 	}
 	return transientUpstream("%v", err)

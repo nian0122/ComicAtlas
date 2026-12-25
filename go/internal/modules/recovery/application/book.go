@@ -69,9 +69,6 @@ func (service *BookService) Process(ctx context.Context, task jobsdomain.Task, c
 		return service.repository.CommitOutcome(ctx, value, nil)
 	case recoverydomain.CandidateBytesVerified:
 		document := candidate.Document
-		if document == nil {
-			return result, recoverydomain.ErrMetadata
-		}
 		write := service.repository.RestoreWriter(comic, document.Sidecar, task.ID, value.UpdatedAt)
 		if err = source.Recheck(ctx); err != nil {
 			return failure(err)

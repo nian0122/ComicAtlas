@@ -2,10 +2,10 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { onlineCoverUrl } from '@/entities/online-source'
-import { ManagementIcon, ManagementImage, formatDate } from '@/shared/ui/management'
+import { ManagementIcon, ManagementImage } from '@/shared/ui/management'
 import { useChapterNavigation } from '../model/chapter-navigation'
+import { chapterDownloadLabel, chapterUploadedLabel } from '../model/download-status'
 import type { WorkDetailModel } from '../model/use-work-detail'
-import type { DownloadTaskState } from '../model/use-work-downloads'
 import { useWorkFavorite } from '../model/use-work-favorite'
 
 const props = defineProps<{
@@ -41,11 +41,14 @@ const {
   taskStates,
 } = props.model
 const { openChapter, openInBrowser } = useChapterNavigation()
-const { favorite, favoritePending, favoriteItem, toggle, toggleTracking, trackingSaving } = useWorkFavorite(
-  props.model,
-  () => props.sourceId,
-  () => props.sourceName,
-)
+const { favorite, favoritePending, favoriteItem, toggle, toggleTracking, trackingSaving } = useWorkFavorite(() => ({
+  sourceId: props.sourceId,
+  sourceName: props.sourceName,
+  workKey: selectedWork.value?.workKey ?? '',
+  title: detail.value?.title || selectedWork.value?.title || '',
+  author: detail.value?.author || selectedWork.value?.author || '',
+  cover: selectedWork.value?.cover || '',
+}))
 
 const title = computed(
   () => detail.value?.title || selectedWork.value?.title || selectedWork.value?.workKey || '在线作品',
@@ -71,35 +74,19 @@ const inspectedRead = computed(() =>
 const inspectedBookmarked = computed(() =>
   inspected.value ? Boolean(chapterStates.value[inspected.value.key]?.bookmarked) : false,
 )
-const inspectedUploaded = computed(() => {
-  const value = inspected.value?.uploadedAt
-  if (!value) return ''
-  return Number.isNaN(new Date(value).getTime()) ? '' : formatDate(value)
-})
+const inspectedUploaded = computed(() => chapterUploadedLabel(inspected.value?.uploadedAt))
 const inspectedTask = computed(() => (inspected.value ? taskStates.value[inspected.value.key] : undefined))
+const inspectedDownload = computed(() => ({
+  imported: inspectedImported.value,
+  pending: inspectedPending.value,
+  taskState: inspectedTask.value,
+}))
 const inspectedDownloadLabel = computed(() => {
-  if (inspectedImported.value) return '已下载'
-  if (inspectedTask.value) return taskLabel(inspectedTask.value)
-  if (inspectedPending.value) return '已提交'
-  return '未下载'
+  return chapterDownloadLabel(inspectedDownload.value, '未下载')
 })
-
-function taskLabel(state: DownloadTaskState) {
-  switch (state.status) {
-    case 'queued':
-      return '排队中'
-    case 'running':
-      return state.totalCount ? `下载中 ${state.completedCount}/${state.totalCount}` : '下载中'
-    case 'cancelling':
-      return '暂停中'
-    case 'cancelled':
-      return '已暂停'
-    case 'failed':
-      return state.failureMessage || '下载失败'
-    default:
-      return '已提交'
-  }
-}
+const inspectedDownloadActionLabel = computed(() => {
+  return chapterDownloadLabel(inspectedDownload.value, '保存到本地作品')
+})
 
 function readFirst() {
   if (firstChapter.value) openChapter(firstChapter.value, props.sourceId, workKey.value, chapterImports.value)
@@ -158,9 +145,7 @@ function openInspectedInBrowser() {
             data-testid="inspector-download"
             @click="downloadChapter(inspected.key)"
           >
-            <ManagementIcon name="download" :size="14" />{{
-              inspectedImported ? '已下载' : inspectedPending ? '已提交' : '保存到本地作品'
-            }}
+            <ManagementIcon name="download" :size="14" />{{ inspectedDownloadActionLabel }}
           </button>
         </div>
 

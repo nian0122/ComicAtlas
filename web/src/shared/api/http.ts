@@ -16,6 +16,8 @@ export async function request<T>(
     binary?: { body: Blob; headers: Record<string, string> }
     query?: Query
     signal?: AbortSignal
+    /** 单次请求超时预算（毫秒）；默认 30000，仅在显式传入时与调用方 signal 合并。 */
+    timeoutMs?: number
     keepalive?: boolean
     response?: 'empty'
     idempotencyKey?: string
@@ -28,6 +30,11 @@ export async function request<T>(
     if (Array.isArray(value)) value.forEach((item) => url.searchParams.append(name, item))
     else url.searchParams.set(name, String(value))
   }
+  // 仅传 signal 时保持原语义；显式传入 timeoutMs 才与调用方取消信号合并。
+  const signal =
+    options.signal && options.timeoutMs !== undefined
+      ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs)])
+      : (options.signal ?? AbortSignal.timeout(options.timeoutMs ?? 30000))
   const response = await fetch(url, {
     method: options.method ?? 'GET',
     credentials: 'same-origin',
@@ -40,7 +47,7 @@ export async function request<T>(
       ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
     },
     body: options.binary ? options.binary.body : options.body === undefined ? undefined : JSON.stringify(options.body),
-    signal: options.signal ?? AbortSignal.timeout(30000),
+    signal,
     keepalive: options.keepalive,
   })
   if (response.ok && options.response === 'empty') {

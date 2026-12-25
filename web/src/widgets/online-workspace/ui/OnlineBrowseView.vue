@@ -82,7 +82,7 @@ function onInput() {
 
 <template>
   <section class="online-browse" :class="{ 'online-browse--reader': reader() }" aria-label="浏览书源">
-    <ReadingToolbar :in-header="reader()" :class="{ 'online-scope--reader': reader() }">
+    <ReadingToolbar :in-header="false" :class="{ 'online-scope--reader': reader() }">
       <div v-if="!reader() && groupChoices.length" class="online-scope" role="group" aria-label="搜索范围">
         <span class="online-scope-label">搜索范围</span>
         <button
@@ -239,6 +239,9 @@ function onInput() {
 .online-browse--reader .online-search {
   max-width: 780px;
 }
+.online-browse--reader :deep(.reading-tools) {
+  margin-bottom: 16px;
+}
 .online-scope-inline {
   flex: none;
   max-width: 120px;
@@ -246,6 +249,11 @@ function onInput() {
 @media (min-width: 900px) {
   .online-scope-inline {
     max-width: 240px;
+  }
+}
+@media (max-width: 899px) {
+  .online-browse--reader :deep(.reading-tools) {
+    margin-bottom: 0;
   }
 }
 .online-scope--reader .app-select-trigger {

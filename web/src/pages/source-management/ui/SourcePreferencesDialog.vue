@@ -6,7 +6,9 @@ import {
   type OnlineSourcePreferenceValue,
 } from '@/entities/online-source'
 import { getApiErrorMessage, ApiError } from '@/shared/api/http'
+import { AppButton } from '@/shared/ui/button'
 import { AppDialog } from '@/shared/ui/dialog'
+import { ManagementCallout } from '@/shared/ui/management'
 import { AppSelect, type AppSelectOption, type AppSelectValue } from '@/shared/ui/select'
 import { AppSwitch } from '@/shared/ui/switch'
 
@@ -173,13 +175,17 @@ async function save() {
   >
     <div class="preferences-body" data-testid="source-preferences-dialog">
       <div v-if="loading" class="mw-loading" role="status">正在读取来源设置…</div>
-      <p v-else-if="error" class="preferences-error" role="alert">
-        {{ error }}
-        <button class="mw-button" type="button" data-testid="source-preferences-retry" @click="load()">重试</button>
-      </p>
+      <ManagementCallout v-else-if="error" tone="error" role="alert">
+        <span>{{ error }}</span>
+        <template #actions>
+          <AppButton size="sm" type="button" data-testid="source-preferences-retry" @click="load()">重试</AppButton>
+        </template>
+      </ManagementCallout>
       <p v-else-if="!items.length" class="preferences-empty">该来源没有可配置项。</p>
       <template v-else>
-        <p v-if="notice" class="preferences-notice" role="status">{{ notice }}</p>
+        <ManagementCallout v-if="notice" class="preferences-notice" tone="success" role="status">
+          {{ notice }}
+        </ManagementCallout>
         <div
           v-for="item in items"
           v-show="visible(item)"
@@ -266,24 +272,23 @@ async function save() {
     </div>
     <footer class="mw-dialog-footer">
       <template v-if="!confirmingDiscard">
-        <button class="mw-button" type="button" @click="requestClose()">关闭</button>
-        <button
-          class="mw-button mw-button-primary"
+        <AppButton type="button" @click="requestClose()">关闭</AppButton>
+        <AppButton
+          variant="primary"
           type="button"
+          :loading="saving"
           :disabled="loading || saving || !editable"
           data-testid="source-preferences-save"
           @click="save()"
         >
           {{ saving ? '保存中…' : '保存' }}
-        </button>
+        </AppButton>
       </template>
       <div v-else class="preferences-discard" role="alert" data-testid="source-preferences-discard-prompt">
         <p>有未保存的设置修改，关闭后会丢失。</p>
         <div class="preferences-discard-actions">
-          <button class="mw-button mw-button-primary" @click="confirmingDiscard = false">继续编辑</button>
-          <button class="mw-button mw-button-danger" data-testid="source-preferences-discard" @click="discard()">
-            放弃修改
-          </button>
+          <AppButton variant="primary" @click="confirmingDiscard = false">继续编辑</AppButton>
+          <AppButton variant="danger" data-testid="source-preferences-discard" @click="discard()"> 放弃修改 </AppButton>
         </div>
       </div>
     </footer>
@@ -297,23 +302,14 @@ async function save() {
   max-height: min(60vh, 520px);
   overflow: auto;
 }
-.preferences-error,
 .preferences-empty {
   margin: 0;
   color: var(--atlas-muted);
   font-size: 12px;
   line-height: 1.7;
 }
-.preferences-error {
-  color: var(--atlas-error);
-}
-.preferences-error .mw-button {
-  margin-left: 8px;
-}
 .preferences-notice {
   margin: 0;
-  color: var(--atlas-success);
-  font-size: 12px;
 }
 .preference-row {
   display: grid;
@@ -363,21 +359,20 @@ async function save() {
 .preference-control input[type='text'],
 .preference-control .app-select-trigger {
   width: 220px;
-  height: 34px;
-  min-height: 34px;
+  height: 42px;
+  min-height: 42px;
   border: 1px solid var(--atlas-control-border);
   border-radius: var(--atlas-radius-control);
   background: var(--atlas-control-fill);
   color: var(--atlas-text);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
 }
 .preference-control input[type='text'] {
-  padding: 0 9px;
+  padding: 0 12px;
 }
 .preference-control .app-select-trigger {
-  --atlas-control-cell-size: 26px;
-  padding-left: 9px;
+  padding-left: 12px;
 }
 .preference-control input[type='checkbox'] {
   width: 18px;

@@ -58,6 +58,7 @@ func (service *ScanService) Run(ctx context.Context, task jobsdomain.Task) (comp
 		return jobsports.Completion{}, err
 	}
 	totalBytes := 0
+	lastProgress := time.Now()
 	for index, target := range targets {
 		candidate := ingestiondomain.Candidate{ID: target.ID, SourcePath: target.SourcePath, Kind: target.Kind, Title: target.Name, Selectable: target.Kind == "directory"}
 		data, err := json.Marshal(candidate)
@@ -71,9 +72,15 @@ func (service *ScanService) Run(ctx context.Context, task jobsdomain.Task) (comp
 		if err = service.repository.Save(deferCtx, task.ID, index+1, candidate); err != nil {
 			return jobsports.Completion{}, err
 		}
-		if err = service.jobs.UpdateProgress(deferCtx, task.ID, "scanning", len(targets), index+1); err != nil {
-			return jobsports.Completion{}, err
+		if time.Since(lastProgress) >= 500*time.Millisecond {
+			if err = service.jobs.UpdateProgress(deferCtx, task.ID, "scanning", len(targets), index+1); err != nil {
+				return jobsports.Completion{}, err
+			}
+			lastProgress = time.Now()
 		}
+	}
+	if err = service.jobs.UpdateProgress(deferCtx, task.ID, "scanning", len(targets), len(targets)); err != nil {
+		return jobsports.Completion{}, err
 	}
 	return jobsports.Completion{Persist: service.repository.Completion(task.ID)}, nil
 }

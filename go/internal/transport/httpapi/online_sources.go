@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	ingestiondomain "comicatlas.local/backend/internal/modules/ingestion/domain"
+	librarydomain "comicatlas.local/backend/internal/modules/library/domain"
 	readingdomain "comicatlas.local/backend/internal/modules/reading/domain"
 	sourcesapp "comicatlas.local/backend/internal/modules/sources/application"
 	sourcesports "comicatlas.local/backend/internal/modules/sources/application/ports"
@@ -293,6 +294,25 @@ func (application *Application) serveOnlineChapter(response http.ResponseWriter,
 		if !onlineMethod(response, request, http.MethodGet) {
 			return http.StatusMethodNotAllowed
 		}
+		local, found, err := application.downloadedChapter(request.Context(), ref)
+		if err != nil {
+			return applicationError(response, err)
+		}
+		if found {
+			items := make([]OnlinePageItem, 0, len(local.Items))
+			for index, media := range local.Items {
+				width, height := 0, 0
+				if media.Width != nil {
+					width = *media.Width
+				}
+				if media.Height != nil {
+					height = *media.Height
+				}
+				items = append(items, OnlinePageItem{Index: index, Width: width, Height: height, URL: media.ContentURL})
+			}
+			writeData(response, OnlinePageList{Items: items})
+			return http.StatusOK
+		}
 		pages, err := application.Sources.Pages(request.Context(), ref)
 		if err != nil {
 			return applicationError(response, err)
@@ -316,6 +336,16 @@ func (application *Application) serveOnlineChapter(response http.ResponseWriter,
 		index, err := strconv.Atoi(resource[2])
 		if err != nil || index < 0 {
 			return fail(response, http.StatusBadRequest, "VALIDATION_ERROR", "页序号无效")
+		}
+		local, found, err := application.downloadedChapter(request.Context(), ref)
+		if err != nil {
+			return applicationError(response, err)
+		}
+		if found {
+			if index >= len(local.Items) {
+				return fail(response, http.StatusBadRequest, "VALIDATION_ERROR", "页序号无效")
+			}
+			return application.serveMediaContent(response, request, local.Items[index].ID, "")
 		}
 		if application.OnlinePages != nil {
 			page, err := application.OnlinePages.Open(request.Context(), ref, index)
@@ -451,6 +481,14 @@ func onlineKey(value string) (string, bool) {
 func onlinePageURL(ref sourcesdomain.ChapterRef, index int) string {
 	return "/api/v1/online-sources/" + ref.SourceID + "/works/" + url.PathEscape(ref.WorkKey) +
 		"/chapters/" + url.PathEscape(ref.ChapterKey) + "/pages/" + strconv.Itoa(index)
+}
+
+// downloadedChapter 在章节已下载时返回本地章节；未下载或未装配本地阅读服务时 found 为 false。
+func (application *Application) downloadedChapter(ctx context.Context, ref sourcesdomain.ChapterRef) (librarydomain.Reader, bool, error) {
+	if application.OnlineReading == nil {
+		return librarydomain.Reader{}, false, nil
+	}
+	return application.OnlineReading.LocalChapter(ctx, ingestiondomain.OnlineChapterRef{SourceID: ref.SourceID, WorkKey: ref.WorkKey, ChapterKey: ref.ChapterKey})
 }
 
 // OnlineImportStatus 是在线章节入库状态；未入库时 chapterId 为 null。

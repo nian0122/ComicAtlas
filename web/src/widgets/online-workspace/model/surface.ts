@@ -16,7 +16,7 @@ export function onlineSurfaceConfig(surface: OnlineSurface): OnlineSurfaceConfig
         routeName: 'online-catalog',
         backPrefix: ['/online', '/favorites'],
         downloads: false,
-        imports: false,
+        imports: true,
         tracking: false,
         managementLinks: false,
         browserOpen: false,

@@ -72,6 +72,7 @@ const coverFailed = ref(false)
 watch(cover, () => {
   coverFailed.value = false
 })
+const showCoverBackdrop = computed(() => props.coverFit === 'contain' && Boolean(cover.value) && !coverFailed.value)
 
 const reader = () => props.surface === 'reader'
 const router = useRouter()
@@ -93,6 +94,7 @@ function openCopy() {
       'work-cover-card--source-wrap': sourceWrap,
       'work-cover-card--ratio-3-4': coverRatio === '3:4',
       'work-cover-card--fit-contain': coverFit === 'contain',
+      'work-cover-card--backdrop': showCoverBackdrop,
     }"
   >
     <div class="work-cover-frame">
@@ -109,11 +111,24 @@ function openCopy() {
       >
         <span class="work-cover-image">
           <img
+            v-if="showCoverBackdrop"
+            class="work-cover-backdrop"
+            :src="cover ?? undefined"
+            alt=""
+            aria-hidden="true"
+            loading="lazy"
+            decoding="async"
+            draggable="false"
+            @error="coverFailed = true"
+          />
+          <img
             v-if="cover && !coverFailed"
+            class="work-cover-foreground"
             :src="cover"
             :alt="item.title"
             loading="lazy"
             decoding="async"
+            draggable="false"
             @error="coverFailed = true"
           />
           <Image v-else :size="28" aria-hidden="true" />
@@ -239,6 +254,8 @@ function openCopy() {
   letter-spacing: 0.04em;
 }
 .work-cover-image {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -251,15 +268,28 @@ function openCopy() {
   transition: border-color var(--atlas-control-transition);
 }
 .work-cover-image img {
+  position: relative;
+  z-index: 1;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
+.work-cover-image .work-cover-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(20px) brightness(0.46) saturate(0.9);
+  pointer-events: none;
+  transform: scale(1.18);
+}
 .work-cover-card--ratio-3-4 .work-cover-image {
   aspect-ratio: 3 / 4;
 }
-.work-cover-card--fit-contain .work-cover-image img {
+.work-cover-card--fit-contain .work-cover-foreground {
   object-fit: contain;
 }
 .work-cover-card:hover .work-cover-image {

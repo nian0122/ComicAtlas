@@ -10,31 +10,47 @@ const props = defineProps<{
   hasNext: boolean
   completed: boolean
   inline?: boolean
+  loading?: boolean
+  failed?: boolean
+  empty?: boolean
 }>()
-const endTitle = computed(() => (props.completed ? '全书读完' : '已到全书末尾'))
-const emit = defineEmits<{ next: []; back: [] }>()
+const kicker = computed(() => {
+  if (props.loading || props.failed || props.empty) return '下一章'
+  return props.chapterTotal > 0 ? `第 ${props.chapterOrder} / ${props.chapterTotal} 话 · 完` : '本章完'
+})
+const title = computed(() => {
+  if (props.loading) return '正在载入下一章'
+  if (props.failed) return '下一章载入失败'
+  if (props.empty) return '下一章暂无可阅读内容'
+  if (props.hasNext) return props.nextTitle ? `下一章 · ${props.nextTitle}` : '下一章'
+  return props.completed ? '全书读完' : '已到全书末尾'
+})
+const emit = defineEmits<{ next: []; back: []; retry: [] }>()
 </script>
 <template>
   <section class="reader-transition" :class="{ 'is-inline': inline }" aria-label="章末续读">
     <div class="reader-transition-bar">
-      <div v-if="hasNext" class="reader-transition-thumb" :class="{ 'is-placeholder': !previewUrl }">
+      <div
+        v-if="hasNext && !loading && !failed && !empty"
+        class="reader-transition-thumb"
+        :class="{ 'is-placeholder': !previewUrl }"
+      >
         <img v-if="previewUrl" :src="previewUrl" alt="" />
       </div>
       <div class="reader-transition-copy">
-        <span class="reader-transition-kicker">
-          {{ chapterTotal > 0 ? `第 ${chapterOrder} / ${chapterTotal} 话 · 完` : '本章完' }}
-        </span>
-        <span v-if="hasNext" class="reader-transition-title"
-          >下一章<template v-if="nextTitle"> · {{ nextTitle }}</template></span
-        >
-        <span v-else class="reader-transition-title"
-          >{{ endTitle }}<em v-if="completed" class="reader-transition-tag">已读完</em></span
+        <span class="reader-transition-kicker">{{ kicker }}</span>
+        <span class="reader-transition-title"
+          >{{ title
+          }}<em v-if="!loading && !failed && !empty && !hasNext && completed" class="reader-transition-tag"
+            >已读完</em
+          ></span
         >
       </div>
-      <button v-if="hasNext" type="button" class="reader-transition-action" @click="emit('next')">
+      <button v-if="failed || empty" type="button" class="reader-transition-back" @click="emit('retry')">重试</button>
+      <button v-else-if="hasNext" type="button" class="reader-transition-action" @click="emit('next')">
         下一章<ReadingIcon name="following" :size="16" />
       </button>
-      <button v-else type="button" class="reader-transition-back" @click="emit('back')">返回</button>
+      <button v-else-if="!loading" type="button" class="reader-transition-back" @click="emit('back')">返回</button>
     </div>
   </section>
 </template>

@@ -7,12 +7,16 @@ const props = withDefaults(
   defineProps<{
     item: ChapterCardView
     selected?: boolean
+    active?: boolean
     current?: boolean
     inspected?: boolean
     disabled?: boolean
     busy?: boolean
     selectionMode?: boolean
     previewLoading?: boolean
+    previewFailed?: boolean
+    previewPending?: boolean
+    previewVersion?: number
     layout?: 'grid' | 'list'
     testId?: string
     fileId?: string
@@ -21,12 +25,16 @@ const props = withDefaults(
   }>(),
   {
     selected: false,
+    active: false,
     current: false,
     inspected: false,
     disabled: false,
     busy: false,
     selectionMode: false,
     previewLoading: false,
+    previewFailed: false,
+    previewPending: false,
+    previewVersion: 0,
     layout: 'grid',
     testId: '',
     fileId: '',
@@ -39,6 +47,9 @@ const emit = defineEmits<{
   focus: []
   select: [shift: boolean]
   inspect: []
+  previewFailed: []
+  previewReady: []
+  previewRetry: []
 }>()
 const slotMenu = defineSlots<{ menu?: () => unknown }>()
 const showingMenu = computed(() => Boolean(slotMenu.menu))
@@ -52,6 +63,7 @@ const checkboxDisabled = computed(() => props.busy || props.disabled)
     :class="{
       'is-list': layout === 'list',
       selected,
+      active,
       'is-selected': selected,
       'is-current': current,
       'is-inspected': inspected,
@@ -83,7 +95,13 @@ const checkboxDisabled = computed(() => props.busy || props.disabled)
     >
       <span v-if="item.preview" class="chapter-preview">
         <span class="chapter-preview-index" aria-hidden="true">{{ item.index }}</span>
-        <ManagementImage :src="item.preview" :alt="`${item.title}预览`" />
+        <ManagementImage
+          :key="previewVersion"
+          :src="item.preview"
+          :alt="`${item.title}预览`"
+          @failed="emit('previewFailed')"
+          @ready="emit('previewReady')"
+        />
       </span>
       <span v-else class="chapter-empty-preview">
         <ManagementIcon v-if="kind === 'catalog'" name="folder" :size="24" />
@@ -130,6 +148,20 @@ const checkboxDisabled = computed(() => props.busy || props.disabled)
             }}</span>
           </template>
         </span>
+        <button
+          v-if="previewFailed"
+          type="button"
+          class="mw-button mw-image-retry chapter-image-retry"
+          :aria-label="`重新加载${item.title}预览`"
+          :aria-disabled="previewPending"
+          @click.stop="emit('previewRetry')"
+        >
+          <ManagementIcon
+            :name="previewPending ? 'loading' : 'refresh'"
+            :class="{ 'mw-spin': previewPending }"
+            :size="14"
+          />{{ previewPending ? '正在重新加载' : '重试预览' }}
+        </button>
       </div>
       <button
         type="button"
@@ -154,6 +186,7 @@ const checkboxDisabled = computed(() => props.busy || props.disabled)
   inset: 0;
   overflow: hidden;
   background: var(--atlas-surface);
+  isolation: isolate;
 }
 .chapter-preview-index {
   position: absolute;
@@ -285,6 +318,12 @@ const checkboxDisabled = computed(() => props.busy || props.disabled)
 }
 .chapter-copy {
   min-width: 0;
+}
+.chapter-image-retry {
+  min-height: var(--atlas-control-compact);
+  margin-top: 8px;
+  max-width: 100%;
+  font-size: 12px;
 }
 .chapter-title {
   display: block;

@@ -54,7 +54,3 @@ type Files interface {
 	RemoveDirectories(context.Context, []string) error
 	Audit(context.Context, string, []lifecycledomain.FileCandidate, func(lifecycledomain.FileObservation) error) (lifecycledomain.JournalObservation, error)
 }
-
-type FileFence interface {
-	AcquireFileMutation(context.Context) (func(), error)
-}

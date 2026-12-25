@@ -101,10 +101,36 @@ RUN --mount=type=cache,id=comicatlas-mihon-gradle,target=/var/cache/mihon-gradle
     gradle --gradle-user-home /var/cache/mihon-gradle --no-daemon --console=plain shadowJar
 COPY services/mihon-host/licenses/ licenses/
 
+# CloudStream 宿主由 Gradle 8.14.3 + JDK 21 产出单一 JAR；运行阶段同时复用该镜像自带的 Java 21，
+# 与 Mihon 宿主使用的系统 JRE 17 分开，避免提升现有漫画宿主的运行要求。
+FROM gradle:8.14.3-jdk21@sha256:21bd311ed01360c189b8870c6b6e988199ff10f72d445d02fb39d3cff9da91d7 AS cloudstream-build
+ARG HTTP_PROXY=""
+ARG HTTPS_PROXY=""
+ARG GRADLE_OPTS=""
+ENV HTTP_PROXY=$HTTP_PROXY HTTPS_PROXY=$HTTPS_PROXY GRADLE_OPTS=$GRADLE_OPTS
+WORKDIR /source
+# 只复制构建所需文本与源码；.dockerignore 保证本机 build/.gradle 产物不会进入镜像阶段。
+COPY services/cloudstream-host/settings.gradle.kts services/cloudstream-host/build.gradle.kts services/cloudstream-host/gradle.properties ./
+COPY services/cloudstream-host/host/build.gradle.kts host/build.gradle.kts
+COPY services/cloudstream-host/host/src/main/ host/src/main/
+COPY services/cloudstream-host/cs-library/ cs-library/
+COPY services/cloudstream-host/android-shim/ android-shim/
+COPY services/cloudstream-host/third_party/ third_party/
+RUN --mount=type=cache,id=comicatlas-cloudstream-gradle,target=/var/cache/cloudstream-gradle,sharing=locked \
+    gradle --gradle-user-home /var/cache/cloudstream-gradle --no-daemon --console=plain :host:shadowJar
+# GPL-3.0 分发随附许可、第三方声明与上游来源说明；对应源码随本仓库同一提交提供。
+COPY services/cloudstream-host/LICENSE services/cloudstream-host/THIRD_PARTY_NOTICES.md services/cloudstream-host/TRADEMARK.md /source/cloudstream-licenses/
+COPY services/cloudstream-host/third_party/UPSTREAM.md /source/cloudstream-licenses/UPSTREAM.md
+COPY services/cloudstream-host/third_party/cloudstream/LICENSE /source/cloudstream-licenses/third_party/cloudstream/LICENSE
+COPY services/cloudstream-host/third_party/nicehttp/LICENSE /source/cloudstream-licenses/third_party/nicehttp/LICENSE
+
 FROM debian:bookworm-slim@sha256:7ff6ba31527b9e336162fa061746c366c4b2032f4d2cff2078bea43f78efe3f8 AS runtime
 RUN apt-get -o Acquire::Retries=3 update && apt-get install -y --no-install-recommends openjdk-17-jre-headless=17.0.21.1+2-1~deb12u1 && rm -rf /var/lib/apt/lists/*
 COPY --from=mihon-build /source/build/libs/mihon-host-all.jar /opt/mihon-host.jar
 COPY --from=mihon-build /source/licenses /opt/mihon-host-licenses
+COPY --from=cloudstream-build /opt/java/openjdk /opt/cloudstream-jre
+COPY --from=cloudstream-build /source/host/build/libs/cloudstream-host-all.jar /opt/cloudstream-host.jar
+COPY --from=cloudstream-build /source/cloudstream-licenses /opt/cloudstream-host-licenses
 COPY --from=image-tools-build /opt/image-tools/bin /opt/image-tools/bin
 COPY --from=image-tools-build /opt/image-tools/share/licenses /opt/image-tools/share/licenses
 COPY --from=tools-build /opt/media-tools/bin /opt/media-tools/bin
@@ -120,5 +146,8 @@ ENV COMICATLAS_FFPROBE_PATH=/opt/media-tools/bin/ffprobe
 ENV COMICATLAS_FFMPEG_PATH=/opt/media-tools/bin/ffmpeg
 ENV COMICATLAS_CWEBP_PATH=/opt/image-tools/bin/cwebp COMICATLAS_DJPEG_PATH=/opt/image-tools/bin/djpeg
 ENV COMICATLAS_MIHON_HOST_JAR=/opt/mihon-host.jar COMICATLAS_MIHON_DATA_DIR=/data/mihon
+# 动漫宿主 JAR 随镜像交付；数据目录保存插件包与 DEX 翻译缓存，不承载业务库。
+ENV COMICATLAS_CLOUDSTREAM_HOST_JAR=/opt/cloudstream-host.jar
+ENV COMICATLAS_CLOUDSTREAM_JAVA=/opt/cloudstream-jre/bin/java COMICATLAS_CLOUDSTREAM_DATA_DIR=/data/cloudstream
 EXPOSE 8080 8081
 ENTRYPOINT ["/app/comicatlas"]

@@ -3,6 +3,7 @@ package ffmpeg
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,12 +20,16 @@ type Encoder struct {
 	probe        mediaports.Probe
 	mode         EncoderMode
 	nvencQuality int
+	logger       *slog.Logger
 	mutex        sync.Mutex
 	nvencOffline bool
 }
 
-func NewEncoder(runner *process.Runner, executable string, probe mediaports.Probe, mode EncoderMode, nvencQuality int) *Encoder {
-	return &Encoder{runner: runner, executable: executable, probe: probe, mode: mode, nvencQuality: nvencQuality}
+func NewEncoder(runner *process.Runner, executable string, probe mediaports.Probe, mode EncoderMode, nvencQuality int, logger *slog.Logger) *Encoder {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Encoder{runner: runner, executable: executable, probe: probe, mode: mode, nvencQuality: nvencQuality, logger: logger}
 }
 
 var _ mediaports.VideoEncoder = (*Encoder)(nil)
@@ -85,11 +90,11 @@ func (encoder *Encoder) Encode(parent context.Context, request mediadomain.Video
 	}()
 	filename := filepath.Join(directory, "video.mp4")
 	mode := encoder.selectMode()
-	gpuDecode := hardwareDecode(mode, source)
-	if err = encoder.run(ctx, request.SourcePath, filename, mode, gpuDecode); err != nil {
+	if err = encoder.run(ctx, request.SourcePath, filename, mode); err != nil {
 		if !encoder.canFallback(mode, err, filename) {
 			return artifact, encodeRunError(err)
 		}
+		nvencErr := err
 		// 只有 NVENC 初始化失败且没有产物时才回退；已写入部分数据说明编码进行过，保留原错误避免重复转码。
 		if err = os.RemoveAll(directory); err != nil {
 			return artifact, mediadomain.ErrTranscodeOutput
@@ -99,10 +104,11 @@ func (encoder *Encoder) Encode(parent context.Context, request mediadomain.Video
 			return artifact, mediadomain.ErrTranscodeOutput
 		}
 		filename = filepath.Join(directory, "video.mp4")
-		if err = encoder.run(ctx, request.SourcePath, filename, EncoderX264, false); err != nil {
+		if err = encoder.run(ctx, request.SourcePath, filename, EncoderX264); err != nil {
 			return artifact, encodeRunError(err)
 		}
 		encoder.markNVENCOffline()
+		encoder.warn("NVENC 初始化失败，改用 libx264", "source", filepath.Base(request.SourcePath), "error", nvencErr)
 	}
 	if err = verifySourceIdentity(request.SourcePath, sourceInfo); err != nil {
 		return artifact, err
@@ -153,36 +159,29 @@ func (encoder *Encoder) markNVENCOffline() {
 	encoder.mutex.Unlock()
 }
 
-func (encoder *Encoder) run(ctx context.Context, source, filename string, mode EncoderMode, gpuDecode bool) error {
+func (encoder *Encoder) warn(message string, args ...any) {
+	logger := encoder.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.Warn(message, args...)
+}
+
+func (encoder *Encoder) run(ctx context.Context, source, filename string, mode EncoderMode) error {
 	_, err := encoder.runner.Run(ctx, process.Request{Executable: encoder.executable, Timeout: mediadomain.MaxTranscodeTimeout,
-		Args: encoder.arguments(source, filename, mode, gpuDecode)})
+		Args: encoder.arguments(source, filename, mode)})
 	return err
 }
 
-// hardwareDecode 只对 NVDEC 支持的编码和偶数尺寸启用；奇数尺寸仍需 CPU pad。
-func hardwareDecode(mode EncoderMode, source mediadomain.Video) bool {
-	if mode != EncoderNVENC || source.Width%2 != 0 || source.Height%2 != 0 {
-		return false
-	}
-	switch source.VideoCodec {
-	case "h264", "hevc", "vp9", "av1":
-		return true
-	}
-	return false
-}
-
-func (encoder *Encoder) arguments(source, filename string, mode EncoderMode, gpuDecode bool) []string {
-	// NVENC 只加速编码；无法硬件解码的源仍由 CPU 多线程解码。
+func (encoder *Encoder) arguments(source, filename string, mode EncoderMode) []string {
+	// NVENC 只加速编码；解码固定走 CPU 多线程，固定工具链不提供 CUDA 硬解。
 	decodeThreads := "1"
-	if mode == EncoderNVENC && !gpuDecode {
+	if mode == EncoderNVENC {
 		decodeThreads = "8"
 	}
 	args := []string{"-nostdin", "-hide_banner", "-v", "error", "-xerror", "-max_alloc", "268435456",
 		"-threads", decodeThreads, "-filter_threads", "1", "-filter_complex_threads", "1", "-probesize", "8388608", "-analyzeduration", "5000000",
 		"-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm,avi", "-max_streams", "64", "-err_detect", "explode"}
-	if gpuDecode {
-		args = append(args, "-hwaccel", "cuda", "-hwaccel_output_format", "cuda")
-	}
 	args = append(args, "-noautorotate", "-i", source, "-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1")
 	if mode == EncoderNVENC {
 		quality := encoder.nvencQuality
@@ -194,9 +193,7 @@ func (encoder *Encoder) arguments(source, filename string, mode EncoderMode, gpu
 	} else {
 		args = append(args, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-threads", "1", "-pix_fmt", "yuv420p")
 	}
-	if !gpuDecode {
-		args = append(args, "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2")
-	}
+	args = append(args, "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2")
 	// 部分源的音频 DTS 非单调，muxer 会直接中止；统一重整音频时间戳。
 	args = append(args, "-af", "aresample=async=1:first_pts=0")
 	args = append(args, "-c:a", "aac", "-b:a", "128k", "-ac", "2",

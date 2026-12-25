@@ -11,6 +11,7 @@ import {
 } from '@/features/manage-items'
 import type { Task } from '@/entities/task'
 import { ApiError, getApiErrorMessage } from '@/shared/api/http'
+import { randomUUID } from '@/shared/lib/uuid'
 export interface HqTarget {
   kind: 'comics' | 'chapters'
   id: string
@@ -38,7 +39,7 @@ export function useHqRelease(
   let generation = 0,
     disposed = false,
     scopeKey = ''
-  const key = ref(crypto.randomUUID())
+  const key = ref(randomUUID())
   const expired = computed(() => batch.value !== null && batchPreviewExpired(batch.value, now.value))
   const canSubmit = computed(
     () =>
@@ -65,7 +66,7 @@ export function useHqRelease(
     error.value = ''
     ready.value = false
     acknowledged.value = false
-    key.value = crypto.randomUUID()
+    key.value = randomUUID()
     try {
       if (target.value) {
         const value = await hqReleaseApi.preview(target.value.kind, target.value.id)

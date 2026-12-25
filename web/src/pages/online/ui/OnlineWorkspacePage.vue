@@ -2,10 +2,14 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { ManagementShell } from '@/widgets/management-shell'
+import { AnimeWorkspace } from '@/widgets/anime-workspace'
+import { OnlineMediumSwitch, useOnlineMedium, type OnlineMedium } from '@/features/online-medium'
+import type { AnimeSource } from '@/entities/anime'
 import {
   OnlineWorkspace,
   OnlineWorkInspector,
   chapterReaderTarget,
+  chapterDownloadLabel as formatChapterDownloadLabel,
   useWorkDetail,
   useWorkFavorite,
 } from '@/widgets/online-workspace'
@@ -43,6 +47,33 @@ type WorkspaceExpose = {
   openSourceById: (sourceId: string) => void
 }
 const workspace = ref<WorkspaceExpose>()
+/** 在线页顶部的内容形态切换：漫画沿用书源工作区，动漫使用 CloudStream 来源与站内播放器。 */
+type AnimeWorkspaceExpose = {
+  refresh: () => Promise<void>
+  refreshing: boolean
+  source: AnimeSource | null
+  sourceMeta: string
+  stageCountLabel: string
+  workOpen: boolean
+  workTitle: string
+  workCover: string
+  workMeta: string
+  backToSources: () => void
+  closeWork: () => void
+}
+const { medium, setMedium } = useOnlineMedium()
+const animeMode = computed(() => medium.value === 'anime')
+const animeWorkspace = ref<AnimeWorkspaceExpose>()
+function onMediumChange(value: OnlineMedium) {
+  void setMedium(value)
+}
+const animeSource = computed(() => animeWorkspace.value?.source ?? null)
+const animeSourceMeta = computed(() => animeWorkspace.value?.sourceMeta ?? '')
+const animeSourceCount = computed(() => animeWorkspace.value?.stageCountLabel ?? '')
+const animeWorkOpen = computed(() => Boolean(animeWorkspace.value?.workOpen))
+const animeWorkTitle = computed(() => animeWorkspace.value?.workTitle || '动漫作品')
+const animeWorkCover = computed(() => animeWorkspace.value?.workCover ?? '')
+const animeWorkMeta = computed(() => animeWorkspace.value?.workMeta ?? '')
 const activeTasks = useTaskBadge('online_download')
 const onlineFavorites = useOnlineFavorites()
 const onlineFavoriteCount = computed(() => onlineFavorites.count)
@@ -106,11 +137,14 @@ const {
   favorite,
   favoritePending,
   toggle: toggleFavorite,
-} = useWorkFavorite(
-  workDetail,
-  () => sourceId.value,
-  () => sourceName.value,
-)
+} = useWorkFavorite(() => ({
+  sourceId: sourceId.value,
+  sourceName: sourceName.value,
+  workKey: workDetail.selectedWork.value?.workKey ?? '',
+  title: workDetail.detail.value?.title || workDetail.selectedWork.value?.title || '',
+  author: workDetail.detail.value?.author || workDetail.selectedWork.value?.author || '',
+  cover: workDetail.selectedWork.value?.cover || '',
+}))
 
 /** 主行动优先落到第一个未读章节；全部已读时回到第一章，文案改为“重新阅读”。 */
 const resumeChapter = computed(
@@ -193,19 +227,17 @@ const chapterPending = computed(() =>
 const chapterTask = computed(() =>
   activeChapter.value ? workDetail.taskStates.value[activeChapter.value.key] : undefined,
 )
-const chapterDownloadLabel = computed(() => {
-  if (chapterImported.value) return '已下载'
-  if (chapterPending.value) return '已提交'
-  if (chapterTask.value) return '下载中…'
-  return '保存到本地作品'
-})
+const chapterDownload = computed(() => ({
+  imported: chapterImported.value,
+  pending: chapterPending.value,
+  taskState: chapterTask.value,
+}))
+const chapterDownloadLabel = computed(() => formatChapterDownloadLabel(chapterDownload.value, '保存到本地作品'))
 const chapterDownloadDisabled = computed(() =>
   Boolean(chapterImported.value || chapterPending.value || chapterTask.value),
 )
 const chapterMeta = computed(() =>
-  [sourceName.value, chapterImported.value ? '已下载' : chapterTask.value ? '下载中' : '未下载']
-    .filter(Boolean)
-    .join(' · '),
+  [sourceName.value, formatChapterDownloadLabel(chapterDownload.value, '未下载')].filter(Boolean).join(' · '),
 )
 
 const undownloadedCount = computed(() => workDetail.undownloadedChapters.value.length)
@@ -241,10 +273,22 @@ function requestDownload() {
 const workRefreshing = computed(
   () => workDetail.detailLoading.value || workDetail.importsLoading.value || workDetail.statesLoading.value,
 )
-const refreshing = computed(() => (workOpen.value ? workRefreshing.value : (workspace.value?.refreshing ?? false)))
-const refreshable = computed(() => (workOpen.value ? !chapterOpen.value : (workspace.value?.refreshable ?? false)))
+const refreshing = computed(() =>
+  animeMode.value
+    ? Boolean(animeWorkspace.value?.refreshing)
+    : workOpen.value
+      ? workRefreshing.value
+      : (workspace.value?.refreshing ?? false),
+)
+const refreshable = computed(() =>
+  animeMode.value ? true : workOpen.value ? !chapterOpen.value : (workspace.value?.refreshable ?? false),
+)
 
 function refreshCurrent() {
+  if (animeMode.value) {
+    void animeWorkspace.value?.refresh()
+    return
+  }
   if (workOpen.value) {
     workDetail.retryDetail()
     return
@@ -312,9 +356,9 @@ function navigate(section: string) {
     title="在线"
     :active-tasks="activeTasks"
     :busy="false"
-    :inspector="workOpen && inspectorOpen && !chapterOpen"
+    :inspector="!animeMode && workOpen && inspectorOpen && !chapterOpen"
     :outline="false"
-    :works="workOpen || stageOpen"
+    :works="!animeMode && (workOpen || stageOpen)"
     :works-label="chapterOpen ? '当前章节' : workOpen ? '当前在线作品' : '当前书源'"
     :refreshing="refreshing"
     :refreshable="refreshable"
@@ -323,217 +367,308 @@ function navigate(section: string) {
     @inspector-close="setInspector(false)"
   >
     <template #heading>
-      <div v-if="chapterOpen && activeChapter" class="mw-appbar-works" data-testid="online-chapter-head">
-        <ManagementImage class="mw-works-poster" :src="workCover" :alt="workTitle" />
+      <template v-if="!animeMode">
+        <div v-if="chapterOpen && activeChapter" class="mw-appbar-works" data-testid="online-chapter-head">
+          <ManagementImage class="mw-works-poster" :src="workCover" :alt="workTitle" />
+          <div class="mw-works-copy">
+            <nav class="mw-works-path" aria-label="当前位置">
+              <button
+                type="button"
+                class="mw-works-back"
+                data-testid="chapter-stage-back"
+                aria-label="返回进入作品前的位置"
+                @click="closeWork"
+              >
+                <ManagementIcon name="back" :size="14" />
+              </button>
+              <button
+                type="button"
+                data-testid="chapter-stage-online"
+                aria-label="返回全部在线书源"
+                @click="workspace?.backToSources()"
+              >
+                在线
+              </button>
+              <template v-if="sourceName">
+                <span aria-hidden="true">/</span>
+                <button type="button" data-testid="chapter-back-source" :title="sourceName" @click="openWorkSource">
+                  {{ sourceName }}
+                </button>
+              </template>
+              <span aria-hidden="true">/</span>
+              <button
+                type="button"
+                data-testid="chapter-back-work"
+                :title="workTitle"
+                @click="workspace?.closeChapter()"
+              >
+                {{ workTitle }}
+              </button>
+            </nav>
+            <div class="mw-title-line">
+              <h1 :title="chapterTitle">{{ chapterTitle }}</h1>
+              <span v-if="showChapterPosition" class="mw-muted">第 {{ chapterPosition }} 章</span>
+            </div>
+            <p class="mw-works-meta">{{ chapterMeta }}</p>
+          </div>
+        </div>
+        <div v-else-if="workOpen" class="mw-appbar-works" data-testid="online-work-head">
+          <ManagementImage class="mw-works-poster" :src="workCover" :alt="workTitle" />
+          <div class="mw-works-copy">
+            <nav class="mw-works-path" aria-label="当前位置">
+              <button
+                type="button"
+                class="mw-works-back"
+                data-testid="work-stage-back"
+                aria-label="返回进入作品前的位置"
+                @click="closeWork"
+              >
+                <ManagementIcon name="back" :size="14" />
+              </button>
+              <button
+                type="button"
+                data-testid="work-stage-online"
+                aria-label="返回全部在线书源"
+                @click="workspace?.backToSources()"
+              >
+                在线
+              </button>
+              <template v-if="sourceName">
+                <span aria-hidden="true">/</span>
+                <button type="button" data-testid="work-stage-source" :title="sourceName" @click="openWorkSource">
+                  {{ sourceName }}
+                </button>
+              </template>
+            </nav>
+            <div class="mw-title-line">
+              <h1 :title="workTitle">{{ workTitle }}</h1>
+              <span v-if="chapterCount" class="mw-muted">{{ chapterCount }} 章</span>
+            </div>
+            <p class="mw-works-meta">{{ workMeta }}</p>
+          </div>
+        </div>
+        <div v-else-if="stageSource" class="mw-appbar-works" data-testid="online-source-head">
+          <IdentityTile class="online-source-mark" :name="stageSource.name" :url="stageIdentity?.iconUrl" :size="40" />
+          <div class="mw-works-copy">
+            <nav class="mw-works-path" aria-label="当前位置">
+              <button
+                type="button"
+                data-testid="source-stage-back"
+                aria-label="返回全部在线书源"
+                @click="workspace?.backToSources()"
+              >
+                <ManagementIcon name="back" :size="12" />在线
+              </button>
+            </nav>
+            <div class="mw-title-line">
+              <h1 :title="stageSource.name">{{ stageSource.name }}</h1>
+              <span class="mw-muted" aria-live="polite">{{ stageCountLabel }}</span>
+            </div>
+            <p class="mw-works-meta">{{ stageMeta }}</p>
+          </div>
+        </div>
+        <div v-else class="mw-appbar-copy">
+          <div class="mw-title-line"><h1 title="在线">在线</h1></div>
+        </div>
+      </template>
+      <div v-else-if="animeMode && animeWorkOpen" class="mw-appbar-works" data-testid="anime-work-head">
+        <ManagementImage
+          class="mw-works-poster anime-appbar-poster"
+          :src="animeWorkCover || null"
+          :alt="animeWorkTitle"
+        />
         <div class="mw-works-copy">
           <nav class="mw-works-path" aria-label="当前位置">
             <button
               type="button"
               class="mw-works-back"
-              data-testid="chapter-stage-back"
-              aria-label="返回进入作品前的位置"
-              @click="closeWork"
+              data-testid="anime-back"
+              aria-label="返回来源浏览"
+              @click="animeWorkspace?.closeWork()"
             >
               <ManagementIcon name="back" :size="14" />
             </button>
             <button
               type="button"
-              data-testid="chapter-stage-online"
-              aria-label="返回全部在线书源"
-              @click="workspace?.backToSources()"
+              data-testid="anime-work-online"
+              aria-label="返回动漫来源目录"
+              @click="animeWorkspace?.backToSources()"
             >
               在线
             </button>
-            <template v-if="sourceName">
+            <template v-if="animeSource">
               <span aria-hidden="true">/</span>
-              <button type="button" data-testid="chapter-back-source" :title="sourceName" @click="openWorkSource">
-                {{ sourceName }}
-              </button>
-            </template>
-            <span aria-hidden="true">/</span>
-            <button type="button" data-testid="chapter-back-work" :title="workTitle" @click="workspace?.closeChapter()">
-              {{ workTitle }}
-            </button>
-          </nav>
-          <div class="mw-title-line">
-            <h1 :title="chapterTitle">{{ chapterTitle }}</h1>
-            <span v-if="showChapterPosition" class="mw-muted">第 {{ chapterPosition }} 章</span>
-          </div>
-          <p class="mw-works-meta">{{ chapterMeta }}</p>
-        </div>
-      </div>
-      <div v-else-if="workOpen" class="mw-appbar-works" data-testid="online-work-head">
-        <ManagementImage class="mw-works-poster" :src="workCover" :alt="workTitle" />
-        <div class="mw-works-copy">
-          <nav class="mw-works-path" aria-label="当前位置">
-            <button
-              type="button"
-              class="mw-works-back"
-              data-testid="work-stage-back"
-              aria-label="返回进入作品前的位置"
-              @click="closeWork"
-            >
-              <ManagementIcon name="back" :size="14" />
-            </button>
-            <button
-              type="button"
-              data-testid="work-stage-online"
-              aria-label="返回全部在线书源"
-              @click="workspace?.backToSources()"
-            >
-              在线
-            </button>
-            <template v-if="sourceName">
-              <span aria-hidden="true">/</span>
-              <button type="button" data-testid="work-stage-source" :title="sourceName" @click="openWorkSource">
-                {{ sourceName }}
+              <button
+                type="button"
+                data-testid="anime-work-source"
+                :title="animeSource.name"
+                @click="animeWorkspace?.closeWork()"
+              >
+                {{ animeSource.name }}
               </button>
             </template>
           </nav>
           <div class="mw-title-line">
-            <h1 :title="workTitle">{{ workTitle }}</h1>
-            <span v-if="chapterCount" class="mw-muted">{{ chapterCount }} 章</span>
+            <h1 :title="animeWorkTitle">{{ animeWorkTitle }}</h1>
           </div>
-          <p class="mw-works-meta">{{ workMeta }}</p>
+          <p class="mw-works-meta">{{ animeWorkMeta }}</p>
         </div>
       </div>
-      <div v-else-if="stageSource" class="mw-appbar-works" data-testid="online-source-head">
-        <IdentityTile class="online-source-mark" :name="stageSource.name" :url="stageIdentity?.iconUrl" :size="40" />
+      <div v-else-if="animeMode && animeSource" class="mw-appbar-works" data-testid="anime-source-head">
+        <IdentityTile class="online-source-mark" :name="animeSource.name" :url="animeSource.iconUrl" :size="40" />
         <div class="mw-works-copy">
           <nav class="mw-works-path" aria-label="当前位置">
             <button
               type="button"
-              data-testid="source-stage-back"
-              aria-label="返回全部在线书源"
-              @click="workspace?.backToSources()"
+              data-testid="anime-source-back"
+              aria-label="返回动漫来源目录"
+              @click="animeWorkspace?.backToSources()"
             >
               <ManagementIcon name="back" :size="12" />在线
             </button>
           </nav>
           <div class="mw-title-line">
-            <h1 :title="stageSource.name">{{ stageSource.name }}</h1>
-            <span class="mw-muted" aria-live="polite">{{ stageCountLabel }}</span>
+            <h1 :title="animeSource.name">{{ animeSource.name }}</h1>
+            <span class="mw-muted" aria-live="polite">{{ animeSourceCount }}</span>
           </div>
-          <p class="mw-works-meta">{{ stageMeta }}</p>
+          <p class="mw-works-meta">{{ animeSourceMeta }}</p>
         </div>
       </div>
       <div v-else class="mw-appbar-copy">
-        <div class="mw-title-line"><h1 title="在线">在线</h1></div>
+        <div class="mw-title-line">
+          <h1 title="在线">在线</h1>
+          <span class="mw-muted">动漫</span>
+        </div>
       </div>
     </template>
 
     <template #actions>
-      <template v-if="chapterOpen && activeChapter">
-        <div class="online-chapter-nav" role="group" aria-label="章节导航">
-          <button
-            type="button"
-            class="mw-icon-button"
-            :disabled="!previousChapter"
-            :aria-label="previousChapter ? `上一章：${previousChapter.title}` : '已经是第一章'"
-            :title="previousChapter ? `上一章：${previousChapter.title}` : '已经是第一章'"
-            data-testid="online-chapter-previous"
-            @click="openPreviousChapter()"
-          >
-            <ManagementIcon name="back" :size="15" />
-          </button>
-          <button
-            type="button"
-            class="mw-icon-button"
-            :disabled="!nextChapter"
-            :aria-label="nextChapter ? `下一章：${nextChapter.title}` : '已经是最后一章'"
-            :title="nextChapter ? `下一章：${nextChapter.title}` : '已经是最后一章'"
-            data-testid="online-chapter-next"
-            @click="openNextChapter()"
-          >
-            <ManagementIcon name="right" :size="15" />
-          </button>
-        </div>
-        <RouterLink
-          v-if="chapterStartTarget"
-          :to="chapterStartTarget"
-          class="mw-button mw-button-primary"
-          data-testid="online-chapter-read"
-        >
-          <ManagementIcon name="book" :size="15" />阅读本章
-        </RouterLink>
-        <span v-else class="mw-button online-head-disabled" aria-disabled="true">
-          <ManagementIcon name="book" :size="15" />阅读本章
-        </span>
-        <button
-          type="button"
-          class="mw-button"
-          :disabled="chapterDownloadDisabled"
-          data-testid="online-chapter-download"
-          @click="workDetail.downloadChapter(activeChapter.key)"
-        >
-          <ManagementIcon name="download" :size="15" />{{ chapterDownloadLabel }}
-        </button>
-      </template>
-      <template v-else-if="workOpen">
-        <template v-if="!inspectorOpen">
+      <template v-if="!animeMode">
+        <template v-if="chapterOpen && activeChapter">
+          <div class="online-chapter-nav" role="group" aria-label="章节导航">
+            <button
+              type="button"
+              class="mw-icon-button"
+              :disabled="!previousChapter"
+              :aria-label="previousChapter ? `上一章：${previousChapter.title}` : '已经是第一章'"
+              :title="previousChapter ? `上一章：${previousChapter.title}` : '已经是第一章'"
+              data-testid="online-chapter-previous"
+              @click="openPreviousChapter()"
+            >
+              <ManagementIcon name="back" :size="15" />
+            </button>
+            <button
+              type="button"
+              class="mw-icon-button"
+              :disabled="!nextChapter"
+              :aria-label="nextChapter ? `下一章：${nextChapter.title}` : '已经是最后一章'"
+              :title="nextChapter ? `下一章：${nextChapter.title}` : '已经是最后一章'"
+              data-testid="online-chapter-next"
+              @click="openNextChapter()"
+            >
+              <ManagementIcon name="right" :size="15" />
+            </button>
+          </div>
           <RouterLink
-            v-if="startTarget"
-            :to="startTarget"
-            class="mw-button mw-works-secondary"
-            data-testid="online-start"
+            v-if="chapterStartTarget"
+            :to="chapterStartTarget"
+            class="mw-button mw-button-primary"
+            data-testid="online-chapter-read"
           >
-            <ManagementIcon name="book" :size="16" />{{ startLabel }}
+            <ManagementIcon name="book" :size="15" />阅读本章
           </RouterLink>
-          <span v-else class="mw-button mw-works-secondary online-head-disabled" aria-disabled="true">
-            <ManagementIcon name="book" :size="16" />{{ startLabel }}
+          <span v-else class="mw-button online-head-disabled" aria-disabled="true">
+            <ManagementIcon name="book" :size="15" />阅读本章
           </span>
           <button
             type="button"
-            class="mw-button mw-works-secondary online-head-favorite"
-            :class="{ 'is-favorite': favorite }"
-            :aria-pressed="favorite"
-            :disabled="favoritePending"
-            data-testid="online-work-favorite"
-            @click="toggleFavorite()"
+            class="mw-button"
+            :disabled="chapterDownloadDisabled"
+            data-testid="online-chapter-download"
+            @click="workDetail.downloadChapter(activeChapter.key)"
           >
-            <ManagementIcon name="heart" :size="15" />{{ favorite ? '已收藏' : '收藏' }}
+            <ManagementIcon name="download" :size="15" />{{ chapterDownloadLabel }}
           </button>
         </template>
-        <button
-          type="button"
-          class="mw-button mw-button-primary online-download-primary"
-          :disabled="!canDownload"
-          :aria-label="downloadAria"
-          :title="downloadHint"
-          :data-testid="choosing ? 'online-download' : 'online-header-download'"
-          @click="requestDownload()"
+        <template v-else-if="workOpen">
+          <template v-if="!inspectorOpen">
+            <RouterLink
+              v-if="startTarget"
+              :to="startTarget"
+              class="mw-button mw-works-secondary"
+              data-testid="online-start"
+            >
+              <ManagementIcon name="book" :size="16" />{{ startLabel }}
+            </RouterLink>
+            <span v-else class="mw-button mw-works-secondary online-head-disabled" aria-disabled="true">
+              <ManagementIcon name="book" :size="16" />{{ startLabel }}
+            </span>
+            <button
+              type="button"
+              class="mw-button mw-works-secondary online-head-favorite"
+              :class="{ 'is-favorite': favorite }"
+              :aria-pressed="favorite"
+              :disabled="favoritePending"
+              data-testid="online-work-favorite"
+              @click="toggleFavorite()"
+            >
+              <ManagementIcon name="heart" :size="15" />{{ favorite ? '已收藏' : '收藏' }}
+            </button>
+          </template>
+          <button
+            type="button"
+            class="mw-button mw-button-primary online-download-primary"
+            :disabled="!canDownload"
+            :aria-label="downloadAria"
+            :title="downloadHint"
+            :data-testid="choosing ? 'online-download' : 'online-header-download'"
+            @click="requestDownload()"
+          >
+            <ManagementIcon name="download" :size="15" />
+            <span class="online-download-long">{{ downloadLabel }}</span>
+            <span class="online-download-short">{{ downloadShortLabel }}</span>
+          </button>
+          <button
+            ref="inspectorToggle"
+            type="button"
+            class="mw-icon-button"
+            :aria-label="inspectorOpen ? '关闭详情面板' : '打开详情面板'"
+            :aria-expanded="inspectorOpen"
+            aria-controls="online-work-inspector"
+            data-testid="online-inspector-toggle"
+            @click="setInspector(!inspectorOpen)"
+          >
+            <ManagementIcon :name="inspectorOpen ? 'hidePanel' : 'showPanel'" />
+          </button>
+        </template>
+        <RouterLink
+          v-else
+          :to="{ path: '/manage/favorites', query: { scope: 'online' } }"
+          class="mw-button"
+          data-testid="online-favorites-link"
         >
-          <ManagementIcon name="download" :size="15" />
-          <span class="online-download-long">{{ downloadLabel }}</span>
-          <span class="online-download-short">{{ downloadShortLabel }}</span>
-        </button>
-        <button
-          ref="inspectorToggle"
-          type="button"
-          class="mw-icon-button"
-          :aria-label="inspectorOpen ? '关闭详情面板' : '打开详情面板'"
-          :aria-expanded="inspectorOpen"
-          aria-controls="online-work-inspector"
-          data-testid="online-inspector-toggle"
-          @click="setInspector(!inspectorOpen)"
-        >
-          <ManagementIcon :name="inspectorOpen ? 'hidePanel' : 'showPanel'" />
-        </button>
+          <ManagementIcon name="bookmark" :size="15" />在线收藏{{
+            onlineFavoriteCount ? ` ${onlineFavoriteCount} 部` : ''
+          }}
+        </RouterLink>
       </template>
-      <RouterLink
-        v-else
-        :to="{ path: '/manage/favorites', query: { scope: 'online' } }"
-        class="mw-button"
-        data-testid="online-favorites-link"
-      >
-        <ManagementIcon name="bookmark" :size="15" />在线收藏{{
-          onlineFavoriteCount ? ` ${onlineFavoriteCount} 部` : ''
-        }}
-      </RouterLink>
     </template>
 
     <div class="mw-content mw-online-content">
-      <OnlineWorkspace ref="workspace" surface="management" :work-detail="workDetail" />
+      <div class="online-medium-bar">
+        <OnlineMediumSwitch :model-value="medium" surface="management" @update:model-value="onMediumChange" />
+        <span class="mw-muted">
+          {{ animeMode ? '选一间影厅，打开作品即自动准备首集与可播线路' : '选择漫画书源，浏览作品并保存章节' }}
+        </span>
+      </div>
+      <OnlineWorkspace
+        v-show="!animeMode"
+        ref="workspace"
+        surface="management"
+        :work-detail="workDetail"
+        :active="!animeMode"
+      />
+      <AnimeWorkspace v-if="animeMode" ref="animeWorkspace" surface="management" />
     </div>
 
     <template #inspector>
@@ -548,6 +683,14 @@ function navigate(section: string) {
 </template>
 
 <style scoped>
+.online-medium-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+  font-size: 12px;
+}
 .online-head-favorite.is-favorite {
   border-color: var(--atlas-accent);
   background: var(--atlas-accent-soft);
@@ -583,5 +726,9 @@ function navigate(section: string) {
 }
 .mw-online-content {
   min-width: 0;
+}
+.anime-appbar-poster {
+  background: var(--mw-canvas);
+  object-fit: contain;
 }
 </style>

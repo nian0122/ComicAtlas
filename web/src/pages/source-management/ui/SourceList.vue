@@ -8,9 +8,18 @@ import {
   type ContentWarning,
   type OnlineRule,
 } from '@/entities/online-source'
-import { ManagementActionMenu, ManagementIcon } from '@/shared/ui/management'
+import { AppButton } from '@/shared/ui/button'
+import {
+  ManagementActionMenu,
+  ManagementAppliedFilters,
+  ManagementBadge,
+  ManagementEmpty,
+  ManagementIcon,
+  ManagementLedgerLoading,
+} from '@/shared/ui/management'
 import { IdentityTile } from '@/shared/ui/identity-tile'
 import { AppSearch } from '@/shared/ui/search'
+import { AppSegmented } from '@/shared/ui/segmented'
 import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
 import { AppSwitch } from '@/shared/ui/switch'
 import {
@@ -57,6 +66,12 @@ const language = ref('')
 const warning = ref<ContentWarning | ''>('')
 const state = ref<SourceStateFilter>('all')
 const root = ref<HTMLElement>()
+const stateLabels: Record<SourceStateFilter, string> = {
+  all: '全部状态',
+  enabled: '已启用',
+  disabled: '已停用',
+  hidden: '已隐藏',
+}
 
 /** 搜索是页面最高频入口：焦点不在字段里时按 / 直接聚焦搜索框。 */
 function onShortcut(event: KeyboardEvent) {
@@ -71,26 +86,35 @@ function onShortcut(event: KeyboardEvent) {
 onMounted(() => document.addEventListener('keydown', onShortcut))
 onBeforeUnmount(() => document.removeEventListener('keydown', onShortcut))
 
-/** 语言选项按「查询 + 包过滤」生成，不把自己已选的语言再筛一遍，否则无法直接切换语言。 */
-const scope = computed(() =>
+/** 每个维度的选项与计数都在“其余条件生效、自身清空”的范围里统计，选中项收窄到 0 时仍保留。 */
+const languageScope = computed(() =>
   filterSources(props.sources, {
     query: query.value,
     language: '',
-    state: 'all',
+    state: state.value,
+    packageName: props.packageName,
+    warning: warning.value,
+  }),
+)
+const warningScope = computed(() =>
+  filterSources(props.sources, {
+    query: query.value,
+    language: language.value,
+    state: state.value,
     packageName: props.packageName,
     warning: '',
   }),
 )
-const base = computed(() =>
+const stateScope = computed(() =>
   filterSources(props.sources, {
     query: query.value,
     language: language.value,
     state: 'all',
     packageName: props.packageName,
-    warning: '',
+    warning: warning.value,
   }),
 )
-const counts = computed(() => sourceStateCounts(base.value))
+const counts = computed(() => sourceStateCounts(stateScope.value))
 const filtered = computed(() =>
   filterSources(props.sources, {
     query: query.value,
@@ -114,20 +138,15 @@ const allDisabled = computed(
   () => selectedSources.value.length > 0 && selectedSources.value.every((source) => !source.enabled),
 )
 const pendingSelected = computed(() => selectedSources.value.some((source) => props.pending[source.id]))
-const languages = computed(() => sourceLanguageOptions(scope.value))
+const languages = computed(() => sourceLanguageOptions(languageScope.value))
 const hasFilters = computed(() =>
   Boolean(query.value.trim() || language.value || warning.value || state.value !== 'all' || props.packageName),
 )
-const countLabel = computed(() =>
-  hasFilters.value
-    ? `筛选出 ${filtered.value.length} / 共 ${props.sources.length} 个书源`
-    : `共 ${props.sources.length} 个书源`,
-)
 const stateOptions = computed(() => [
-  { value: 'all' as const, label: '全部状态', count: counts.value.all },
-  { value: 'enabled' as const, label: '已启用', count: counts.value.enabled },
-  { value: 'disabled' as const, label: '已停用', count: counts.value.disabled },
-  { value: 'hidden' as const, label: '已隐藏', count: counts.value.hidden },
+  { value: 'all', label: '全部', count: counts.value.all, testId: 'source-status-all' },
+  { value: 'enabled', label: '已启用', count: counts.value.enabled, testId: 'source-status-enabled' },
+  { value: 'disabled', label: '已停用', count: counts.value.disabled, testId: 'source-status-disabled' },
+  { value: 'hidden', label: '已隐藏', count: counts.value.hidden, testId: 'source-status-hidden' },
 ])
 const languageSelectOptions = computed<AppSelectOption[]>(() => {
   const options = languages.value.map((option) => ({
@@ -137,9 +156,9 @@ const languageSelectOptions = computed<AppSelectOption[]>(() => {
   // 查询把已选语言过滤到 0 时仍保留该选项，避免触发器退回「请选择」却继续筛选。
   if (language.value && !languages.value.some((option) => option.label === language.value))
     options.push({ value: language.value, label: `${language.value}（0）` })
-  return [{ value: '', label: `全部语言（${scope.value.length}）` }, ...options]
+  return [{ value: '', label: `全部语言（${languageScope.value.length}）` }, ...options]
 })
-const warnings = computed(() => contentWarningOptions(base.value))
+const warnings = computed(() => contentWarningOptions(warningScope.value))
 const hasWarnings = computed(() => props.sources.some((source) => Boolean(source.contentWarning)))
 const warningSelectOptions = computed<AppSelectOption[]>(() => {
   const options = warnings.value.map((option) => ({
@@ -148,11 +167,16 @@ const warningSelectOptions = computed<AppSelectOption[]>(() => {
   }))
   if (warning.value && !warnings.value.some((option) => option.value === warning.value))
     options.push({ value: warning.value, label: `${contentWarningLabel(warning.value)}（0）` })
-  return [{ value: '', label: `全部分级（${base.value.length}）` }, ...options]
+  return [{ value: '', label: `全部分级（${warningScope.value.length}）` }, ...options]
 })
-const stateSelectOptions = computed<AppSelectOption[]>(() =>
-  stateOptions.value.map((option) => ({ value: option.value, label: `${option.label}（${option.count}）` })),
-)
+const appliedFilters = computed(() => {
+  const applied: { key: string; label: string }[] = []
+  if (language.value) applied.push({ key: 'language', label: `语言：${language.value}` })
+  if (warning.value) applied.push({ key: 'warning', label: `分级：${contentWarningLabel(warning.value)}` })
+  if (state.value !== 'all') applied.push({ key: 'state', label: `状态：${stateLabels[state.value]}` })
+  if (props.packageName) applied.push({ key: 'package', label: `扩展：${props.packageLabel || props.packageName}` })
+  return applied
+})
 /** 读取失败时标题已说明结论，正文只给原因或下一步，避免两行相同。 */
 const errorDetail = computed(() => {
   const message = props.loadError.trim()
@@ -168,6 +192,13 @@ function resetFilters() {
   if (props.packageName) emit('clear-package')
 }
 
+function removeFilter(key: string) {
+  if (key === 'language') language.value = ''
+  else if (key === 'warning') warning.value = ''
+  else if (key === 'state') state.value = 'all'
+  else if (key === 'package') emit('clear-package')
+}
+
 function setWarning(value: unknown) {
   warning.value = (value ?? '') as ContentWarning | ''
 }
@@ -175,6 +206,10 @@ function setWarning(value: unknown) {
 /** 安全是默认分级，不额外占一个徽标；只提示混合与成人。 */
 function warningBadge(source: OnlineRule) {
   return source.contentWarning === 'SAFE' ? '' : contentWarningLabel(source.contentWarning)
+}
+
+function warningTone(source: OnlineRule) {
+  return source.contentWarning === 'NSFW' ? 'danger' : 'warning'
 }
 
 function toggleAll() {
@@ -214,10 +249,10 @@ function tileName(source: OnlineRule) {
 <template>
   <div ref="root" class="source-list">
     <div v-if="sources.length" class="source-sticky">
-      <div class="source-toolbar" role="toolbar" aria-label="书源筛选与批量操作">
+      <div class="mw-ledger-toolbar source-toolbar" role="toolbar" aria-label="书源筛选与批量操作">
         <AppSearch
           v-model="query"
-          class="source-search"
+          class="mw-ledger-search source-search"
           label="搜索书源"
           placeholder="搜索书源或所属扩展（按 /）"
           aria-keyshortcuts="/"
@@ -238,32 +273,52 @@ function tileName(source: OnlineRule) {
           test-id="source-warning"
           @update:model-value="setWarning"
         />
-        <AppSelect
-          :model-value="state"
-          :options="stateSelectOptions"
-          label="按状态筛选"
-          test-id="source-state"
-          @update:model-value="state = $event as SourceStateFilter"
-        />
-        <span class="source-count" data-testid="source-count">{{ countLabel }}</span>
-        <button
-          v-if="hasFilters"
-          class="source-clear-filters"
-          data-testid="source-clear-filters"
-          @click="resetFilters()"
-        >
-          清除筛选
-        </button>
-        <button
-          v-if="filtered.length"
-          class="mw-button source-select-all"
-          :aria-pressed="allSelected"
-          data-testid="source-select-all"
-          @click="toggleAll()"
-        >
-          {{ allSelected ? '取消全选' : `全选当前 ${filtered.length}` }}
-        </button>
+        <div class="mw-ledger-tail source-toolbar-tail">
+          <AppSegmented
+            class="mw-ledger-status"
+            :model-value="state"
+            :options="stateOptions"
+            label="书源状态"
+            data-testid="source-state"
+            :data-value="state"
+            @update:model-value="state = $event as SourceStateFilter"
+          />
+          <span class="mw-ledger-total source-count" data-testid="source-count">
+            <template v-if="hasFilters"
+              >筛选出 <b>{{ filtered.length }}</b> / 共 <b>{{ sources.length }}</b> 个书源</template
+            >
+            <template v-else
+              >共 <b>{{ sources.length }}</b> 个书源</template
+            >
+          </span>
+          <AppButton
+            v-if="hasFilters"
+            variant="text"
+            class="mw-ledger-clear"
+            data-testid="source-clear-filters"
+            @click="resetFilters()"
+          >
+            清除筛选
+          </AppButton>
+          <AppButton
+            v-if="filtered.length"
+            variant="secondary"
+            class="source-select-all"
+            :aria-pressed="allSelected"
+            data-testid="source-select-all"
+            @click="toggleAll()"
+          >
+            {{ allSelected ? '取消全选' : `全选当前 ${filtered.length}` }}
+          </AppButton>
+        </div>
       </div>
+
+      <ManagementAppliedFilters
+        :filters="appliedFilters"
+        test-id-prefix="source-filter"
+        focus-fallback="[data-testid='source-search'] input"
+        @remove="removeFilter"
+      />
 
       <div
         v-if="selected.length"
@@ -278,41 +333,39 @@ function tileName(source: OnlineRule) {
           当前筛选显示 {{ visibleSelectedCount }} 个
         </span>
         <span class="source-selection-spacer" />
-        <button
+        <AppButton
           v-if="!allEnabled"
-          class="mw-button"
+          size="sm"
           :disabled="pendingSelected"
           data-testid="source-selection-enable"
           @click="emit('enableMany', selected, true)"
         >
           启用所选
-        </button>
-        <button
+        </AppButton>
+        <AppButton
           v-if="!allDisabled"
-          class="mw-button"
+          size="sm"
           :disabled="pendingSelected"
           data-testid="source-selection-disable"
           @click="emit('enableMany', selected, false)"
         >
           停用所选
-        </button>
-        <button class="mw-button" data-testid="source-selection-ungroup" @click="emit('ungroup', selected)">
+        </AppButton>
+        <AppButton size="sm" data-testid="source-selection-ungroup" @click="emit('ungroup', selected)">
           移到未分组
-        </button>
-        <button
-          class="mw-button mw-button-primary"
+        </AppButton>
+        <AppButton
+          size="sm"
+          variant="primary"
           data-testid="source-selection-group"
           @click="emit('requestGroup', selected)"
         >
           设置分组
-        </button>
-        <button class="source-selection-cancel" @click="emit('clearSelect')">取消选择</button>
+        </AppButton>
+        <AppButton size="sm" variant="text" class="source-selection-cancel" @click="emit('clearSelect')">
+          取消选择
+        </AppButton>
       </div>
-
-      <p v-if="packageName" class="source-package-filter">
-        <span>仅显示「{{ packageLabel || packageName }}」的书源</span>
-        <button class="mw-button" @click="emit('clear-package')">清除</button>
-      </p>
 
       <!--
         操作反馈占一条固定高度的状态栏：位置始终保留，
@@ -329,7 +382,9 @@ function tileName(source: OnlineRule) {
           <span class="source-status-text" data-testid="source-load-error" :title="loadError">
             读取失败：{{ loadError }} · 显示上次结果
           </span>
-          <button class="mw-button source-status-action" @click="emit('refresh')">重新读取</button>
+          <AppButton size="sm" variant="text" class="source-status-action" @click="emit('refresh')">
+            重新读取
+          </AppButton>
         </template>
         <template v-else-if="actionError">
           <ManagementIcon name="warning" :size="14" />
@@ -342,45 +397,37 @@ function tileName(source: OnlineRule) {
       </div>
     </div>
 
-    <div v-if="loading && !sources.length" class="source-loading" role="status">
-      <span class="source-loading-text">正在读取书源…</span>
-      <span v-for="index in 4" :key="index" class="source-skeleton" aria-hidden="true" />
-    </div>
+    <ManagementLedgerLoading v-if="loading && !sources.length" label="正在读取书源…" :rows="4" />
 
-    <div
+    <ManagementEmpty
       v-else-if="!sources.length"
-      class="mw-empty source-empty"
-      :class="{ 'is-error': Boolean(loadError) }"
+      :title="loadError ? '书源列表读取失败' : '还没有书源'"
+      :description="loadError ? errorDetail : '安装扩展即可获得它声明的来源，也可以导入 JSON 书源规则。'"
+      :icon="loadError ? 'warning' : 'globe'"
+      :tone="loadError ? 'error' : 'neutral'"
       :role="loadError ? 'alert' : undefined"
       data-testid="source-empty"
     >
-      <template v-if="loadError">
-        <ManagementIcon name="warning" :size="24" />
-        <h2>书源列表读取失败</h2>
-        <p>{{ errorDetail }}</p>
-        <button class="mw-button" @click="emit('refresh')">重新读取</button>
-      </template>
+      <AppButton v-if="loadError" @click="emit('refresh')">重新读取</AppButton>
       <template v-else>
-        <ManagementIcon name="globe" :size="24" />
-        <h2>还没有书源</h2>
-        <p>安装扩展即可获得它声明的来源，也可以导入 JSON 书源规则。</p>
-        <div class="source-empty-actions">
-          <button class="mw-button mw-button-primary" @click="emit('browse-extensions')">浏览扩展仓库</button>
-          <button class="mw-button" @click="emit('import')">导入书源规则</button>
-        </div>
+        <AppButton variant="primary" @click="emit('browse-extensions')">浏览扩展仓库</AppButton>
+        <AppButton @click="emit('import')">导入书源规则</AppButton>
       </template>
-    </div>
+    </ManagementEmpty>
 
-    <div v-else-if="!filtered.length" class="mw-empty source-empty" data-testid="source-no-match">
-      <ManagementIcon name="search" :size="24" />
-      <h2>没有匹配的书源</h2>
-      <p>换个关键词、语言或状态，或者清除筛选。</p>
-      <button class="mw-button" @click="resetFilters()">清除筛选</button>
-    </div>
+    <ManagementEmpty
+      v-else-if="!filtered.length"
+      title="没有匹配的书源"
+      description="换个关键词、语言或状态，或者清除筛选。"
+      icon="search"
+      data-testid="source-no-match"
+    >
+      <AppButton @click="resetFilters()">清除筛选</AppButton>
+    </ManagementEmpty>
 
     <div v-else class="source-groups">
-      <section v-for="group in groups" :key="group.name" class="source-group">
-        <header class="source-group-head">
+      <section v-for="group in groups" :key="group.name" class="source-group mw-ledger-group">
+        <header class="source-group-head mw-ledger-group-head">
           <h2>{{ group.name }}</h2>
           <span>{{ group.items.length }}</span>
         </header>
@@ -410,32 +457,33 @@ function tileName(source: OnlineRule) {
               v-if="source.kind === 'extension'"
               :name="tileName(source)"
               :url="source.packageName ? extensionIcons[source.packageName] || '' : ''"
-              :size="26"
+              :size="36"
               class="source-tile-extension"
             />
             <span v-else class="source-tile" aria-hidden="true">
-              <ManagementIcon :name="rowIcon(source)" :size="15" />
+              <ManagementIcon :name="rowIcon(source)" :size="16" />
             </span>
             <div class="source-main">
               <h3>
                 {{ source.name }}
-                <span v-if="source.hidden" class="source-badge">已隐藏</span>
-                <span
+                <ManagementBadge v-if="source.hidden" tone="warning">已隐藏</ManagementBadge>
+                <ManagementBadge
                   v-if="warningBadge(source)"
-                  class="source-badge source-badge-warning"
-                  :class="{ 'is-nsfw': source.contentWarning === 'NSFW' }"
+                  :tone="warningTone(source)"
                   :data-testid="`source-warning-${source.id}`"
                 >
                   {{ warningBadge(source) }}
-                </span>
-                <button
+                </ManagementBadge>
+                <ManagementBadge
                   v-if="source.hasUpdate && source.packageName"
-                  class="source-badge source-badge-update"
+                  as="button"
+                  type="button"
+                  tone="warning"
                   :aria-label="`更新 ${source.name} 所属扩展`"
                   @click="emit('extension', source.packageName)"
                 >
                   扩展可更新<ManagementIcon name="right" :size="12" />
-                </button>
+                </ManagementBadge>
               </h3>
               <p class="source-meta">
                 <span :title="source.packageName || source.id">{{ originLabel(source) }}</span>
@@ -446,8 +494,11 @@ function tileName(source: OnlineRule) {
               </p>
             </div>
             <div class="source-actions">
-              <button
-                class="mw-icon-button source-open"
+              <AppButton
+                variant="text"
+                icon-only
+                size="sm"
+                class="source-open"
                 :aria-label="`打开书源 ${source.name}`"
                 title="打开书源，在其中搜索或浏览"
                 :disabled="!canOpen(source) || pending[source.id]"
@@ -455,7 +506,7 @@ function tileName(source: OnlineRule) {
                 @click="emit('open', source)"
               >
                 <ManagementIcon name="compass" :size="16" />
-              </button>
+              </AppButton>
               <ManagementActionMenu
                 class="source-more"
                 :aria-label="`更多操作 ${source.name}`"
@@ -518,50 +569,15 @@ function tileName(source: OnlineRule) {
   position: sticky;
   top: var(--mw-appbar-height);
   z-index: 4;
-  margin-top: 18px;
+  margin-top: 16px;
   background: var(--mw-canvas);
 }
-.source-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--atlas-line);
-}
 .source-search {
-  flex: 1 1 240px;
-  max-width: 360px;
-}
-.source-count {
-  color: var(--atlas-muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  flex: 1 1 220px;
+  max-width: 300px;
 }
 .source-select-all {
-  min-height: 34px;
-  padding: 3px 10px;
-  font-size: 12px;
-}
-.source-clear-filters {
-  min-height: 34px;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  color: var(--atlas-muted);
-  font: inherit;
-  font-size: 12px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.source-clear-filters:hover {
-  color: var(--atlas-text);
-}
-.source-clear-filters:focus-visible {
-  outline: 2px solid var(--atlas-control-focus);
-  outline-offset: 2px;
-  border-radius: 4px;
+  white-space: nowrap;
 }
 .source-selection {
   display: flex;
@@ -569,7 +585,7 @@ function tileName(source: OnlineRule) {
   align-items: center;
   gap: 8px;
   margin-top: 12px;
-  padding: 9px 12px;
+  padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--atlas-accent) 32%, var(--atlas-line));
   border-radius: var(--atlas-radius-control);
   background: var(--atlas-selected);
@@ -586,109 +602,14 @@ function tileName(source: OnlineRule) {
 .source-selection-spacer {
   flex: 1;
 }
-.source-selection .mw-button {
-  min-height: 34px;
-  padding: 3px 10px;
-  font-size: 12px;
-}
 .source-selection-cancel {
-  min-height: 34px;
-  padding: 0 8px;
-  border: 0;
-  background: none;
   color: var(--atlas-muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
 }
-.source-selection-cancel:hover {
+.source-selection-cancel:hover:not(:disabled) {
   color: var(--atlas-text);
-}
-.source-selection-cancel:focus-visible {
-  outline: 2px solid var(--atlas-control-focus);
-  outline-offset: 2px;
-  border-radius: var(--atlas-radius-control);
-}
-.source-package-filter {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 12px 0 0;
-  color: var(--atlas-muted);
-  font-size: 12px;
-}
-.source-loading {
-  display: grid;
-  gap: 10px;
-  margin-top: 18px;
-}
-.source-loading-text {
-  color: var(--atlas-muted);
-  font-size: 12px;
-}
-.source-skeleton {
-  display: block;
-  height: 58px;
-  border: 1px solid var(--atlas-line);
-  border-radius: var(--atlas-radius-control);
-  background: linear-gradient(90deg, var(--atlas-surface), var(--atlas-raised), var(--atlas-surface));
-  background-size: 200% 100%;
-  animation: source-shimmer 1.6s ease-in-out infinite;
-}
-@keyframes source-shimmer {
-  from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: -200% 0;
-  }
-}
-.source-empty {
-  display: grid;
-  justify-items: center;
-}
-.source-empty :deep(h2) {
-  color: var(--atlas-text);
-  font-size: 15px;
-  font-weight: 500;
-}
-.source-empty :deep(p) {
-  max-width: 420px;
-  line-height: 1.7;
-}
-.source-empty.is-error :deep(svg),
-.source-empty.is-error :deep(h2) {
-  color: var(--atlas-error);
-}
-.source-empty-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 12px;
 }
 .source-groups {
-  margin-top: 6px;
-}
-.source-group-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 20px 0 8px;
-  border-bottom: 1px solid var(--atlas-line);
-}
-.source-group-head h2 {
-  margin: 0;
-  color: var(--atlas-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-}
-.source-group-head span {
-  color: var(--atlas-faint);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
+  margin-top: 10px;
 }
 .source-rows {
   margin: 0;
@@ -697,18 +618,22 @@ function tileName(source: OnlineRule) {
 }
 .source-row {
   display: grid;
-  grid-template-columns: 34px 26px minmax(0, 1fr) auto;
+  grid-template-columns: 34px 36px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 13px 0;
+  padding: 11px 12px;
   border-bottom: 1px solid var(--atlas-line);
+  transition: background-color 140ms ease;
+}
+.source-row:last-child {
+  border-bottom: 0;
 }
 .source-row:hover:not(.is-selected) {
-  background: color-mix(in srgb, var(--atlas-raised) 42%, transparent);
+  background: color-mix(in srgb, var(--atlas-raised) 72%, transparent);
 }
 .source-row.is-selected {
   background: var(--atlas-selected);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--atlas-accent) 45%, transparent);
+  box-shadow: inset 2px 0 0 var(--atlas-accent);
 }
 .source-row.is-hidden .source-tile {
   opacity: 0.55;
@@ -735,8 +660,8 @@ function tileName(source: OnlineRule) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 36px;
+  height: 36px;
   border: 1px solid var(--atlas-line);
   border-radius: var(--atlas-radius-cover);
   background: var(--atlas-surface);
@@ -749,11 +674,13 @@ function tileName(source: OnlineRule) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   margin: 0 0 3px;
-  font-size: 14px;
+  color: var(--atlas-text);
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 .source-meta {
   display: flex;
@@ -762,39 +689,8 @@ function tileName(source: OnlineRule) {
   gap: 6px;
   margin: 0;
   color: var(--atlas-faint);
-  font-size: 12px;
+  font-size: 11.5px;
   line-height: 1.5;
-}
-.source-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 7px;
-  border: 1px solid var(--atlas-line);
-  border-radius: 999px;
-  background: none;
-  color: var(--atlas-muted);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 20px;
-}
-.source-badge-update {
-  min-height: 24px;
-  border-color: color-mix(in srgb, var(--atlas-warning) 45%, var(--atlas-line));
-  color: var(--atlas-warning);
-  cursor: pointer;
-}
-.source-badge-warning {
-  border-color: color-mix(in srgb, var(--atlas-warning) 45%, var(--atlas-line));
-  color: var(--atlas-warning);
-}
-.source-badge-warning.is-nsfw {
-  border-color: color-mix(in srgb, var(--atlas-error) 45%, var(--atlas-line));
-  color: var(--atlas-error);
-}
-.source-badge-update:hover {
-  background: color-mix(in srgb, var(--atlas-warning) 10%, transparent);
 }
 .source-actions {
   display: flex;
@@ -802,10 +698,6 @@ function tileName(source: OnlineRule) {
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-}
-.source-actions .mw-icon-button {
-  width: 34px;
-  height: 34px;
 }
 .source-more :deep(summary) {
   width: 34px;
@@ -823,8 +715,7 @@ function tileName(source: OnlineRule) {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
-  margin-top: -2px;
+  height: 34px;
   color: var(--atlas-muted);
   font-size: 12px;
 }
@@ -846,13 +737,7 @@ function tileName(source: OnlineRule) {
 }
 .source-status-action {
   flex: 0 0 auto;
-  height: 24px;
-  min-height: 24px;
-  padding: 0 8px;
-  font-size: 12px;
-}
-.source-groups > .source-group:first-child .source-group-head {
-  padding-top: 0;
+  color: var(--atlas-muted);
 }
 @media (max-width: 760px) {
   .source-sticky {
@@ -860,35 +745,24 @@ function tileName(source: OnlineRule) {
   }
 }
 @media (pointer: coarse) {
-  .source-actions .mw-icon-button,
-  .source-more :deep(summary) {
-    width: 44px;
-    height: 44px;
-  }
   .source-check-hit {
     width: 44px;
     height: 44px;
   }
   .source-row {
-    grid-template-columns: 44px 26px minmax(0, 1fr) auto;
+    grid-template-columns: 44px 36px minmax(0, 1fr) auto;
   }
   .source-check {
     width: 24px;
     height: 24px;
-  }
-  .source-select-all,
-  .source-selection .mw-button,
-  .source-selection-cancel,
-  .source-clear-filters {
-    min-height: 44px;
   }
   .source-switch {
     min-height: 44px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .source-skeleton {
-    animation: none;
+  .source-row {
+    transition: none;
   }
 }
 </style>

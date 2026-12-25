@@ -75,16 +75,6 @@ func New(mediaDirectory, exportDirectory string) (*Files, error) {
 		files.Close()
 		return nil, err
 	}
-	for _, name := range []string{"staging/exports", "staging", "."} {
-		if err = files.syncDirectory(name); err != nil {
-			files.Close()
-			return nil, err
-		}
-	}
-	if err = syncDirectoryOn(files.exports, "."); err != nil {
-		files.Close()
-		return nil, err
-	}
 	return files, nil
 }
 func (files *Files) Close() error {
@@ -189,12 +179,6 @@ func (files *Files) Build(ctx context.Context, id string, snapshot exportdomain.
 		return nil, exportdomain.ErrSource
 	}
 	if err != nil {
-		return nil, err
-	}
-	if err = files.syncDirectory("staging/exports/" + id); err != nil {
-		return nil, err
-	}
-	if err = files.syncDirectory("staging/exports"); err != nil {
 		return nil, err
 	}
 	result := make([]exportdomain.Artifact, 0, len(artifacts))
@@ -335,11 +319,6 @@ func (files *Files) Publish(ctx context.Context, id string, artifacts []exportdo
 			return err
 		}
 		if err = files.publish(ctx, stage, target); err != nil {
-			return err
-		}
-	}
-	for _, name := range []string{target, "exports", "staging/exports"} {
-		if err := files.syncDirectory(name); err != nil {
 			return err
 		}
 	}

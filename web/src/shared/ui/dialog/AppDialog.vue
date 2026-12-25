@@ -16,19 +16,49 @@ const props = withDefaults(
     scope?: 'reading' | 'management'
     busy?: boolean
     placement?: 'center' | 'right'
-    layout?: 'center' | 'sheet'
+    layout?: 'center' | 'sheet' | 'panel'
     size?: 'compact' | 'form' | 'wide' | 'results'
   }>(),
   { scope: 'management', busy: false, placement: 'center', layout: 'center', size: undefined },
 )
 const emit = defineEmits<{ close: [] }>()
 const element = ref<HTMLDialogElement>()
+let returnFocus: HTMLElement | null = null
+let menuReturnFocus: HTMLElement | null = null
+function focusable(element: HTMLElement | null): element is HTMLElement {
+  return Boolean(
+    element?.isConnected &&
+    element.getClientRects().length &&
+    !element.matches(':disabled') &&
+    !element.closest('[inert]'),
+  )
+}
 watch(
   () => props.open,
   async (open) => {
     await nextTick()
-    if (open && !element.value?.open) element.value?.showModal()
-    else if (!open) element.value?.close()
+    if (open && !element.value?.open) {
+      if (props.scope === 'management') {
+        const active = document.activeElement
+        returnFocus = active instanceof HTMLElement && active !== document.body ? active : null
+        const menuId = returnFocus?.closest<HTMLElement>('.mw-action-menu-content')?.dataset.menuId
+        menuReturnFocus = menuId
+          ? document.querySelector<HTMLElement>(
+              `details.mw-action-menu > summary[data-menu-id="${CSS.escape(menuId)}"]`,
+            )
+          : null
+      }
+      element.value?.showModal()
+    } else if (!open && element.value?.open) {
+      element.value.close()
+      if (props.scope === 'management') {
+        await nextTick()
+        if (focusable(menuReturnFocus)) menuReturnFocus.focus({ preventScroll: true })
+        else if (focusable(returnFocus)) returnFocus.focus({ preventScroll: true })
+      }
+      returnFocus = null
+      menuReturnFocus = null
+    }
   },
   { immediate: true },
 )
@@ -47,6 +77,7 @@ defineExpose({ element })
     :class="[
       scope === 'reading' ? ['ca-scope', 'ca-dialog'] : ['mw-scope', 'mw-dialog'],
       scope === 'reading' && layout === 'sheet' ? 'ca-dialog-sheet' : '',
+      scope === 'reading' && layout === 'panel' ? 'ca-dialog-panel' : '',
       scope === 'management' && placement === 'right' ? 'mw-dialog-drawer' : '',
       scope === 'management' && size ? `mw-dialog-${size}` : '',
     ]"
@@ -59,6 +90,7 @@ defineExpose({ element })
     "
     @close="nativeClose"
   >
+    <span v-if="scope === 'reading' && layout === 'sheet'" class="ca-dialog-handle" aria-hidden="true" />
     <header>
       <div v-if="scope === 'management'">
         <h2>{{ title }}</h2>

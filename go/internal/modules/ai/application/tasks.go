@@ -59,9 +59,6 @@ func (service *Tasks) Run(parent context.Context, task jobsdomain.Task) (complet
 	if task.Type != "ai_analysis" || task.Status != "running" || task.Attempt < 1 || task.TargetType != "comic" || task.TargetID != task.ComicID || task.RequestJSON == nil {
 		return completion, aidomain.ErrValidation
 	}
-	if service.backend == nil {
-		return completion, aidomain.ErrUnavailable
-	}
 	ctx, cancel := context.WithTimeout(parent, 30*time.Minute)
 	defer cancel()
 	var request aidomain.AnalysisRequest

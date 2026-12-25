@@ -6,7 +6,6 @@ const UploadChunkBytes int64 = 64 << 20
 const MaxUploadFileBytes int64 = 20 << 30
 const MaxUploadSessionBytes int64 = 100 << 30
 const MaxUploadFiles = 10000
-const MaxUploadSessions = 8
 const UploadTTL = 24 * time.Hour
 const UploadTimeLayout = "2006-01-02T15:04:05.000000000Z"
 
@@ -59,9 +58,4 @@ type UploadPart struct {
 	FileID string `json:"fileId"`
 	Part   int    `json:"part"`
 	Size   int64  `json:"size"`
-}
-type UploadSpace struct{ Available, Total int64 }
-type UploadLimits struct {
-	MinFreeBytes   int64
-	MinFreePercent int
 }

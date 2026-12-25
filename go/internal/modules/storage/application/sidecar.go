@@ -17,13 +17,12 @@ type Sidecars struct {
 	files      storageports.SidecarFiles
 	library    storageports.SidecarLibrary
 	jobs       *jobsapp.Store
-	fence      storageports.SidecarFence
 	mutex      sync.Mutex
 	cursor     string
 }
 
-func NewSidecars(repo storageports.SidecarRepository, files storageports.SidecarFiles, library storageports.SidecarLibrary, jobs *jobsapp.Store, fence storageports.SidecarFence) *Sidecars {
-	return &Sidecars{repository: repo, files: files, library: library, jobs: jobs, fence: fence}
+func NewSidecars(repo storageports.SidecarRepository, files storageports.SidecarFiles, library storageports.SidecarLibrary, jobs *jobsapp.Store) *Sidecars {
+	return &Sidecars{repository: repo, files: files, library: library, jobs: jobs}
 }
 
 func (service *Sidecars) submit(ctx context.Context, state storagedomain.SidecarState, key string, force bool) (jobsdomain.Task, error) {
@@ -122,11 +121,6 @@ func (service *Sidecars) Run(parent context.Context, task jobsdomain.Task) (comp
 	}()
 	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 	defer cancel()
-	release, err := service.fence.AcquireFileMutation(ctx)
-	if err != nil {
-		return completion, err
-	}
-	defer release()
 	state, err := service.repository.SidecarState(ctx, task.ComicID)
 	if err != nil {
 		return completion, err
@@ -140,9 +134,6 @@ func (service *Sidecars) Run(parent context.Context, task jobsdomain.Task) (comp
 	snapshot, err := service.library.SnapshotForSidecar(ctx, task.ComicID)
 	if err != nil {
 		return completion, err
-	}
-	if snapshot.ComicID != task.ComicID {
-		return completion, storagedomain.ErrConflict
 	}
 	observed := time.Now().UTC().Format(jobsdomain.TimestampFormat)
 	data, err := storagedomain.AutomaticSidecarData(task.ID, snapshot, observed)

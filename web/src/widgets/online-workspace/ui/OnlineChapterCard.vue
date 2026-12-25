@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { OnlineChapter } from '@/entities/online-source'
-import { formatDate } from '@/shared/ui/management'
 import { ChapterCard, chapterIndex, type ChapterCardMeta, type ChapterCardView } from '@/shared/ui/chapter-browser'
 import { loadChapterPreview } from '../model/chapter-preview'
+import { chapterDownloadLabel, chapterUploadedLabel, downloadTaskLabel } from '../model/download-status'
 import type { DownloadTaskState } from '../model/use-work-downloads'
-import OnlineIcon from './OnlineIcon.vue'
+import OnlineChapterMenu from './OnlineChapterMenu.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -46,48 +46,15 @@ const emit = defineEmits<{
   openInBrowser: [chapter: OnlineChapter]
 }>()
 
-const uploaded = computed(() => {
-  const value = props.chapter.uploadedAt
-  if (!value) return ''
-  return Number.isNaN(new Date(value).getTime()) ? '' : formatDate(value)
-})
+const uploaded = computed(() => chapterUploadedLabel(props.chapter.uploadedAt))
 
 function requestStatus() {
   if (props.imported === undefined && !props.statusPending) emit('status', props.chapter.key)
 }
 
-const taskLabel = computed(() => {
-  const state = props.taskState
-  if (!state) return ''
-  switch (state.status) {
-    case 'queued':
-      return '排队中'
-    case 'running':
-      return state.totalCount ? `下载中 ${state.completedCount}/${state.totalCount}` : '下载中'
-    case 'cancelling':
-      return '暂停中'
-    case 'cancelled':
-      return '已暂停'
-    case 'failed':
-      return '下载失败'
-    default:
-      return ''
-  }
-})
+const taskLabel = computed(() => downloadTaskLabel(props.taskState))
 
-function downloadLabel() {
-  if (props.imported) return '已下载'
-  if (taskLabel.value) return taskLabel.value
-  if (props.pending) return '已提交'
-  return '保存到本地作品'
-}
-
-const stateLabel = computed(() => {
-  if (props.imported) return '已下载'
-  if (taskLabel.value) return taskLabel.value
-  if (props.pending) return '已提交'
-  return '未下载'
-})
+const stateLabel = computed(() => chapterDownloadLabel(props, '未下载'))
 
 const stateTone = computed<'success' | 'warning' | 'faint'>(() => {
   if (props.imported) return 'success'
@@ -196,56 +163,23 @@ onBeforeUnmount(() => {
       @select="emit('toggle', chapter.key)"
     >
       <template #menu>
-        <button
-          type="button"
-          class="atlas-menu-item"
-          :data-testid="`chapter-action-select-${chapter.key}`"
-          @click="emit('toggle', chapter.key)"
-        >
-          <OnlineIcon name="check" :size="15" />{{ selected ? '取消选择' : '选择' }}
-        </button>
-        <button
-          type="button"
-          class="atlas-menu-item"
-          :data-testid="`chapter-action-browser-${chapter.key}`"
-          @click="emit('openInBrowser', chapter)"
-        >
-          <OnlineIcon name="external" :size="15" />在浏览器打开
-        </button>
-        <button
-          type="button"
-          class="atlas-menu-item"
-          :disabled="Boolean(imported) || pending || Boolean(taskState)"
-          :data-testid="`chapter-action-download-${chapter.key}`"
-          @click="emit('download', chapter)"
-        >
-          <OnlineIcon name="download" :size="15" />{{ downloadLabel() }}
-        </button>
-        <button
-          type="button"
-          class="atlas-menu-item"
-          :data-testid="`chapter-action-bookmark-${chapter.key}`"
-          @click="emit('toggleBookmark', chapter)"
-        >
-          <OnlineIcon name="tag" :size="15" />{{ bookmarked ? '移除书签' : '添加书签' }}
-        </button>
-        <button
-          type="button"
-          class="atlas-menu-item"
-          :data-testid="`chapter-action-read-${chapter.key}`"
-          @click="emit('toggleRead', chapter)"
-        >
-          <OnlineIcon name="success" :size="15" />{{ read ? '取消已读' : '标记为已读' }}
-        </button>
-        <button
-          type="button"
-          class="atlas-menu-item"
-          :disabled="position <= 1"
-          :data-testid="`chapter-action-previous-${chapter.key}`"
-          @click="emit('markPreviousRead', chapter)"
-        >
-          <OnlineIcon name="layers" :size="15" />之前全部标记为已读
-        </button>
+        <OnlineChapterMenu
+          :chapter="chapter"
+          :position="position"
+          :selected="selected"
+          :imported="imported"
+          :pending="pending"
+          :task-state="taskState"
+          :read="read"
+          :bookmarked="bookmarked"
+          idle-download-label="保存到本地作品"
+          @toggle="emit('toggle', $event)"
+          @browser="emit('openInBrowser', $event)"
+          @download="emit('download', $event)"
+          @toggle-bookmark="emit('toggleBookmark', $event)"
+          @toggle-read="emit('toggleRead', $event)"
+          @mark-previous-read="emit('markPreviousRead', $event)"
+        />
       </template>
     </ChapterCard>
   </div>

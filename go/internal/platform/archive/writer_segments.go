@@ -34,8 +34,7 @@ func (writer *segmentWriter) closeCurrent() error {
 	if writer.file == nil {
 		return nil
 	}
-	err := writer.file.Sync()
-	err = errors.Join(err, writer.file.Close())
+	err := writer.file.Close()
 	writer.file = nil
 	return err
 }
@@ -142,9 +141,6 @@ func (writer *segmentWriter) patch(disk int, offset int64, data []byte) error {
 		if err == nil && n != len(data) {
 			err = io.ErrShortWrite
 		}
-	}
-	if err == nil {
-		err = file.Sync()
 	}
 	return errors.Join(err, file.Close())
 }

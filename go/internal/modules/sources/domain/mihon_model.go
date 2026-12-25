@@ -1,11 +1,7 @@
 // Package domain 定义书源、扩展与在线阅读的稳定模型。
 package domain
 
-import (
-	"crypto/sha256"
-	"encoding/hex"
-	"io"
-)
+import "io"
 
 // MihonPackageSource 是扩展包内的一个来源。
 type MihonPackageSource struct {
@@ -124,12 +120,6 @@ type MihonRepositoryCatalog struct {
 	Name        string
 	Fingerprint string
 	Extensions  []MihonCatalogExtension
-}
-
-// RepositoryID 返回规范化仓库地址的稳定短标识。
-func RepositoryID(url string) string {
-	sum := sha256.Sum256([]byte(url))
-	return hex.EncodeToString(sum[:8])
 }
 
 // 内容分级沿用扩展索引的取值；目录没有声明时为空白。

@@ -39,6 +39,11 @@ const router = createRouter({
       },
     },
     {
+      path: '/manage/anime',
+      name: 'anime-management',
+      component: () => import('@/pages/anime-management').then((m) => m.AnimeManagementPage),
+    },
+    {
       path: '/manage/reactions',
       // 标记整理已并入本地标记；旧链接回到收藏页。
       redirect: { name: 'management-favorites' },
@@ -93,8 +98,11 @@ const router = createRouter({
     },
     { path: '/:pathMatch(.*)*', redirect: '/library' },
   ],
-  scrollBehavior(to, _from, saved) {
-    if (to.name === 'reader' || to.name === 'reader-online' || to.name === 'reader-video') return { top: 0 }
+  scrollBehavior(to, from, saved) {
+    if (to.name === 'reader' || to.name === 'reader-online' || to.name === 'reader-video') {
+      if (from.name === to.name) return false
+      return { top: 0 }
+    }
     return saved || { top: readScrollPosition(to.fullPath) }
   },
 })

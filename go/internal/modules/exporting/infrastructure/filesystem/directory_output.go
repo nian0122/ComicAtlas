@@ -115,9 +115,6 @@ func (move *directoryExecution) ensureControl(ctx context.Context, name string, 
 	if _, err = output.Write(data); err != nil {
 		return err
 	}
-	if err = output.Sync(); err != nil {
-		return err
-	}
 	if err = output.Close(); err != nil {
 		output = nil
 		return err
@@ -126,7 +123,7 @@ func (move *directoryExecution) ensureControl(ctx context.Context, name string, 
 	if err = move.rename(ctx, temporary, target); err != nil {
 		return err
 	}
-	return move.files.syncDirectory(path.Dir(target))
+	return nil
 }
 
 func (move *directoryExecution) checkControl(ctx context.Context, name string, data []byte) error {
@@ -274,11 +271,6 @@ func (move *directoryExecution) finishOutput(ctx context.Context) error {
 	move.base = "exports/" + move.id
 	if err = move.checkControl(ctx, exportdomain.DirectoryMarkerName, move.controls[exportdomain.DirectoryMarkerName]); err != nil {
 		return err
-	}
-	for _, name := range []string{"exports/" + move.id, "exports", "staging/exports"} {
-		if err = move.files.syncDirectory(name); err != nil {
-			return err
-		}
 	}
 	move.published = true
 	return nil

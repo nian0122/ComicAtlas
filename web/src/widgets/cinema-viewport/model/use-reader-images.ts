@@ -10,59 +10,57 @@ export interface ReaderImageRequest {
 }
 
 /**
- * 阅读器图片缓存：按页索引保存当前 DOM 需要的地址，负责轻量/高清回退、
+ * 阅读器图片缓存：按页面身份保存当前 DOM 需要的地址，负责轻量/高清回退、
  * 当页高清升级和邻页预取的在途登记。可见窗口的计算留给各阶段组件。
  */
 export function useReaderImages(options: {
-  pages: () => MediaItemInfo[]
   quality: () => ReaderQuality
   preparedImage?: () => { source: string; url: string } | undefined
 }) {
-  const images = reactive(new Map<number, ReaderImageRequest>())
+  const images = reactive(new Map<string, ReaderImageRequest>())
   /** 已结算的地址按页保留：虚拟列表复用视口时不必重新经历占位与解码。 */
-  const settled = new Map<number, { source: string; state: ReaderImageRequest['state'] }>()
+  const settled = new Map<string, { source: string; state: ReaderImageRequest['state'] }>()
   const highQualityPages = reactive(new Set<string>())
   const preloadsInFlight = new Set<ReaderImageRequest>()
-  const prefetched = new Set<number>()
+  const prefetched = new Set<string>()
   let prefetchController: AbortController | undefined
   let prefetchTimer: ReturnType<typeof setTimeout> | undefined
   const prefetchQueue: string[] = []
   const notice = ref('')
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
 
-  function start(index: number, background = false) {
-    const page = options.pages()[index]
-    if (!page || page.mediaType !== 'image' || images.has(index)) return false
+  function start(page: MediaItemInfo, background = false) {
+    if (page.mediaType !== 'image' || images.has(page.id)) return false
     const source = readerPageSource(page, options.quality())
     const prepared = options.preparedImage?.()
     const resolved = prepared?.source === source ? prepared.url : source
-    const remembered = settled.get(index)
-    images.set(index, {
+    const remembered = settled.get(page.id)
+    images.set(page.id, {
       source: resolved,
       state: remembered?.source === resolved ? remembered.state : 'loading',
     })
-    const request = images.get(index)!
+    const request = images.get(page.id)!
     if (background && source) preloadsInFlight.add(request)
     if (!source) request.state = 'failed'
     return Boolean(source)
   }
 
-  function settle(index: number, source: string | undefined, loaded: boolean) {
-    const request = images.get(index)
+  function settle(pageId: string, source: string | undefined, loaded: boolean) {
+    const request = images.get(pageId)
     if (!request || request.source !== source) return
     request.state = loaded ? 'loaded' : 'failed'
-    settled.set(index, { source: request.source, state: request.state })
+    settled.set(pageId, { source: request.source, state: request.state })
     preloadsInFlight.delete(request)
   }
 
-  function isLoaded(index: number) {
-    return images.get(index)?.state === 'loaded'
+  function isLoaded(pageId: string) {
+    return images.get(pageId)?.state === 'loaded'
   }
 
-  function prune(retained: (index: number) => boolean) {
-    for (const [index, request] of images) {
-      if (!retained(index)) {
-        images.delete(index)
+  function prune(retained: (pageId: string) => boolean) {
+    for (const [pageId, request] of images) {
+      if (!retained(pageId)) {
+        images.delete(pageId)
         preloadsInFlight.delete(request)
       }
     }
@@ -104,18 +102,17 @@ export function useReaderImages(options: {
    * 从 fromIndex 起把窗口内尚未登记的图片页真正取进 HTTP 缓存。
    * 虚拟列表只渲染缓冲区内的页，离开缓冲区后即使登记了也不会发请求，这里补上。
    */
-  function prefetch(fromIndex: number, ahead = 8, concurrency = 4) {
+  function prefetch(pages: readonly MediaItemInfo[], fromIndex: number, ahead = 8, concurrency = 4) {
     prefetchController ??= new AbortController()
-    const list = options.pages()
     const quality = options.quality()
     const start = Math.max(0, fromIndex)
-    const end = Math.min(list.length, start + ahead)
+    const end = Math.min(pages.length, start + ahead)
     for (let index = start; index < end; index += 1) {
-      const page = list[index]
-      if (!page || page.mediaType !== 'image' || prefetched.has(index)) continue
+      const page = pages[index]
+      if (!page || page.mediaType !== 'image' || prefetched.has(page.id)) continue
       const source = readerPageSource(page, quality)
       if (!source) continue
-      prefetched.add(index)
+      prefetched.add(page.id)
       prefetchQueue.push(source)
     }
     // 让当前可见页的 img 先发起请求，再在下一个宏任务补取前方窗口，避免预取抢占目标页。

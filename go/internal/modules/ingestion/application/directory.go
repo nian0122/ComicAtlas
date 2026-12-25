@@ -220,12 +220,11 @@ func (directory *Directory) completion(plan librarydomain.Plan, taskID string) j
 		if err := directory.media.Remove("hq/" + plan.Comic.ID + "/" + publicationMarker); err != nil && !errors.Is(err, os.ErrNotExist) {
 			cleanupErr = errors.Join(cleanupErr, err)
 		}
-		syncErr := directory.syncMediaDirectory("staging/import")
 		var coverErr error
 		if directory.cover != nil {
 			coverErr = directory.cover.GenerateCover(ctx, plan.Comic.ID)
 		}
-		return errors.Join(storageFailure(cleanupErr), storageFailure(syncErr), coverErr)
+		return errors.Join(storageFailure(cleanupErr), coverErr)
 	}}
 }
 func (directory *Directory) exists(name string) (bool, error) {

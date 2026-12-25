@@ -41,11 +41,6 @@ func (service *Service) RunAudit(parent context.Context, task jobsdomain.Task) (
 }
 
 func (service *Service) runAudit(ctx context.Context, task string) (jobsports.Completion, error) {
-	release, err := service.fence.AcquireFileMutation(ctx)
-	if err != nil {
-		return jobsports.Completion{}, err
-	}
-	defer release()
 	snapshot, err := service.repository.BeginAudit(ctx, task)
 	if err != nil {
 		return jobsports.Completion{}, err

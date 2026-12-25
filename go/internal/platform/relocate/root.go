@@ -1,10 +1,14 @@
 package relocate
 
 import (
+	"errors"
 	"os"
 	"path"
 	"path/filepath"
 )
+
+// ErrNameTooLong 表示目录改名超过平台实现允许的固定缓冲区。
+var ErrNameTooLong = errors.New("relocate: name too long")
 
 // WithinRoot 在已验证的媒体根内通过父目录句柄移动，不覆盖目标，也不复制内容。
 // 调用方负责祖先路径的业务约束、单实例写入隔离以及移动前后的内容核验。

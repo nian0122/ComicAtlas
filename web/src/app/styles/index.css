@@ -33,6 +33,14 @@ textarea {
   outline: 2px solid var(--atlas-text);
   outline-offset: 4px;
 }
+/*
+ * 焦点环只在键盘操作时显示。WebKit 在触屏、鼠标操作后的脚本聚焦
+ * （如原生 dialog 自动聚焦）仍会命中 :focus-visible，出现白色焦点框；
+ * 按最近一次真实输入方式统一收起，新控件的 outline 焦点样式也无需各自处理。
+ */
+:root:not([data-focus-modality='keyboard']) :is(:focus-visible, :has(:focus-visible)) {
+  outline: none !important;
+}
 button:disabled {
   cursor: not-allowed;
 }

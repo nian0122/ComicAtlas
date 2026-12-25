@@ -97,9 +97,7 @@ func (manager *Manager) Start(parent context.Context, onError func(error)) error
 	}
 	for _, item := range manager.states {
 		if persisted, ok := settings[item.job.ID]; ok {
-			if schedulerdomain.ValidateInterval(persisted.Interval) == nil {
-				item.settings.Interval = persisted.Interval
-			}
+			item.settings.Interval = persisted.Interval
 			item.settings.Enabled = persisted.Enabled
 		}
 		if item.settings.Enabled {

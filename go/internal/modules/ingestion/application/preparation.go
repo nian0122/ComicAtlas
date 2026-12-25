@@ -32,7 +32,7 @@ func (directory *Directory) writePublicationMarker(stage, taskID string) error {
 	file, err := directory.media.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, os.ErrExist) {
 		if err := directory.checkPublicationMarker(stage, taskID); err == nil {
-			return directory.syncMediaDirectory(stage)
+			return nil
 		}
 		return ingestiondomain.ErrPublishedChanged
 	}
@@ -40,10 +40,10 @@ func (directory *Directory) writePublicationMarker(stage, taskID string) error {
 		return storageFailure(err)
 	}
 	_, writeErr := io.WriteString(file, taskID)
-	if err = errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
+	if err = errors.Join(writeErr, file.Close()); err != nil {
 		return storageFailure(err)
 	}
-	return directory.syncMediaDirectory(stage)
+	return nil
 }
 
 func (directory *Directory) checkPublicationMarker(base, taskID string) error {
@@ -313,7 +313,7 @@ func (directory *Directory) extractStream(ctx context.Context, stream io.Reader,
 		return storageFailure(err)
 	}
 	count, copyErr := io.CopyBuffer(storageWriter{writer: file}, contextReader{ctx: ctx, reader: io.LimitReader(stream, size+1)}, directory.transferBuffer())
-	err = errors.Join(copyErr, file.Sync(), file.Close())
+	err = errors.Join(copyErr, file.Close())
 	if err != nil {
 		return err
 	}
@@ -394,62 +394,17 @@ func (directory *Directory) savePreparation(root string, journal ingestiondomain
 		return storageFailure(err)
 	}
 	_, writeErr := file.Write(data)
-	if err = errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
+	if err = errors.Join(writeErr, file.Close()); err != nil {
 		return storageFailure(err)
 	}
 	if err = directory.media.Rename(temporary, root+"/preparation.json"); err != nil {
 		return storageFailure(err)
 	}
-	return directory.syncMediaDirectory(root)
+	return nil
 }
 
 func (directory *Directory) publish(stage, target string) error {
-	return directory.moveBetween(directory.media, stage, target)
-}
-
-func (directory *Directory) moveBetween(source *os.Root, name, target string) error {
-	if err := directory.renameBetween(source, name, target); err != nil {
-		return err
-	}
-	parent, err := source.Open(path.Dir(name))
-	if err != nil {
-		return err
-	}
-	defer parent.Close()
-	if err = directory.syncMediaParents(path.Dir(target)); err != nil {
-		return err
-	}
-	return relocate.SyncDirectory(parent)
-}
-
-func (directory *Directory) renameBetween(source *os.Root, name, target string) error {
-	if err := safeParents(source, name); err != nil {
-		return err
-	}
-	if err := safeParents(directory.media, target); err != nil {
-		return err
-	}
-	info, err := source.Lstat(name)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() && !info.Mode().IsRegular() {
-		return ingestiondomain.ErrUnsafeSource
-	}
-	parent, err := source.Open(path.Dir(name))
-	if err != nil {
-		return err
-	}
-	defer parent.Close()
-	destination, err := directory.media.Open(path.Dir(target))
-	if err != nil {
-		return err
-	}
-	defer destination.Close()
-	if err = relocate.NoReplace(parent, destination, path.Base(name), path.Base(target), info); err != nil {
-		return err
-	}
-	return nil
+	return directory.moveTree(directory.media, stage, directory.media, target)
 }
 
 func safeParents(root *os.Root, name string) error {
@@ -468,24 +423,4 @@ func safeParents(root *os.Root, name string) error {
 		}
 	}
 	return nil
-}
-func (directory *Directory) syncMediaDirectory(name string) error {
-	file, err := directory.media.Open(name)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	return relocate.SyncDirectory(file)
-}
-
-func (directory *Directory) syncMediaParents(name string) error {
-	for {
-		if err := directory.syncMediaDirectory(name); err != nil {
-			return err
-		}
-		if name == "." {
-			return nil
-		}
-		name = path.Dir(name)
-	}
 }

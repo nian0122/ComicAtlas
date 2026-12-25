@@ -1,11 +1,61 @@
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
+
+const videoJsElements = new Set([
+  'media-i18n',
+  'video-player',
+  'ca-video-player',
+  'media-container',
+  'media-buffering-indicator',
+  'media-controls',
+  'media-controls-backdrop',
+  'media-controls-content',
+  'media-controls-group',
+  'media-play-button',
+  'media-seek-button',
+  'media-time',
+  'media-time-group',
+  'media-time-slider',
+  'media-slider-track',
+  'media-slider-buffer',
+  'media-slider-fill',
+  'media-slider-thumb',
+  'media-slider-preview',
+  'media-slider-value',
+  'media-mute-button',
+  'media-volume-slider',
+  'media-captions-button',
+  'media-captions-radio-group',
+  'media-playback-rate-button',
+  'media-playback-rate-radio-group',
+  'media-menu',
+  'media-menu-content',
+  'media-menu-radio-item',
+  'media-menu-item-indicator',
+  'media-fullscreen-button',
+  'media-pip-button',
+  'media-hotkey',
+  'media-gesture',
+  'media-status-announcer',
+  'media-seek-indicator',
+  'media-seek-indicator-value',
+  'media-volume-indicator',
+  'media-volume-indicator-fill',
+  'media-volume-indicator-value',
+])
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   return {
     plugins: [
-      vue(),
+      vue({
+        template: {
+          compilerOptions: {
+            isCustomElement: (tag) => videoJsElements.has(tag),
+          },
+        },
+      }),
       {
         name: 'management-entry',
         configureServer(server) {

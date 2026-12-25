@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { AppButton } from '@/shared/ui/button'
 import { AppDialog } from '@/shared/ui/dialog'
-import { ManagementIcon } from '@/shared/ui/management'
+import { ManagementCallout, ManagementIcon } from '@/shared/ui/management'
 
 const props = defineProps<{ open: boolean; draft: string; importing: boolean; errors: string[] }>()
 const emit = defineEmits<{
@@ -59,23 +60,30 @@ function onFiles(event: Event) {
         data-testid="import-draft"
         @input="emit('update:draft', ($event.target as HTMLTextAreaElement).value)"
       />
-      <div v-if="errors.length" class="import-errors" role="alert" data-testid="import-errors">
+      <ManagementCallout
+        v-if="errors.length"
+        class="import-errors"
+        tone="error"
+        role="alert"
+        data-testid="import-errors"
+      >
         <strong>规则未通过校验</strong>
         <ul>
           <li v-for="message in errors" :key="message">{{ message }}</li>
         </ul>
-      </div>
+      </ManagementCallout>
     </div>
     <footer class="mw-dialog-footer">
-      <button class="mw-button" :disabled="importing" @click="emit('close')">取消</button>
-      <button
-        class="mw-button mw-button-primary"
+      <AppButton :disabled="importing" @click="emit('close')">取消</AppButton>
+      <AppButton
+        variant="primary"
+        :loading="importing"
         :disabled="importing || !draft.trim()"
         data-testid="import-submit"
         @click="emit('import')"
       >
         {{ importing ? '正在校验并导入…' : '导入' }}
-      </button>
+      </AppButton>
     </footer>
   </AppDialog>
 </template>
@@ -98,13 +106,13 @@ function onFiles(event: Event) {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 34px;
+  height: 42px;
   padding: 0 12px;
   border: 1px solid var(--atlas-control-border);
   border-radius: var(--atlas-radius-control);
   background: var(--atlas-button-fill);
   color: var(--atlas-text);
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
   box-shadow:
@@ -115,7 +123,7 @@ function onFiles(event: Event) {
   border-color: var(--atlas-control-border-hover);
   background: var(--atlas-button-fill-hover);
 }
-.import-file:focus-within {
+.import-file:has(input:focus-visible) {
   outline: 2px solid var(--atlas-control-focus);
   outline-offset: 2px;
 }
@@ -135,20 +143,13 @@ function onFiles(event: Event) {
   width: 100%;
   min-height: 220px;
   padding: 12px;
-  font-family: 'Cascadia Code', 'Consolas', monospace;
+  font-family: var(--atlas-mono);
   font-size: 12px;
   line-height: 1.6;
   resize: vertical;
 }
 .import-errors {
   margin-top: 12px;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--atlas-error) 40%, var(--atlas-line));
-  border-radius: var(--atlas-radius-control);
-  background: var(--atlas-error-surface);
-  color: var(--atlas-error);
-  font-size: 12px;
-  line-height: 1.6;
 }
 .import-errors strong {
   font-weight: 600;

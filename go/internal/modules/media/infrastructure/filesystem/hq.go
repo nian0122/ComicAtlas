@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path"
 	"path/filepath"
 )
 
@@ -55,9 +54,6 @@ func (storage *Storage) ReleaseHQ(ctx context.Context, taskID string, item media
 	}
 	if !valid {
 		return "", mediadomain.ErrHQPrerequisite
-	}
-	if err = storage.syncRetainedLQ(item.LQ); err != nil {
-		return "", mediadomain.ErrImageIO
 	}
 	parent := "staging/hq-release/" + taskID
 	if err = storage.directory(parent, 0700); err != nil {
@@ -118,28 +114,5 @@ func (storage *Storage) ReleaseHQ(ctx context.Context, taskID string, item media
 	if err = storage.root.Remove(filepath.FromSlash(quarantine)); err != nil {
 		return "", mediadomain.ErrImageIO
 	}
-	if err = storage.syncDirectory(parent); err != nil {
-		return "", mediadomain.ErrImageIO
-	}
 	return "removed", nil
-}
-
-func (storage *Storage) syncRetainedLQ(record mediadomain.LQRecord) error {
-	file, err := storage.root.OpenFile(filepath.FromSlash(record.Path), os.O_RDWR, 0)
-	if err != nil {
-		return err
-	}
-	syncErr := file.Sync()
-	closeErr := file.Close()
-	if err = errors.Join(syncErr, closeErr); err != nil {
-		return err
-	}
-	for directory := path.Dir(record.Path); ; directory = path.Dir(directory) {
-		if err = storage.syncDirectory(directory); err != nil {
-			return err
-		}
-		if directory == "." {
-			return nil
-		}
-	}
 }

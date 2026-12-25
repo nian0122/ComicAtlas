@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { AppButton } from '@/shared/ui/button'
 import { AppDialog } from '@/shared/ui/dialog'
 import { ManagementIcon } from '@/shared/ui/management'
 
@@ -79,46 +80,46 @@ function discard() {
     </div>
     <footer class="mw-dialog-footer rule-footer">
       <template v-if="!confirmingDelete && !confirmingDiscard">
-        <button
-          class="mw-button mw-button-danger"
+        <AppButton
+          variant="danger"
           :disabled="loading || saving || deleting"
           data-testid="source-rule-delete"
           @click="confirmingDelete = true"
         >
           <ManagementIcon name="trash" :size="15" />删除规则
-        </button>
+        </AppButton>
         <span class="rule-footer-spacer" />
-        <button class="mw-button" :disabled="saving || deleting" @click="requestClose()">取消</button>
-        <button
-          class="mw-button mw-button-primary"
+        <AppButton :disabled="saving || deleting" @click="requestClose()">取消</AppButton>
+        <AppButton
+          variant="primary"
+          :loading="saving"
           :disabled="loading || saving || deleting || !draft.trim()"
           data-testid="source-rule-save"
           @click="emit('save')"
         >
           {{ saving ? '正在保存…' : '保存' }}
-        </button>
+        </AppButton>
       </template>
       <div v-else-if="confirmingDelete" class="rule-confirm" role="alert">
         <p>删除后该来源会从书源列表与在线发现中移除；已导入到本地的作品保留，此操作不可撤销。</p>
         <div class="rule-confirm-actions">
-          <button class="mw-button" :disabled="deleting" @click="confirmingDelete = false">取消</button>
-          <button
-            class="mw-button mw-button-danger"
+          <AppButton :disabled="deleting" @click="confirmingDelete = false">取消</AppButton>
+          <AppButton
+            variant="danger"
+            :loading="deleting"
             :disabled="deleting"
             data-testid="source-rule-confirm-delete"
             @click="emit('delete')"
           >
             {{ deleting ? '正在删除…' : '确认删除' }}
-          </button>
+          </AppButton>
         </div>
       </div>
       <div v-else class="rule-confirm rule-discard" role="alert" data-testid="source-rule-discard-prompt">
         <p>有未保存的规则修改，关闭后会丢失。</p>
         <div class="rule-confirm-actions">
-          <button class="mw-button mw-button-primary" @click="confirmingDiscard = false">继续编辑</button>
-          <button class="mw-button mw-button-danger" data-testid="source-rule-discard" @click="discard()">
-            放弃修改
-          </button>
+          <AppButton variant="primary" @click="confirmingDiscard = false">继续编辑</AppButton>
+          <AppButton variant="danger" data-testid="source-rule-discard" @click="discard()"> 放弃修改 </AppButton>
         </div>
       </div>
     </footer>
@@ -147,7 +148,7 @@ function discard() {
   font-weight: 600;
 }
 .rule-id {
-  font-family: 'Cascadia Code', 'Consolas', monospace;
+  font-family: var(--atlas-mono);
   font-size: 11px;
 }
 .rule-intro {
@@ -160,7 +161,7 @@ function discard() {
   width: 100%;
   min-height: 240px;
   padding: 12px;
-  font-family: 'Cascadia Code', 'Consolas', monospace;
+  font-family: var(--atlas-mono);
   font-size: 12px;
   line-height: 1.6;
   resize: vertical;

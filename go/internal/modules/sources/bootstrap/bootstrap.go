@@ -14,9 +14,9 @@ import (
 
 	"comicatlas.local/backend/internal/modules/sources/internal/adapters"
 	"comicatlas.local/backend/internal/modules/sources/internal/extensionstore"
-	"comicatlas.local/backend/internal/modules/sources/internal/fetch"
 	"comicatlas.local/backend/internal/modules/sources/internal/mihon"
 	"comicatlas.local/backend/internal/modules/sources/internal/rules"
+	"comicatlas.local/backend/internal/platform/outbound"
 )
 
 // MihonOptions 是扩展宿主相关依赖；Host 为空表示本进程未配置宿主，扩展管理不可用。
@@ -66,7 +66,7 @@ func New(store ports.RuleStore, options Options) (*application.Service, *applica
 		if !domain.IsRuleID(rule.ID) {
 			return nil, fmt.Errorf("标识 %s 属于其他书源类型", rule.ID)
 		}
-		client, err := fetch.New(fetch.Options{
+		client, err := outbound.New(outbound.Options{
 			Hosts: rule.Hosts, Proxy: options.Proxy,
 			MaxImageBytes: options.ImageMaxBytes, StreamTimeout: options.ImageTimeout,
 			MaxConcurrent: 8,

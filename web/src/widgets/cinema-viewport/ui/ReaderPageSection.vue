@@ -82,6 +82,7 @@ onBeforeUnmount(clearPress)
     class="cinema-reader-image"
     :class="{ 'has-gap': gap, 'paged-fit': !!fit, [`is-${fit}`]: !!fit }"
     :data-reader-page="pageNumber"
+    :data-reader-item="page.id"
     @pointerdown="press"
     @pointermove="move"
     @pointerup="release"
@@ -110,8 +111,9 @@ onBeforeUnmount(clearPress)
     </div>
     <div v-else class="cinema-reader-stack" :style="fit === 'width' || !fit ? { aspectRatio } : undefined">
       <RetryImage
-        v-if="src !== undefined"
-        :src="src"
+        :src="src ?? ''"
+        :pending="src === undefined"
+        :loading-label="`载入第 ${pageNumber} 页`"
         :alt="`第 ${pageNumber} 页`"
         :width="size.width"
         :height="size.height"
@@ -122,7 +124,6 @@ onBeforeUnmount(clearPress)
         @loaded="imageLoaded"
         @failed="emit('imageSettled', false)"
       />
-      <div v-else class="ca-image-loading" aria-hidden="true" />
       <RetryImage
         v-if="overlaySrc"
         class="cinema-reader-hq"

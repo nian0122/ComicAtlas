@@ -49,74 +49,66 @@ func (service *HQService) Run(ctx context.Context, task jobsdomain.Task) (jobspo
 	if err := service.repository.HQBegin(run, task.ID); err != nil {
 		return jobsports.Completion{}, err
 	}
-	if err := service.progressHQ(run, task.ID, "preflight"); err != nil {
+	if err := service.progressHQ(run, task.ID, "releasing"); err != nil {
 		return jobsports.Completion{}, err
 	}
-	// 全范围 LQ 与原件存在性预检完成后，才允许首项产生删除副作用。
-	for _, preflight := range []bool{true, false} {
-		after := 0
-		for {
-			items, err := service.repository.HQBatch(run, task.ID, after)
-			if err != nil {
-				return jobsports.Completion{}, err
+	lastProgress := time.Now()
+	after := 0
+	for {
+		items, err := service.repository.HQBatch(run, task.ID, after)
+		if err != nil {
+			return jobsports.Completion{}, err
+		}
+		if len(items) == 0 {
+			break
+		}
+		for _, item := range items {
+			after = item.Position
+			current, err := service.repository.HQCurrent(run, item.MediaID)
+			if err == nil && !mediadomain.MatchHQSnapshot(item, current) {
+				err = mediadomain.ErrHQPrerequisite
 			}
-			if len(items) == 0 {
-				break
-			}
-			for _, item := range items {
-				after = item.Position
-				current, err := service.repository.HQCurrent(run, item.MediaID)
-				if err == nil && !mediadomain.MatchHQSnapshot(item, current) {
-					err = mediadomain.ErrHQPrerequisite
-				}
-				if err == nil && preflight {
-					valid, verifyErr := service.storage.Verify(run, item.LQ)
-					err = verifyErr
-					if err == nil && !valid {
-						err = mediadomain.ErrHQPrerequisite
-					}
-				}
-				if err == nil && preflight && item.Status != "prepared" {
-					err = service.storage.VerifyHQ(run, item)
-				}
-				if err == nil && !preflight {
-					err = service.repository.HQPrepare(run, task.ID, item)
+			if err == nil {
+				err = service.repository.HQPrepare(run, task.ID, item)
+				if err == nil {
+					var outcome string
+					outcome, err = service.storage.ReleaseHQ(run, task.ID, item)
 					if err == nil {
-						var outcome string
-						outcome, err = service.storage.ReleaseHQ(run, task.ID, item)
-						if err == nil {
-							finish, done := context.WithTimeout(context.WithoutCancel(run), 5*time.Second)
-							err = service.repository.HQRecord(finish, task.ID, item, outcome)
-							done()
-						}
+						finish, done := context.WithTimeout(context.WithoutCancel(run), 5*time.Second)
+						err = service.repository.HQRecord(finish, task.ID, item, outcome)
+						done()
 					}
 				}
-				if err != nil {
-					if ctx.Err() != nil {
-						return jobsports.Completion{}, ctx.Err()
-					}
-					code := jobsdomain.FailureHQRelease
-					if errors.Is(err, mediadomain.ErrHQPrerequisite) || errors.Is(err, mediadomain.ErrLQConflict) || errors.Is(err, mediadomain.ErrImageChanged) || errors.Is(err, mediadomain.ErrLQNotFound) {
-						code = jobsdomain.FailureHQPrerequisite
-					}
-					if errors.Is(err, context.DeadlineExceeded) {
-						code = jobsdomain.FailureHQTimeout
-					}
-					finish, done := context.WithTimeout(context.WithoutCancel(run), 5*time.Second)
-					writeErr := service.repository.HQFail(finish, task.ID, item, code)
-					done()
-					if writeErr != nil {
-						return jobsports.Completion{}, writeErr
-					}
-					return jobsports.Completion{}, jobsdomain.NewFailure(code, err)
+			}
+			if err != nil {
+				if ctx.Err() != nil {
+					return jobsports.Completion{}, ctx.Err()
 				}
-				if !preflight {
-					if err := service.progressHQ(run, task.ID, "releasing"); err != nil {
-						return jobsports.Completion{}, err
-					}
+				code := jobsdomain.FailureHQRelease
+				if errors.Is(err, mediadomain.ErrHQPrerequisite) || errors.Is(err, mediadomain.ErrLQConflict) || errors.Is(err, mediadomain.ErrImageChanged) || errors.Is(err, mediadomain.ErrLQNotFound) {
+					code = jobsdomain.FailureHQPrerequisite
 				}
+				if errors.Is(err, context.DeadlineExceeded) {
+					code = jobsdomain.FailureHQTimeout
+				}
+				finish, done := context.WithTimeout(context.WithoutCancel(run), 5*time.Second)
+				writeErr := service.repository.HQFail(finish, task.ID, item, code)
+				done()
+				if writeErr != nil {
+					return jobsports.Completion{}, writeErr
+				}
+				return jobsports.Completion{}, jobsdomain.NewFailure(code, err)
+			}
+			if time.Since(lastProgress) >= 500*time.Millisecond {
+				if err := service.progressHQ(run, task.ID, "releasing"); err != nil {
+					return jobsports.Completion{}, err
+				}
+				lastProgress = time.Now()
 			}
 		}
+	}
+	if err := service.progressHQ(run, task.ID, "releasing"); err != nil {
+		return jobsports.Completion{}, err
 	}
 	return jobsports.Completion{Persist: service.repository.HQCompletion(task.ID)}, nil
 }

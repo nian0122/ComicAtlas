@@ -1,0 +1,293 @@
+/*
+ * 管理端目录账本：书源与动漫管理共用同一套筛选工具、宿主之外的数据表、仓库行与品牌方角字标排布。
+ * 只定义跨两个页面复用的结构，业务字段、动作与状态由各自切片补充。
+ */
+.mw-ledger-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--atlas-line);
+  border-bottom: 1px solid var(--atlas-line);
+}
+.mw-ledger-search {
+  flex: 1 1 220px;
+  max-width: 320px;
+}
+.mw-ledger-total {
+  margin-left: auto;
+  color: var(--atlas-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mw-ledger-total b {
+  color: var(--atlas-text);
+  font-family: var(--atlas-mono);
+  font-size: 14px;
+  font-weight: 600;
+}
+.mw-ledger-tail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin-left: auto;
+  min-width: 0;
+}
+.mw-ledger-tail .mw-ledger-total {
+  margin-left: 0;
+}
+.mw-ledger-status {
+  flex: 0 0 auto;
+}
+.mw-ledger-clear {
+  color: var(--atlas-muted);
+}
+.mw-ledger-clear:hover:not(:disabled) {
+  color: var(--atlas-text);
+}
+.mw-ledger-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: 2px;
+  background: color-mix(in srgb, currentColor 20%, transparent);
+  color: inherit;
+  font-family: var(--atlas-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.mw-ledger-table-wrap {
+  overflow-x: auto;
+  margin-top: 16px;
+  border: 1px solid var(--atlas-line);
+  border-radius: var(--atlas-radius-control);
+  background: color-mix(in srgb, var(--atlas-bg) 72%, transparent);
+}
+.mw-ledger-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.mw-ledger-table th {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--atlas-line);
+  background: var(--atlas-surface);
+  color: var(--atlas-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-align: left;
+  white-space: nowrap;
+}
+.mw-ledger-table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--atlas-line);
+  color: var(--atlas-text);
+  vertical-align: middle;
+}
+.mw-ledger-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.mw-ledger-table tbody tr {
+  transition: background-color 140ms ease;
+}
+.mw-ledger-table tbody tr:hover {
+  background: color-mix(in srgb, var(--atlas-raised) 72%, transparent);
+}
+.mw-ledger-action-col {
+  text-align: right;
+  white-space: nowrap;
+}
+.mw-ledger-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.mw-ledger-identity {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+.mw-ledger-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.mw-ledger-nameline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.mw-ledger-name {
+  color: var(--atlas-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.mw-ledger-code {
+  color: var(--atlas-faint);
+  font-family: var(--atlas-mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+.mw-ledger-data {
+  color: var(--atlas-text);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.mw-ledger-muted {
+  color: var(--atlas-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.mw-ledger-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  min-width: 0;
+}
+.mw-ledger-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--atlas-warning);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.mw-ledger-error {
+  margin: 4px 0 0;
+  color: var(--atlas-error);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.mw-ledger-spin {
+  animation: ledger-spin 900ms linear infinite;
+}
+@keyframes ledger-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.mw-ledger-group {
+  border: 1px solid var(--atlas-line);
+  border-radius: var(--atlas-radius-control);
+  background: color-mix(in srgb, var(--atlas-bg) 72%, transparent);
+}
+.mw-ledger-group + .mw-ledger-group {
+  margin-top: 14px;
+}
+.mw-ledger-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--atlas-line);
+  border-radius: calc(var(--atlas-radius-control) - 1px) calc(var(--atlas-radius-control) - 1px) 0 0;
+  background: var(--atlas-surface);
+  color: var(--atlas-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 1.6;
+}
+.mw-ledger-group-head h2 {
+  margin: 0;
+  font: inherit;
+}
+.mw-ledger-group-head span {
+  color: var(--atlas-faint);
+  font-family: var(--atlas-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+/* 仓库展示同时服务动漫仓库页签与书源管理的扩展仓库抽屉。 */
+.mw-repo-ledger {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--atlas-line);
+  border-radius: var(--atlas-radius-control);
+  background: color-mix(in srgb, var(--atlas-bg) 72%, transparent);
+  list-style: none;
+}
+.mw-repo-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--atlas-line);
+}
+.mw-repo-row:last-child {
+  border-bottom: 0;
+}
+.mw-repo-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.mw-repo-copy strong {
+  color: var(--atlas-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.mw-repo-url {
+  color: var(--atlas-faint);
+  font-family: var(--atlas-mono);
+  font-size: 10.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.mw-repo-state {
+  color: var(--atlas-muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.mw-repo-state.is-error {
+  color: var(--atlas-error);
+}
+.mw-repo-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+@media (pointer: coarse) {
+  .mw-ledger-actions .app-button,
+  .mw-repo-actions .app-button {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mw-ledger-table tbody tr {
+    transition: none;
+  }
+  .mw-ledger-spin {
+    animation: none;
+  }
+}

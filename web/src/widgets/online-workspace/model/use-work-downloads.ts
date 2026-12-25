@@ -8,6 +8,7 @@ import {
 import { comicApi, type ComicListVO } from '@/entities/comic'
 import { taskApi, type Task, type TaskStatus } from '@/entities/task'
 import { getApiErrorMessage } from '@/shared/api/http'
+import { randomUUID } from '@/shared/lib/uuid'
 
 export interface WorkDownloadsDeps {
   workSourceId: Ref<string>
@@ -391,7 +392,7 @@ export function useWorkDownloads(deps: WorkDownloadsDeps) {
             deps.workSourceId.value,
             work.workKey,
             chapterKey,
-            crypto.randomUUID(),
+            randomUUID(),
             targetComicId,
           )
           if (result.chapterId) {

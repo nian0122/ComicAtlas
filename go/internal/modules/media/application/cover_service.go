@@ -17,7 +17,7 @@ func NewCovers(repo mediaports.CoverRepository, files mediaports.CoverStorage, f
 	return &Covers{repository: repo, files: files, frames: frames, generate: make(chan struct{}, 1)}
 }
 
-// 生命周期在受理隐藏后等待已经开始的封面生成/清理结束，再操作捕获的文件。
+// 仅串行封面选择与封面生成，避免两者同时改写同一封面文件；其他任务不再共享此锁。
 func (service *Covers) AcquireFileMutation(ctx context.Context) (func(), error) {
 	select {
 	case service.generate <- struct{}{}:

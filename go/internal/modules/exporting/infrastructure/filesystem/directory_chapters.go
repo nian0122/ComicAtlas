@@ -60,7 +60,7 @@ func (move *directoryExecution) moveGroup(ctx context.Context, group *directoryG
 		for _, item := range present {
 			item.location = target + "/" + path.Base(item.entry.Source)
 		}
-		if err = move.syncParents(parents); err != nil {
+		if err = move.checkParents(parents); err != nil {
 			return err
 		}
 	} else {
@@ -82,7 +82,7 @@ func (move *directoryExecution) moveGroup(ctx context.Context, group *directoryG
 	if err = move.normalizeNames(ctx, group, present); err != nil {
 		return err
 	}
-	return move.syncParents(parents)
+	return move.checkParents(parents)
 }
 
 // 仅完整物理章节才能整目录移动；分散文件继续按计划移动，不复制降级。
@@ -144,9 +144,6 @@ func (move *directoryExecution) normalizeNames(ctx context.Context, group *direc
 			}
 			item.location = temporary
 		}
-	}
-	if err := move.files.syncDirectory(path.Dir(items[0].location)); err != nil {
-		return err
 	}
 	if group.phase == "whole" {
 		if err := move.writeNameReceipt(ctx, group, "renaming"); err != nil {

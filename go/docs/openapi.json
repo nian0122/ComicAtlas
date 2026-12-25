@@ -21,7 +21,8 @@
     { "name": "Exports" },
     { "name": "Files" },
     { "name": "AI" },
-    { "name": "Online" }
+    { "name": "Online" },
+    { "name": "Anime" }
   ],
   "paths": {
     "/api/v1/comics/{id}/structure/move": {"parameters":[{"$ref":"#/components/parameters/Id"}],"put":{"tags":["Library"],"summary":"同一漫画内原子移动一组同级目录或章节","operationId":"moveComicStructure","requestBody":{"$ref":"#/components/requestBodies/StructureMove"},"responses":{"200":{"description":"新的结构版本","content":{"application/json":{"schema":{"$ref":"#/components/schemas/StructureResultResponse"}}}},"400":{"$ref":"#/components/responses/Error"},"409":{"$ref":"#/components/responses/Error"},"404":{"$ref":"#/components/responses/Error"}}}},
@@ -503,8 +504,9 @@
     },
     "/api/v1/history": {
       "get": {
-        "tags": ["Reading"], "summary": "分页读取最近阅读历史", "operationId": "listReadingHistory",
-        "parameters": [{ "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PageSize" }, { "name": "kind", "in": "query", "required": false, "schema": { "type": "string", "enum": ["local", "online"] } }],
+        "tags": ["Reading"], "summary": "分页读取最近阅读历史（本地、在线漫画与动漫混排）", "operationId": "listReadingHistory",
+        "description": "本地、在线漫画与动漫观看记录在同一分页结果中按 updated_at DESC 混排，同时间按 kind 与稳定键排序；动漫每作品只返回最近更新的一集。阅读入口与统一历史允许 GET 本接口，kind 仅接受空、local、online、anime。",
+        "parameters": [{ "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PageSize" }, { "name": "kind", "in": "query", "required": false, "schema": { "type": "string", "enum": ["local", "online", "anime"] } }],
         "responses": { "200": { "description": "阅读历史分页", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HistoryPageResponse" } } } }, "400": { "$ref": "#/components/responses/Error" } }
       }
     },
@@ -765,6 +767,167 @@
     "/api/v1/online-sources/{sourceId}/works/{workKey}/chapters/{chapterKey}/progress": {
       "get": { "tags": ["Online"], "summary": "读取在线章节阅读进度", "operationId": "getOnlineProgress", "parameters": [ { "name": "sourceId", "in": "path", "required": true, "schema": { "type": "string" } }, { "name": "workKey", "in": "path", "required": true, "schema": { "type": "string" } }, { "name": "chapterKey", "in": "path", "required": true, "schema": { "type": "string" } } ], "responses": { "200": { "description": "阅读进度，可为空", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NullableOnlineProgressResponse" } } } }, "400": { "$ref": "#/components/responses/Error" }, "503": { "$ref": "#/components/responses/Error" } } },
       "put": { "tags": ["Online"], "summary": "保存在线章节阅读进度", "operationId": "saveOnlineProgress", "parameters": [ { "name": "sourceId", "in": "path", "required": true, "schema": { "type": "string" } }, { "name": "workKey", "in": "path", "required": true, "schema": { "type": "string" } }, { "name": "chapterKey", "in": "path", "required": true, "schema": { "type": "string" } } ], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OnlineProgressRequest" } } } }, "responses": { "200": { "description": "已保存的进度", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OnlineProgressResponse" } } } }, "400": { "$ref": "#/components/responses/Error" }, "503": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/v1/anime/sources": {
+      "get": {
+        "tags": ["Anime"], "summary": "列出已启用动漫来源及设置", "operationId": "listAnimeSources",
+        "description": "按需懒启动并调用所属插件同步稳定来源后返回已启用来源；隐藏来源仍返回（由前端目录过滤），停用来源不返回；按 sortOrder 升序稳定排序（同值保持接口原顺序）。每项含 enabled/hidden/group/sortOrder；iconUrl 在 HTTP 输出边界改写为 /api/v1/anime/image/{token} 同源代理。阅读入口允许 GET。",
+        "responses": {
+          "200": { "description": "已启用动漫来源列表（含隐藏）", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeSourceListResponse" } } } }
+        }
+      }
+    },
+    "/api/v1/anime/sources/{sourceId}/home": {
+      "parameters": [{ "name": "sourceId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 200 } }],
+      "get": {
+        "tags": ["Anime"], "summary": "按分区读取动漫来源首页单页", "operationId": "getAnimeHome",
+        "description": "管理入口与阅读入口均允许 GET，并共用同一严格查询解析。仅允许 section（规范十进制 0..1000，缺省 0）与 page（规范十进制 1..1000，缺省 1），各至多一次；拒绝空值、空白、符号、前导零、非数字、重复、未知参数与越界，返回 400 VALIDATION_ERROR 且不调用服务。宿主按插件声明校验具体分区，范围内但未声明的 section 返回 400 VALIDATION_ERROR（固定安全文案，不视为宿主不可用）。响应 tabs 为全部分区标签，items 为选中分区当前页条目，page 为请求页码；宿主声明 hasNext 但 items 为空时归一化为 false，空数组输出 []。posterUrl 在 HTTP 输出边界改写为同源图片代理。",
+        "parameters": [
+          { "name": "section", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 0, "maximum": 1000, "default": 0 } },
+          { "name": "page", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "选中分区首页单页", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeHomeResponse" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "502": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/anime/manage/sources": {
+      "get": {
+        "tags": ["Anime"], "summary": "读取全部动漫来源及设置", "operationId": "listAnimeManageSources",
+        "description": "仅管理入口可访问。返回本地已保存的全部已知来源（含停用、隐藏与出错来源）及 enabled/hidden/group/sortOrder，按 sortOrder 升序稳定排序；不访问网络、不启动宿主。error 为可选安全文案；iconUrl 改写为同源代理。",
+        "responses": {
+          "200": { "description": "全部动漫来源列表", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeSourceListResponse" } } } }
+        }
+      }
+    },
+    "/api/v1/anime/manage/sources/{sourceId}": {
+      "parameters": [{ "name": "sourceId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 200 } }],
+      "patch": {
+        "tags": ["Anime"], "summary": "更新动漫来源启停、隐藏或排序", "operationId": "patchAnimeSourceSettings",
+        "description": "仅管理入口可访问。请求体至少包含 enabled、hidden、sortOrder 之一；严格拒绝未知字段、null、错误类型、尾随内容。enabled/hidden 为布尔；sortOrder 为 -1000000..1000000 的有界整数。更新独立持久化的来源设置并返回最新来源视图；未知来源 404；iconUrl 改写为同源代理。",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeSourcePatchRequest" } } } },
+        "responses": {
+          "200": { "description": "最新来源视图", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeSourceResponse" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/anime/manage/source-groups": {
+      "patch": {
+        "tags": ["Anime"], "summary": "批量设置动漫来源分组", "operationId": "patchAnimeSourceGroups",
+        "description": "仅管理入口可访问。body 为 sourceIds 与 group：1..200 个不重复的已知来源 ID；group 去首尾空白后最多 40 字，空字符串移出分组。事务内一次设置同一分组；任一来源未知返回 404 且整批不写入；成功返回 204。",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeSourceGroupRequest" } } } },
+        "responses": {
+          "204": { "description": "分组已更新" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/anime/media/detail": {
+      "post": {
+        "tags": ["Anime"], "summary": "读取动漫作品详情并保存快照", "operationId": "getAnimeMediaDetail",
+        "description": "管理入口与阅读入口均可访问（阅读入口仅允许 POST 且不接受查询参数）。body 为 sourceId 与原始作品 URL；成功时 upsert 服务端作品快照并返回 workKey，每集在 name/data/season/episode 外返回 episodeKey；posterUrl 在 HTTP 输出边界改写为同源图片代理；响应不包含线路地址或请求头。来源已停用返回 503 ANIME_SOURCE_UNAVAILABLE。",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeMediaDetailRequest" } } } },
+        "responses": {
+          "200": { "description": "动漫作品详情与稳定键", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeMediaDetailResponse" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "502": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/anime/favorites": {
+      "get": {
+        "tags": ["Anime"], "summary": "列出动漫收藏", "operationId": "listAnimeFavorites",
+        "description": "阅读入口与管理入口均允许 GET，不接受查询参数。返回全部动漫收藏视图，按 created_at DESC, source_id, work_key 排序；sourceAvailable 在查询时按来源仍存在且 enabled=1 计算（隐藏不影响可用性），来源卸载或停用仍保留快照并标不可用；posterUrl 在 HTTP 输出边界签名同源代理。",
+        "responses": {
+          "200": { "description": "动漫收藏列表", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeFavoriteListResponse" } } } },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "put": {
+        "tags": ["Anime"], "summary": "收藏动漫作品", "operationId": "putAnimeFavorite",
+        "description": "阅读入口与管理入口均允许 PUT，不接受查询参数。body 仅含 sourceId、url；校验来源存在且启用并调用详情验证与保存作品快照；首次收藏建立剧集基线（空列表也完成基线），重复收藏幂等保留 createdAt、基线与新剧集标记；详情失败不写半条收藏。成功 200 返回收藏视图，posterUrl 同源代理。",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeFavoriteRequest" } } } },
+        "responses": {
+          "200": { "description": "收藏视图", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeFavoriteResponse" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "502": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/anime/favorites/{sourceId}/{workKey}": {
+      "parameters": [
+        { "name": "sourceId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 200 } },
+        { "name": "workKey", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+      ],
+      "delete": {
+        "tags": ["Anime"], "summary": "取消动漫收藏", "operationId": "deleteAnimeFavorite",
+        "description": "阅读入口与管理入口均允许 DELETE，不接受查询参数。幂等取消收藏返回 204；级联删除追踪与已知剧集，保留作品快照、观看进度与历史。非法键 404。",
+        "responses": {
+          "204": { "description": "收藏已取消" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/anime/favorites/{sourceId}/{workKey}/seen": {
+      "parameters": [
+        { "name": "sourceId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 200 } },
+        { "name": "workKey", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+      ],
+      "post": {
+        "tags": ["Anime"], "summary": "动漫收藏全部已看", "operationId": "markAnimeFavoriteSeen",
+        "description": "阅读入口与管理入口均允许 POST，不接受查询参数。把该收藏全部剧集 is_new 清 0 并返回 204；收藏不存在返回 404 ANIME_FAVORITE_NOT_FOUND。",
+        "responses": {
+          "204": { "description": "全部剧集已标为看过" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/anime/updates": {
+      "get": {
+        "tags": ["Anime"], "summary": "分页读取动漫新剧集动态", "operationId": "listAnimeUpdates",
+        "description": "仅管理入口只读；阅读入口拒绝并返回 403 READING_ACCESS_DENIED。仅返回 is_new=1 的剧集条目，按 first_seen_at DESC, source_id, work_key, episode_key 排序；page 默认 1、上限 1000000；pageSize 默认 20、范围 1..100；仅接受规范十进制且各出现一次，拒绝未知/重复/空值参数。posterUrl 在 HTTP 边界同源代理；取消收藏后条目立即移除。",
+        "parameters": [{ "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PageSize" }],
+        "responses": {
+          "200": { "description": "新剧集动态分页", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeUpdatesPageResponse" } } } },
+          "400": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/anime/progress/query": {
+      "post": {
+        "tags": ["Anime"], "summary": "查询动漫作品观看进度", "operationId": "queryAnimeProgress",
+        "description": "阅读入口与管理入口均允许 POST，不接受查询参数。body 为 sourceId、url；作品 URL 仅通过 POST body 传递，避免进入查询串与访问日志。返回该作品全部已保存进度项（含各集），无记录返回空数组。",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeProgressQueryRequest" } } } },
+        "responses": {
+          "200": { "description": "作品全部已保存进度", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeProgressListResponse" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/anime/progress": {
+      "put": {
+        "tags": ["Anime"], "summary": "保存动漫单集观看进度", "operationId": "saveAnimeProgress",
+        "description": "阅读入口与管理入口均允许 PUT，不接受查询参数。body 为 sourceId、url、episodeKey、可选 episodeTitle/episodeOrdinal、必填 positionMs/durationMs、可选 ended。校验来源存在（停用来源仍允许为已有播放会话保存）、作品快照存在与 64 位小写十六进制 episodeKey；数值为非负安全整数毫秒且不超过 7 天（604800000）；已知时长时 positionMs 超过时长按上限截断；ended=true 或 positionMs >= ceil(durationMs*0.95) 归一为 completed=true，回拖未完成位置恢复未完成但不恢复 is_new；同集 upsert，完成时清除仍被收藏的对应剧集 is_new，不自动收藏。返回保存后的进度项。",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeProgressSaveRequest" } } } },
+        "responses": {
+          "200": { "description": "保存后的进度项", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnimeProgressResponse" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
     }
   },
   "components": {
@@ -960,7 +1123,7 @@
       "ImportBatch": { "type": "object", "required": ["id", "taskId", "status", "total", "completed", "items"], "properties": { "id": { "type": "string" }, "taskId": { "type": "string" }, "status": { "$ref": "#/components/schemas/TaskStatus" }, "total": { "type": "integer", "minimum": 0, "maximum": 1000 }, "completed": { "type": "integer", "minimum": 0, "maximum": 1000 }, "items": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/components/schemas/ImportBatchItem" } } } },
       "ImportBatchResponse": { "type": "object", "required": ["data"], "properties": { "data": { "$ref": "#/components/schemas/ImportBatch" } } },
       "TaskStatus": { "type": "string", "enum": ["queued", "running", "cancelling", "cancelled", "succeeded", "failed"] },
-      "TaskType": { "type": "string", "enum": ["directory_import", "archive_import", "image_lq", "storage_refresh", "hq_release", "directory_scan", "archive_export", "video_transcode", "media_upload", "metadata_refresh", "lifecycle", "lifecycle_audit", "metadata_sync", "metadata_batch", "command_batch", "directory_move", "disk_recovery", "recovery_repair", "ai_analysis", "import_batch", "online_download", "mihon_install"] },
+    "TaskType": { "type": "string", "enum": ["directory_import", "archive_import", "image_lq", "storage_refresh", "hq_release", "directory_scan", "archive_export", "video_transcode", "media_upload", "metadata_refresh", "lifecycle", "lifecycle_audit", "metadata_sync", "metadata_batch", "command_batch", "directory_move", "disk_recovery", "recovery_repair", "ai_analysis", "import_batch", "online_download", "mihon_install", "cloudstream_install"] },
       "Failure": {
         "type": "object", "required": ["message", "action"], "additionalProperties": false,
         "properties": { "message": { "type": "string" }, "action": { "type": "string" } }
@@ -1024,7 +1187,30 @@
       "ReactionChange": { "type": "object", "required": ["targetType", "targetId", "value"], "properties": { "targetType": { "type": "string", "enum": ["comic", "chapter", "media"] }, "targetId": { "type": "string" }, "value": { "$ref": "#/components/schemas/ReactionValue" } } },
       "Favorite": { "allOf": [{ "$ref": "#/components/schemas/Reaction" }, { "type": "object", "required": ["comicId", "comicTitle", "chapterId", "pageNumber", "title", "mediaType", "contentUrl", "lastReadChapterId", "lastReadPageNumber", "previewUrl"], "properties": { "comicId": { "type": "string" }, "comicTitle": { "type": "string" }, "chapterId": { "type": ["string", "null"] }, "pageNumber": { "type": ["integer", "null"] }, "title": { "type": "string" }, "mediaType": { "type": ["string", "null"] }, "contentUrl": { "type": ["string", "null"] }, "lastReadChapterId": { "type": ["string", "null"] }, "lastReadPageNumber": { "type": ["integer", "null"] }, "previewUrl": { "type": "string" } } }] },
       "FavoritePageResponse": { "type": "object", "required": ["data"], "properties": { "data": { "type": "object", "required": ["items", "page", "pageSize", "total"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Favorite" } }, "page": { "type": "integer" }, "pageSize": { "type": "integer" }, "total": { "type": "integer" } } } } },
-      "HistoryEntry": { "type": "object", "required": ["kind", "completed", "title", "chapterTitle", "pageNumber", "updatedAt", "coverUrl"], "properties": { "kind": { "type": "string", "enum": ["local", "online"] }, "completed": { "type": "boolean", "description": "本地条目：当前位置为全书最后活动章节的最后活动媒体；在线条目固定 false" }, "comicId": { "type": "string" }, "title": { "type": "string" }, "coverUrl": { "type": "string" }, "chapterId": { "type": "string" }, "chapterTitle": { "type": "string" }, "pageNumber": { "type": "integer" }, "mediaId": { "type": "string" }, "contentUrl": { "type": "string" }, "updatedAt": { "type": "string", "format": "date-time" }, "sourceId": { "type": "string" }, "workKey": { "type": "string" }, "chapterKey": { "type": "string" } } },
+      "HistoryEntry": {
+        "type": "object",
+        "required": ["kind", "completed", "title", "chapterTitle", "pageNumber", "updatedAt", "coverUrl"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["local", "online", "anime"] },
+          "completed": { "type": "boolean", "description": "本地条目：当前位置为全书最后活动章节的最后活动媒体；在线条目固定 false；动漫条目取观看进度 completed（达到 95% 阈值或 ended=true）" },
+          "comicId": { "type": "string", "description": "仅本地条目" },
+          "title": { "type": "string" },
+          "coverUrl": { "type": "string", "description": "本地条目为本地封面路径；动漫条目由 HTTP 输出边界把作品原始封面改写为 /api/v1/anime/image/{token} 同源代理；在线条目为来源封面" },
+          "chapterId": { "type": "string", "description": "仅本地条目" },
+          "chapterTitle": { "type": "string", "description": "本地/在线为章节名；动漫为最近保存的剧集名" },
+          "pageNumber": { "type": "integer", "description": "本地/在线为页码；动漫条目固定为 0" },
+          "mediaId": { "type": "string", "description": "仅本地条目" },
+          "contentUrl": { "type": "string", "description": "仅本地条目" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "sourceId": { "type": "string", "description": "在线/动漫条目来源 ID" },
+          "workKey": { "type": "string", "description": "在线/动漫条目稳定作品键" },
+          "chapterKey": { "type": "string", "description": "仅在线条目" },
+          "workUrl": { "type": "string", "description": "仅动漫条目：原始作品 URL（工作 URL，非上游播放地址）" },
+          "episodeKey": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "仅动漫条目：剧集稳定键" },
+          "positionMs": { "type": "integer", "minimum": 0, "maximum": 604800000, "description": "仅动漫条目：最近保存的播放位置毫秒，未知时可为 0" },
+          "durationMs": { "type": "integer", "minimum": 0, "maximum": 604800000, "description": "仅动漫条目：时长毫秒，未知为 0" }
+        }
+      },
       "HistoryPageResponse": { "type": "object", "required": ["data"], "properties": { "data": { "type": "object", "required": ["items", "page", "pageSize", "total"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/HistoryEntry" } }, "page": { "type": "integer" }, "pageSize": { "type": "integer" }, "total": { "type": "integer" } } } } },
       "EmptyObject": { "type": "object", "maxProperties": 0, "additionalProperties": false },
       "ReactionBatchRequest": { "type": "object", "required": ["items"], "additionalProperties": false, "properties": { "items": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "$ref": "#/components/schemas/ReactionChange" } } } },
@@ -1203,7 +1389,220 @@
       "MihonInstallResult": { "type": "object", "required": ["taskId"], "properties": { "taskId": { "type": "string" } } },
       "MihonInstallResponse": { "type": "object", "required": ["data"], "properties": { "data": { "$ref": "#/components/schemas/MihonInstallResult" } } },
       "MihonRepositoryConfirmRequest": { "type": "object", "additionalProperties": false, "required": ["fingerprint"], "properties": { "fingerprint": { "type": "string", "minLength": 1, "maxLength": 128 } } },
-      "MihonRepositoryAddRequest": { "type": "object", "additionalProperties": false, "required": ["url"], "properties": { "url": { "type": "string", "minLength": 1, "maxLength": 2048 } } }
+      "MihonRepositoryAddRequest": { "type": "object", "additionalProperties": false, "required": ["url"], "properties": { "url": { "type": "string", "minLength": 1, "maxLength": 2048 } } },
+      "AnimeSourceItem": {
+        "type": "object",
+        "required": ["id", "pluginId", "pluginName", "name", "language", "iconUrl", "enabled", "hidden", "group", "sortOrder"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "pluginId": { "type": "string" },
+          "pluginName": { "type": "string" },
+          "name": { "type": "string" },
+          "language": { "type": "string" },
+          "iconUrl": { "type": "string", "description": "同源图片代理路径或空串，由 HTTP 输出边界改写" },
+          "error": { "type": "string", "description": "可选安全错误文案，不含上游 URL、请求头、凭据或堆栈" },
+          "enabled": { "type": "boolean" },
+          "hidden": { "type": "boolean" },
+          "group": { "type": "string", "maxLength": 40 },
+          "sortOrder": { "type": "integer", "minimum": -1000000, "maximum": 1000000 }
+        }
+      },
+      "AnimeSourceListResponse": { "type": "object", "required": ["data"], "properties": { "data": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/AnimeSourceItem" } } } } } },
+      "AnimeSourceResponse": { "type": "object", "required": ["data"], "properties": { "data": { "$ref": "#/components/schemas/AnimeSourceItem" } } },
+      "AnimeHomeTab": {
+        "type": "object",
+        "required": ["index", "name"],
+        "properties": {
+          "index": { "type": "integer", "minimum": 0, "maximum": 1000 },
+          "name": { "type": "string" }
+        }
+      },
+      "AnimeHomeItem": {
+        "type": "object",
+        "required": ["name", "url"],
+        "properties": {
+          "name": { "type": "string" },
+          "url": { "type": "string" },
+          "posterUrl": { "type": "string", "description": "同源图片代理路径" },
+          "type": { "type": "string" }
+        }
+      },
+      "AnimeHome": {
+        "type": "object",
+        "required": ["tabs", "items", "page", "hasNext"],
+        "properties": {
+          "tabs": { "type": "array", "items": { "$ref": "#/components/schemas/AnimeHomeTab" } },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/AnimeHomeItem" } },
+          "page": { "type": "integer", "minimum": 1, "maximum": 1000 },
+          "hasNext": { "type": "boolean" }
+        }
+      },
+      "AnimeHomeResponse": { "type": "object", "required": ["data"], "properties": { "data": { "$ref": "#/components/schemas/AnimeHome" } } },
+      "AnimeSourcePatchRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "hidden": { "type": "boolean" },
+          "sortOrder": { "type": "integer", "minimum": -1000000, "maximum": 1000000 }
+        },
+        "anyOf": [{ "required": ["enabled"] }, { "required": ["hidden"] }, { "required": ["sortOrder"] }]
+      },
+      "AnimeSourceGroupRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sourceIds", "group"],
+        "properties": {
+          "sourceIds": { "type": "array", "minItems": 1, "maxItems": 200, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
+          "group": { "type": "string", "maxLength": 40 }
+        }
+      },
+      "AnimeMediaDetailRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sourceId", "url"],
+        "properties": {
+          "sourceId": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "url": { "type": "string", "minLength": 1, "maxLength": 8192, "description": "原始作品 URL，仅作为 POST body 传递" }
+        }
+      },
+      "AnimeEpisode": {
+        "type": "object",
+        "required": ["name", "data"],
+        "properties": {
+          "name": { "type": "string" },
+          "data": { "type": "string", "description": "线路解析入参，不进入公开播放地址" },
+          "season": { "type": "integer" },
+          "episode": { "type": "integer" },
+          "episodeKey": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "由剧集元数据派生的稳定剧集键" }
+        }
+      },
+      "AnimeMediaDetail": {
+        "type": "object",
+        "required": ["name", "url", "workKey", "tags", "episodes"],
+        "properties": {
+          "name": { "type": "string" },
+          "url": { "type": "string" },
+          "workKey": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "sha256(sourceId + NUL + 完整原始作品 URL)" },
+          "posterUrl": { "type": "string", "description": "同源图片代理路径，原始封面不进入浏览器响应" },
+          "description": { "type": "string" },
+          "year": { "type": "integer" },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "type": { "type": "string" },
+          "episodes": { "type": "array", "items": { "$ref": "#/components/schemas/AnimeEpisode" } }
+        }
+      },
+      "AnimeMediaDetailResponse": { "type": "object", "required": ["data"], "properties": { "data": { "$ref": "#/components/schemas/AnimeMediaDetail" } } },
+      "AnimeLatestEpisode": {
+        "type": "object",
+        "required": ["key", "title"],
+        "properties": {
+          "key": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "title": { "type": "string" }
+        }
+      },
+      "AnimeFavoriteView": {
+        "type": "object",
+        "required": ["sourceId", "workKey", "url", "title", "sourceName", "sourceAvailable", "newEpisodes", "createdAt"],
+        "properties": {
+          "sourceId": { "type": "string" },
+          "workKey": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "url": { "type": "string", "description": "原始作品 URL（用于打开对应集）" },
+          "title": { "type": "string" },
+          "posterUrl": { "type": "string", "description": "同源图片代理路径" },
+          "type": { "type": "string" },
+          "sourceName": { "type": "string" },
+          "sourceAvailable": { "type": "boolean", "description": "查询时按来源仍存在且 enabled=1 计算；隐藏不影响" },
+          "newEpisodes": { "type": "integer", "minimum": 0 },
+          "lastCheckedAt": { "type": "string", "format": "date-time" },
+          "lastError": { "type": "string", "description": "固定安全文案；为空时省略" },
+          "latestEpisode": { "$ref": "#/components/schemas/AnimeLatestEpisode" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "AnimeFavoriteList": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/AnimeFavoriteView" } } } },
+      "AnimeFavoriteListResponse": { "type": "object", "required": ["data"], "properties": { "data": { "$ref": "#/components/schemas/AnimeFavoriteList" } } },
+      "AnimeFavoriteResponse": { "type": "object", "required": ["data"], "properties": { "data": { "$ref": "#/components/schemas/AnimeFavoriteView" } } },
+      "AnimeFavoriteRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sourceId", "url"],
+        "properties": {
+          "sourceId": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "url": { "type": "string", "minLength": 1, "maxLength": 8192 }
+        }
+      },
+      "AnimeUpdateItem": {
+        "type": "object",
+        "required": ["sourceId", "workKey", "url", "title", "sourceName", "sourceAvailable", "episodeKey", "episodeTitle", "ordinal", "firstSeenAt"],
+        "properties": {
+          "sourceId": { "type": "string" },
+          "workKey": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "url": { "type": "string", "description": "原始作品 URL，用于打开对应集" },
+          "title": { "type": "string" },
+          "posterUrl": { "type": "string", "description": "同源图片代理路径" },
+          "type": { "type": "string" },
+          "sourceName": { "type": "string" },
+          "sourceAvailable": { "type": "boolean" },
+          "episodeKey": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "episodeTitle": { "type": "string" },
+          "season": { "type": "integer" },
+          "episode": { "type": "integer" },
+          "ordinal": { "type": "integer", "minimum": 0 },
+          "firstSeenAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "AnimeUpdatesPage": {
+        "type": "object",
+        "required": ["items", "total", "page", "pageSize"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/AnimeUpdateItem" } },
+          "total": { "type": "integer", "minimum": 0 },
+          "page": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+          "pageSize": { "type": "integer", "minimum": 1, "maximum": 100 }
+        }
+      },
+      "AnimeUpdatesPageResponse": { "type": "object", "required": ["data"], "properties": { "data": { "$ref": "#/components/schemas/AnimeUpdatesPage" } } },
+      "AnimeProgressItem": {
+        "type": "object",
+        "required": ["episodeKey", "episodeTitle", "episodeOrdinal", "positionMs", "durationMs", "completed", "updatedAt"],
+        "properties": {
+          "episodeKey": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "episodeTitle": { "type": "string" },
+          "episodeOrdinal": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+          "positionMs": { "type": "integer", "minimum": 0, "maximum": 604800000 },
+          "durationMs": { "type": "integer", "minimum": 0, "maximum": 604800000 },
+          "completed": { "type": "boolean" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "AnimeProgressResponse": { "type": "object", "required": ["data"], "properties": { "data": { "$ref": "#/components/schemas/AnimeProgressItem" } } },
+      "AnimeProgressList": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/AnimeProgressItem" } } } },
+      "AnimeProgressListResponse": { "type": "object", "required": ["data"], "properties": { "data": { "$ref": "#/components/schemas/AnimeProgressList" } } },
+      "AnimeProgressQueryRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sourceId", "url"],
+        "properties": {
+          "sourceId": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "url": { "type": "string", "minLength": 1, "maxLength": 8192, "description": "原始作品 URL，仅通过 POST body 传递" }
+        }
+      },
+      "AnimeProgressSaveRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sourceId", "url", "episodeKey", "positionMs", "durationMs"],
+        "properties": {
+          "sourceId": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "url": { "type": "string", "minLength": 1, "maxLength": 8192 },
+          "episodeKey": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "episodeTitle": { "type": "string", "maxLength": 500 },
+          "episodeOrdinal": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+          "positionMs": { "type": "integer", "minimum": 0, "maximum": 604800000, "description": "播放位置毫秒；非负安全整数，最大 7 天" },
+          "durationMs": { "type": "integer", "minimum": 0, "maximum": 604800000, "description": "时长毫秒，未知为 0" },
+          "ended": { "type": "boolean", "default": false }
+        }
+      }
     }
   }
 }

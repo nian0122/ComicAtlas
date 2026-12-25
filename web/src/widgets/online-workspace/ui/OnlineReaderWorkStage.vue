@@ -4,12 +4,13 @@ import { RouterLink, useRouter } from 'vue-router'
 import { RecycleScroller } from 'vue-virtual-scroller'
 import type { OnlineChapter, OnlineMangaSummary, OnlineSource, SourceIdentity } from '@/entities/online-source'
 import { languageLabel, onlineCoverUrl } from '@/entities/online-source'
-import { useOnlineFavorites } from '@/entities/online-favorite'
 import { historyApi, type HistoryEntry } from '@/entities/history'
 import { AppButton } from '@/shared/ui/button'
-import { AppSearch } from '@/shared/ui/search'
-import { RetryImage } from '@/shared/ui/reading'
+import { ChapterToolbar } from '@/shared/ui/chapter-browser'
+import { ReadingIcon, RetryImage } from '@/shared/ui/reading'
 import { useWorkDetail } from '../model/use-work-detail'
+import { useMarkWorkSeen } from '../model/use-mark-work-seen'
+import { useWorkFavorite } from '../model/use-work-favorite'
 import type { OnlineSurface } from '../model/surface'
 import OnlineChapterRow from './OnlineChapterRow.vue'
 import OnlineIcon from './OnlineIcon.vue'
@@ -28,7 +29,6 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ close: [] }>()
 const router = useRouter()
-const favorites = useOnlineFavorites()
 
 const {
   selectedWork,
@@ -36,19 +36,23 @@ const {
   chapters,
   detailLoading,
   detailError,
+  chapterImports,
+  importsLoading,
+  importsError,
   bindingError,
   activeBinding,
   genres,
   openWork,
   retryDetail,
+  retryImports,
 } = useWorkDetail({ downloads: false })
 
 const expanded = ref(false)
 const descriptionEl = ref<HTMLElement>()
 const descriptionLong = ref(false)
 const chapterQuery = ref('')
+const searchOpen = ref(false)
 const reverse = ref(false)
-const seenRequested = ref(false)
 const topCta = ref<HTMLElement>()
 const showStickyCta = ref(false)
 const onlineProgress = ref<Extract<HistoryEntry, { kind: 'online' }> | null>(null)
@@ -134,10 +138,23 @@ const sourceExtension = computed(() => props.identity?.extensionName || '')
 const workKey = computed(() => selectedWork.value?.workKey ?? props.work.workKey)
 const stamp = computed(() => (sourceLabel.value || '来源').slice(0, 1))
 const byline = computed(() => [author.value, status.value].filter(Boolean).join(' · '))
-const favorite = computed(() => favorites.isFavorite(props.sourceId, workKey.value))
-const favoritePending = computed(() => favorites.isPending(props.sourceId, workKey.value))
-const favoriteItem = computed(() =>
-  favorites.items.find((item) => item.sourceId === props.sourceId && item.workKey === workKey.value),
+const {
+  favorite,
+  favoritePending,
+  toggle: toggleFavorite,
+  message: favoriteMessage,
+  messageError: favoriteMessageError,
+} = useWorkFavorite(() => ({
+  sourceId: props.sourceId,
+  sourceName: sourceLabel.value,
+  workKey: workKey.value,
+  title: title.value,
+  author: author.value,
+  cover: props.work.cover || '',
+}))
+useMarkWorkSeen(
+  () => props.sourceId,
+  () => workKey.value,
 )
 const readerLink = computed(() => {
   const chapter = startChapter.value
@@ -159,27 +176,6 @@ watch(
   },
   { immediate: true },
 )
-
-watch(
-  () => favoriteItem.value?.newChapters ?? 0,
-  (count) => {
-    if (count <= 0 || !favoriteItem.value || seenRequested.value) return
-    seenRequested.value = true
-    void favorites.seen(props.sourceId, workKey.value)
-  },
-  { immediate: true },
-)
-
-function toggleFavorite() {
-  void favorites.toggle({
-    sourceId: props.sourceId,
-    workKey: workKey.value,
-    title: title.value || workKey.value,
-    author: author.value,
-    cover: props.work.cover || '',
-    sourceName: sourceLabel.value,
-  })
-}
 
 function readChapter(chapter: OnlineChapter) {
   if (!props.sourceId || !workKey.value) return
@@ -240,7 +236,7 @@ function readChapter(chapter: OnlineChapter) {
               class="app-button app-button--primary reader-start"
               data-testid="online-start"
             >
-              {{ startLabel }}
+              <ReadingIcon name="play" :size="16" />{{ startLabel }}
             </RouterLink>
             <span v-else class="app-button app-button--primary reader-start is-disabled" aria-disabled="true"
               >暂无章节</span
@@ -266,12 +262,12 @@ function readChapter(chapter: OnlineChapter) {
           {{ progressError }}<AppButton variant="text" @click="loadOnlineProgress">重试</AppButton>
         </p>
         <p
-          v-if="favorites.message"
+          v-if="favoriteMessage"
           class="reader-favorite-status"
-          :class="{ 'is-error': favorites.messageError }"
-          :role="favorites.messageError ? 'alert' : 'status'"
+          :class="{ 'is-error': favoriteMessageError }"
+          :role="favoriteMessageError ? 'alert' : 'status'"
         >
-          {{ favorites.message }}
+          {{ favoriteMessage }}
         </p>
         <p v-if="activeBinding" class="reader-binding">
           已在本地书库 · <RouterLink :to="`/comic/${encodeURIComponent(activeBinding.comicId)}`">去本地阅读</RouterLink>
@@ -282,7 +278,7 @@ function readChapter(chapter: OnlineChapter) {
             {{ detail.description }}
           </p>
           <AppButton v-if="descriptionLong" variant="text" :aria-expanded="expanded" @click="expanded = !expanded">
-            {{ expanded ? '收起简介' : '展开简介' }}
+            {{ expanded ? '收起简介' : '展开简介' }}<ReadingIcon name="down" :size="14" />
           </AppButton>
         </template>
         <div v-if="genres.length" class="reader-tags">
@@ -291,17 +287,18 @@ function readChapter(chapter: OnlineChapter) {
       </aside>
 
       <section class="reader-chapters" aria-label="在线章节目录">
-        <header class="reader-chapters-head">
-          <h2>
-            章节目录 <span>{{ chapters.length }}</span>
-          </h2>
-        </header>
-        <div class="reader-chapter-tools">
-          <AppSearch v-model="chapterQuery" label="搜索章节" placeholder="搜索章节" data-testid="work-chapter-search" />
-          <AppButton variant="text" class="reader-chapter-sort" @click="reverse = !reverse"
-            >{{ reverse ? '最新在前' : '最早在前' }}<OnlineIcon name="down" :size="13"
-          /></AppButton>
-        </div>
+        <ChapterToolbar
+          v-model:query="chapterQuery"
+          v-model:reverse="reverse"
+          v-model:search-open="searchOpen"
+          :count="chapters.length"
+          search-test-id="work-chapter-search"
+          search-panel-id="online-chapter-search"
+        />
+        <p v-if="importsLoading" class="reader-import-note" role="status">正在读取下载状态…</p>
+        <p v-else-if="importsError" class="reader-import-note is-error" role="alert">
+          {{ importsError }}<AppButton variant="text" @click="retryImports()">重试</AppButton>
+        </p>
 
         <RecycleScroller
           v-if="visibleChapters.length"
@@ -316,7 +313,7 @@ function readChapter(chapter: OnlineChapter) {
               :chapter="item"
               :position="item.position"
               :selected="false"
-              :imported="undefined"
+              :imported="chapterImports[item.key]"
               :current="item.key === progressChapter?.key"
               :current-page="onlineProgress?.pageNumber"
               surface="reader"
@@ -524,47 +521,18 @@ function readChapter(chapter: OnlineChapter) {
 .reader-chapters {
   min-width: 0;
 }
-.reader-chapters-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--atlas-line);
-}
-.reader-chapters-head h2 {
-  margin: 0;
-  color: var(--atlas-text);
-  font-family: var(--reader-display-font);
-  font-size: 20px;
-  font-weight: 400;
-  letter-spacing: 0.06em;
-}
-.reader-chapters-head h2 span {
-  margin-left: 6px;
+.reader-import-note {
+  margin: 8px 0 0;
   color: var(--atlas-faint);
-  font-family: 'Noto Sans SC', sans-serif;
-  font-size: 11px;
+  font-size: 10.5px;
   letter-spacing: 0.06em;
-  font-variant-numeric: tabular-nums;
 }
-.reader-chapter-tools {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin: 14px 0 0;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--atlas-line);
+.reader-import-note.is-error {
+  color: var(--atlas-error);
 }
-.reader-chapter-tools :deep(.atlas-search) {
-  flex: 0 1 300px;
-}
-.reader-chapter-sort {
+.reader-import-note .app-button {
+  margin-left: 4px;
   min-height: 44px;
-  margin-left: auto;
-  color: var(--atlas-muted);
-  font-size: 11px;
-  letter-spacing: 0.08em;
 }
 .reader-chapter-list {
   margin-top: 4px;
@@ -659,13 +627,6 @@ function readChapter(chapter: OnlineChapter) {
   }
   .reader-chapters {
     margin-top: 24px;
-  }
-  .reader-chapter-tools {
-    flex-wrap: wrap;
-  }
-  .reader-chapter-tools :deep(.atlas-search) {
-    flex: 1 1 100%;
-    max-width: none;
   }
 }
 </style>

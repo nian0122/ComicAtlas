@@ -5,6 +5,7 @@ import (
 	lifecycledomain "comicatlas.local/backend/internal/modules/lifecycle/domain"
 	"path"
 	"sort"
+	"strings"
 )
 
 func directoryBindings(value DirectoryInventory, chapters map[string]string) ([]*directoryBinding, map[string]bool, error) {
@@ -149,6 +150,28 @@ func directoryApplyTrash(value DirectoryInventory, bindings []*directoryBinding,
 		covered[key] = true
 		delete(resolved, entry.ID)
 		for _, file := range resolution.Journal.Files {
+			if file.Source.Directory {
+				prefix := file.Source.Path + "/"
+				for _, binding := range bindings {
+					if binding.EntryID != "" || !binding.hidden || binding.MediaID == "" || !strings.HasPrefix(binding.OriginalSource, prefix) {
+						continue
+					}
+					if entry.TargetType == "chapter" && binding.chapter != entry.TargetID || entry.TargetType == "media" && binding.MediaID != entry.TargetID {
+						continue
+					}
+					missing := file.Missing || binding.Availability == "missing"
+					binding.EntryID = entry.ID
+					absent[binding.OriginalSource] = true
+					binding.PhysicalSource = lifecycledomain.RetainedPath(entry.ID, binding.OriginalSource)
+					binding.file = DirectoryStoredFile{Path: binding.PhysicalSource, Size: binding.file.Size}
+					binding.Availability = "required"
+					if missing {
+						binding.Availability = "missing"
+						absent[binding.PhysicalSource] = true
+					}
+				}
+				continue
+			}
 			binding := sources[file.Source.Path]
 			if binding == nil || !binding.hidden || binding.EntryID != "" || binding.MediaID == "" || entry.TargetType == "chapter" && binding.chapter != entry.TargetID || entry.TargetType == "media" && binding.MediaID != entry.TargetID || file.Source.Size != binding.file.Size {
 				return nil, ErrManifest

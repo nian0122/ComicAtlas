@@ -30,6 +30,10 @@ const handshakeTimeout = 10 * time.Second
 // hostClientBaseTimeout 是不做挑战求解时控制请求的基线超时。
 const hostClientBaseTimeout = 30 * time.Second
 
+// hostImageTimeout 是图片流的整体上限。来源图片可能是慢速 CDN 上的大文件，
+// 控制请求的 30s 总超时只适合元数据；图片流另用原站读超时与请求取消兜底。
+const hostImageTimeout = 10 * time.Minute
+
 // hostClientTimeout 让控制请求超时覆盖求解耗时：求解默认 60s、最长 180s，
 // 固定 30s 会让求解期间的宿主请求先被客户端取消。
 func hostClientTimeout(challengeTimeout time.Duration) time.Duration {
@@ -37,13 +41,14 @@ func hostClientTimeout(challengeTimeout time.Duration) time.Duration {
 }
 
 type Client struct {
-	mutex    sync.Mutex
-	launcher Launcher
-	request  LaunchRequest
-	process  Process
-	baseURL  string
-	protocol int
-	http     *http.Client
+	mutex       sync.Mutex
+	launcher    Launcher
+	request     LaunchRequest
+	process     Process
+	baseURL     string
+	protocol    int
+	http        *http.Client
+	imageClient *http.Client
 }
 
 // New 创建客户端；同一实例复用一个宿主进程。
@@ -93,6 +98,7 @@ func (client *Client) Start(ctx context.Context) error {
 		client.baseURL = "http://127.0.0.1:" + strconv.Itoa(value.Port)
 		client.protocol = value.Protocol
 		client.http = &http.Client{Timeout: hostClientTimeout(client.request.ChallengeTimeout)}
+		client.imageClient = &http.Client{Timeout: hostImageTimeout}
 		go drain(process.Stderr())
 		go client.watch(process)
 		return nil
@@ -431,7 +437,7 @@ func (client *Client) openPage(ctx context.Context, target string) (domain.Mihon
 		return domain.MihonPageStream{}, http.StatusBadRequest, err
 	}
 	request.Header.Set("X-ComicAtlas-Token", client.request.Token)
-	response, err := client.http.Do(request)
+	response, err := client.imageClient.Do(request)
 	if err != nil {
 		return domain.MihonPageStream{}, http.StatusBadGateway, err
 	}

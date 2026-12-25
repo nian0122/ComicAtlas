@@ -10,7 +10,7 @@ export const localReaderProvider: ReaderDataProvider = {
   loadChapter: (chapterId, signal) => readerApi.chapter(chapterId, signal),
   async loadProgress(_chapterId, comicId) {
     const data = await historyApi.get(comicId)
-    return data ? { chapterId: data.chapterId, mediaId: data.mediaId ?? null, pageNumber: data.pageNumber } : null
+    return data ? { chapterId: data.chapterId, mediaId: data.mediaId, pageNumber: data.pageNumber } : null
   },
   async saveProgress(value) {
     await useHistoryStore().recordProgress(value.comicId, value.chapterId, value.mediaId)

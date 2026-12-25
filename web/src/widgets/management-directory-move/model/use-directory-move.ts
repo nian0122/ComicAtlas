@@ -3,6 +3,8 @@ import { directoryMoveApi, type DirectoryTarget, type DirectoryResults } from '@
 import { directoryMoveCommands } from '@/features/move-directory'
 import { taskApi, type Task } from '@/entities/task'
 import { getApiErrorMessage } from '@/shared/api/http'
+import { createActivePolling } from '@/shared/lib/active-polling'
+import { randomUUID } from '@/shared/lib/uuid'
 
 export function useDirectoryMove(
   props: { targets: DirectoryTarget[]; taskId: string },
@@ -63,7 +65,7 @@ export function useDirectoryMove(
     error.value = ''
     notice.value = ''
     try {
-      if (!key.value) key.value = crypto.randomUUID()
+      if (!key.value) key.value = randomUUID()
       const created = await directoryMoveCommands.create(targets.value, key.value)
       if (created.type !== 'directory_move') throw new Error('受理响应不是移出任务')
       task.value = created
@@ -115,13 +117,15 @@ export function useDirectoryMove(
     if (task.value) await refresh()
   }
   void boot()
-  const timer = window.setInterval(() => {
-    if (!disposed && !document.hidden && !busy.value && !loading.value && active(task.value)) void refresh()
-  }, 2000)
+  const polling = createActivePolling(
+    () => refresh(),
+    () => !disposed && !busy.value && !loading.value && active(task.value),
+  )
+  polling.start()
   onBeforeUnmount(() => {
     disposed = true
     ++generation
-    window.clearInterval(timer)
+    polling.stop()
   })
   return {
     targets,

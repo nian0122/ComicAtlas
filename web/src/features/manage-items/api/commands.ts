@@ -64,6 +64,14 @@ export interface StructureNodeResult {
 }
 export type BatchOperation = 'image_lq' | 'metadata_refresh' | 'video_transcode' | 'comic_trash' | 'hq_release'
 export type TrashOperation = 'trash_restore' | 'trash_purge'
+/** 后端一次回收选集最多处理的条目数；超过时前端要求先缩小搜索范围。 */
+export const TRASH_SELECTION_LIMIT = 10_000
+export interface TrashFilter {
+  keyword?: string
+}
+/** 回收条目选集：显式 ID，或按当前搜索条件跨页选择并可排除个别条目。 */
+export type TrashSelection =
+  { mode: 'ids'; ids: string[] } | { mode: 'filter'; filter: TrashFilter; excludedIds?: string[] }
 export interface TargetFilter {
   keyword?: string
   comicId?: string
@@ -81,7 +89,7 @@ export type BatchRequest =
   | { operation: 'image_lq'; selection: { mode: 'ids'; ids: string[] }; lq?: { force: boolean } }
   | { operation: Exclude<BatchOperation, 'image_lq'>; selection: { mode: 'ids'; ids: string[] } }
   | { operation: 'chapter_trash' | 'media_trash'; targetSelection: TargetSelection }
-  | { operation: TrashOperation; trashSelection: { mode: 'ids'; ids: string[] } }
+  | { operation: TrashOperation; trashSelection: TrashSelection }
 export function requiresBatchConfirmation(operation: BatchRequest['operation']) {
   return ['hq_release', 'comic_trash', 'chapter_trash', 'media_trash', 'trash_restore', 'trash_purge'].includes(
     operation,

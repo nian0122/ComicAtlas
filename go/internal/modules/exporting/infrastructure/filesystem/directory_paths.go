@@ -47,12 +47,6 @@ func (move *directoryExecution) mkdirParents(name string) error {
 			return err
 		}
 		move.createdDirs[directory] = true
-		if err = move.files.syncDirectory(directory); err != nil {
-			return err
-		}
-		if err = move.files.syncDirectory(path.Dir(directory)); err != nil {
-			return err
-		}
 	}
 	return nil
 }
@@ -130,7 +124,7 @@ func (move *directoryExecution) rename(ctx context.Context, source, target strin
 	return nil
 }
 
-func (move *directoryExecution) syncParents(names map[string]bool) error {
+func (move *directoryExecution) checkParents(names map[string]bool) error {
 	for name := range names {
 		for {
 			info, err := move.entry(name)
@@ -140,9 +134,6 @@ func (move *directoryExecution) syncParents(names map[string]bool) error {
 			if info != nil {
 				if !info.IsDir() {
 					return exportdomain.ErrSource
-				}
-				if err = move.files.syncDirectory(name); err != nil {
-					return err
 				}
 				break
 			}

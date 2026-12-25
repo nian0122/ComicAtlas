@@ -18,9 +18,6 @@ func (service *Service) Restore(ctx context.Context, request domain.RestoreReque
 		return receipt, err
 	}
 	defer closeResult(&result, work.Close)
-	if len(roots) != 1 {
-		return receipt, domain.ErrValidation
-	}
 	manifest, err := service.Verify(ctx, roots[0])
 	if err != nil {
 		return receipt, err
@@ -38,29 +35,8 @@ func (service *Service) Restore(ctx context.Context, request domain.RestoreReque
 	if err := index.Each(ctx, func(entry domain.Entry) error { return work.ImportEntry(ctx, source.Root(), entry) }); err != nil {
 		return receipt, err
 	}
-	info, err := service.databases.Inspect(ctx, filepath.Join(work.Root(), filepath.FromSlash(domain.DatabasePath)))
-	if err != nil {
+	if err := service.verifyTail(ctx, source, index, manifest, work.Root()); err != nil {
 		return receipt, err
-	}
-	if info != manifest.Database {
-		return receipt, domain.ErrInvalid
-	}
-	if err := source.CheckExtra(ctx, index); err != nil {
-		return receipt, err
-	}
-	object, err := source.Measure(ctx, domain.CatalogPath)
-	if err != nil {
-		return receipt, err
-	}
-	if object != manifest.Catalog {
-		return receipt, domain.ErrInvalid
-	}
-	again, err := source.Manifest(ctx)
-	if err != nil {
-		return receipt, err
-	}
-	if again != manifest {
-		return receipt, domain.ErrInvalid
 	}
 	receipt = domain.RestoreReceipt{Format: "comicatlas-restore", Version: domain.Version, BackupID: manifest.ID, RestoredAt: time.Now().UTC().Format(time.RFC3339Nano), Database: manifest.Database, Summary: manifest.Summary}
 	if err := work.WriteReceipt(ctx, receipt); err != nil {

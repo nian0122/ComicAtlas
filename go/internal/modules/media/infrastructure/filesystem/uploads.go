@@ -1,7 +1,6 @@
 package filesystem
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -12,7 +11,6 @@ import (
 
 	mediaports "comicatlas.local/backend/internal/modules/media/application/ports"
 	mediadomain "comicatlas.local/backend/internal/modules/media/domain"
-	"comicatlas.local/backend/internal/platform/diskspace"
 )
 
 var _ mediaports.UploadStorage = (*Storage)(nil)
@@ -23,7 +21,7 @@ func uploadDirectory(id string) (string, error) {
 	}
 	return "staging/uploads/" + id, nil
 }
-func (storage *Storage) ReceiveUploadPart(ctx context.Context, id string, file mediadomain.UploadFile, extent mediadomain.UploadRange, input io.Reader, previous *mediadomain.UploadPart) (part mediadomain.UploadPart, err error) {
+func (storage *Storage) ReceiveUploadPart(ctx context.Context, id string, file mediadomain.UploadFile, extent mediadomain.UploadRange, input io.Reader) (part mediadomain.UploadPart, err error) {
 	part = mediadomain.UploadPart{FileID: file.ID, Part: extent.Part, Size: extent.Length}
 	if !mediadomain.UploadID(file.ID, "uf_") || extent.Total != file.Size || extent.Start != int64(extent.Part)*mediadomain.UploadChunkBytes {
 		return part, mediadomain.ErrUploadValidation
@@ -71,12 +69,7 @@ func (storage *Storage) ReceiveUploadPart(ctx context.Context, id string, file m
 		return part, mediadomain.ErrUploadIO
 	}
 	buffer := make([]byte, 256<<10)
-	old := make([]byte, len(buffer))
 	limited := uploadReader{ctx: ctx, reader: io.LimitReader(input, extent.Length+1)}
-	compare := previous != nil
-	if compare && previous.Size != extent.Length {
-		return part, mediadomain.ErrUploadContentChanged
-	}
 	var written int64
 	for {
 		if err := ctx.Err(); err != nil {
@@ -90,14 +83,6 @@ func (storage *Storage) ReceiveUploadPart(ctx context.Context, id string, file m
 		if count > 0 {
 			if written+int64(count) > extent.Length {
 				return part, mediadomain.ErrUploadValidation
-			}
-			if compare {
-				if _, err = output.ReadAt(old[:count], extent.Start+written); err != nil {
-					return part, mediadomain.ErrUploadIO
-				}
-				if !bytes.Equal(old[:count], buffer[:count]) {
-					return part, mediadomain.ErrUploadContentChanged
-				}
 			}
 			chunk := buffer[:count]
 			for len(chunk) > 0 {
@@ -122,14 +107,6 @@ func (storage *Storage) ReceiveUploadPart(ctx context.Context, id string, file m
 	if written != extent.Length {
 		return part, mediadomain.ErrUploadValidation
 	}
-	if err = output.Sync(); err != nil {
-		return part, mediadomain.ErrUploadIO
-	}
-	if created {
-		if err = storage.syncDirectory(parent); err != nil {
-			return part, mediadomain.ErrUploadIO
-		}
-	}
 	return part, nil
 }
 
@@ -143,16 +120,6 @@ func (reader uploadReader) Read(buffer []byte) (int, error) {
 		return 0, err
 	}
 	return reader.reader.Read(buffer)
-}
-func (storage *Storage) UploadSpace(ctx context.Context) (mediadomain.UploadSpace, error) {
-	if err := ctx.Err(); err != nil {
-		return mediadomain.UploadSpace{}, err
-	}
-	space, err := diskspace.Measure(storage.root.Name())
-	if err != nil {
-		return mediadomain.UploadSpace{}, mediadomain.ErrUploadIO
-	}
-	return mediadomain.UploadSpace{Total: space.Total, Available: space.Available}, nil
 }
 func (storage *Storage) RemoveUpload(ctx context.Context, session mediadomain.UploadSession) error {
 	if session.Status != "cancelled" && session.Status != "expired" {
@@ -181,9 +148,6 @@ func (storage *Storage) RemoveUpload(ctx context.Context, session mediadomain.Up
 		if err := storage.root.Remove(file.Path); err != nil {
 			return err
 		}
-		if err := storage.syncDirectory(path.Dir(file.Path)); err != nil {
-			return err
-		}
 	}
 	return nil
 }
@@ -207,5 +171,5 @@ func (storage *Storage) removeUploadStage(ctx context.Context, id string) error 
 	if err != nil {
 		return mediadomain.ErrUploadIO
 	}
-	return storage.syncDirectory("staging/uploads")
+	return nil
 }

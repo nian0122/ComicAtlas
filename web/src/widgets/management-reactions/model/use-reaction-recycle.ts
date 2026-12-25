@@ -10,6 +10,7 @@ import {
   type BatchRequest,
 } from '@/features/manage-items'
 import { getApiErrorMessage } from '@/shared/api/http'
+import { randomUUID } from '@/shared/lib/uuid'
 import type { RecycleGroup, RecycleRequest } from './recycle'
 
 export interface RecycleGroupState {
@@ -108,7 +109,7 @@ export function useReactionRecycle(options: { writable: () => boolean; onRecycle
           targetType: group.targetType,
           preview: content.preview,
           items: content.items,
-          key: crypto.randomUUID(),
+          key: randomUUID(),
           task: null,
         })
       }

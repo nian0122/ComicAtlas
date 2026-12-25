@@ -51,23 +51,49 @@ func ResolveJava(configured string) (string, error) {
 	return path, nil
 }
 
+// ValidateProxy 校验宿主 JVM 使用的 HTTP(S) 代理：只接受无凭据、无路径/查询/片段的地址与 1..65535 端口。
+func ValidateProxy(proxy *url.URL) error {
+	if proxy == nil {
+		return nil
+	}
+	if proxy.User != nil || proxy.Hostname() == "" || proxy.Opaque != "" ||
+		(proxy.Scheme != "http" && proxy.Scheme != "https") ||
+		proxy.RawQuery != "" || proxy.ForceQuery || proxy.Fragment != "" ||
+		(proxy.Path != "" && proxy.Path != "/") {
+		return ErrInvalid
+	}
+	if port := proxy.Port(); port != "" {
+		number, err := strconv.Atoi(port)
+		if err != nil || number < 1 || number > 65535 {
+			return ErrInvalid
+		}
+	}
+	return nil
+}
+
+// proxyArguments 构造 JVM 系统代理属性；非法代理不输出任何属性，避免把凭据带入命令行。
+func proxyArguments(proxy *url.URL) []string {
+	if proxy == nil || ValidateProxy(proxy) != nil {
+		return nil
+	}
+	port := proxy.Port()
+	if port == "" {
+		port = "80"
+		if proxy.Scheme == "https" {
+			port = "443"
+		}
+	}
+	return []string{
+		"-Dhttp.proxyHost=" + proxy.Hostname(),
+		"-Dhttp.proxyPort=" + port,
+		"-Dhttps.proxyHost=" + proxy.Hostname(),
+		"-Dhttps.proxyPort=" + port,
+	}
+}
+
 func javaArguments(tmpDirectory, jarPath string, proxy *url.URL) []string {
 	arguments := []string{"-Djava.io.tmpdir=" + tmpDirectory}
-	if proxy != nil {
-		port := proxy.Port()
-		if port == "" {
-			port = "80"
-			if proxy.Scheme == "https" {
-				port = "443"
-			}
-		}
-		arguments = append(arguments,
-			"-Dhttp.proxyHost="+proxy.Hostname(),
-			"-Dhttp.proxyPort="+port,
-			"-Dhttps.proxyHost="+proxy.Hostname(),
-			"-Dhttps.proxyPort="+port,
-		)
-	}
+	arguments = append(arguments, proxyArguments(proxy)...)
 	return append(arguments, "-jar", jarPath)
 }
 
@@ -93,24 +119,33 @@ func StartHost(request HostRequest) (*Host, error) {
 		!filepath.IsAbs(request.DataDirectory) || strings.TrimSpace(request.Token) == "" {
 		return nil, ErrInvalid
 	}
-	if request.Proxy != nil {
-		if request.Proxy.User != nil || request.Proxy.Hostname() == "" ||
-			request.Proxy.Scheme != "http" && request.Proxy.Scheme != "https" {
-			return nil, ErrInvalid
-		}
-		if port := request.Proxy.Port(); port != "" {
-			number, err := strconv.Atoi(port)
-			if err != nil || number < 1 || number > 65535 {
-				return nil, ErrInvalid
-			}
-		}
+	if err := ValidateProxy(request.Proxy); err != nil {
+		return nil, err
 	}
+	if host, err := startHostProcess("", request.JavaPath, javaArguments(filepath.Join(request.DataDirectory, "tmp"), request.JarPath, request.Proxy), hostEnvironment(request), request.DataDirectory); err != nil {
+		return nil, err
+	} else {
+		return host, nil
+	}
+}
+
+// hostCommand 构造 JVM 命令；processName 非空时作为 argv[0] 传给操作系统进程。
+func hostCommand(processName, javaPath string, arguments []string) *exec.Cmd {
+	command := exec.Command(javaPath, arguments...)
+	if processName != "" {
+		command.Args[0] = processName
+	}
+	return command
+}
+
+// startHostProcess 启动受监管的 JVM 子进程并接管输出管道；调用方负责参数与环境校验。
+func startHostProcess(processName, javaPath string, arguments, environment []string, dataDirectory string) (*Host, error) {
 	// JVM 启动前工作目录必须已存在；新数据卷上宿主和下载器都可能先被调用。
-	if err := os.MkdirAll(request.DataDirectory, 0o750); err != nil {
+	if err := os.MkdirAll(dataDirectory, 0o750); err != nil {
 		return nil, fmt.Errorf("%w: 无法创建扩展宿主工作目录", ErrStart)
 	}
 	// /tmp 在容器里通常为 noexec，扩展的本地库（如 zstd）需要可执行目录。
-	tmpDirectory := filepath.Join(request.DataDirectory, "tmp")
+	tmpDirectory := filepath.Join(dataDirectory, "tmp")
 	if err := os.MkdirAll(tmpDirectory, 0o750); err != nil {
 		return nil, fmt.Errorf("%w: 无法创建扩展宿主临时目录", ErrStart)
 	}
@@ -124,9 +159,9 @@ func StartHost(request HostRequest) (*Host, error) {
 		outWrite.Close()
 		return nil, ErrStart
 	}
-	command := exec.Command(request.JavaPath, javaArguments(tmpDirectory, request.JarPath, request.Proxy)...)
-	command.Dir = request.DataDirectory
-	command.Env = hostEnvironment(request)
+	command := hostCommand(processName, javaPath, arguments)
+	command.Dir = dataDirectory
+	command.Env = environment
 	command.Stdout, command.Stderr = outWrite, errWrite
 	tree, err := startTree(command)
 	if err != nil {

@@ -4,6 +4,7 @@ import { sidecarApi, type SidecarStatus, type SidecarResult } from '@/entities/s
 import { taskApi, type Task } from '@/entities/task'
 import { sidecarBinding, sidecarCommands } from '@/features/sync-sidecar'
 import { getApiErrorMessage } from '@/shared/api/http'
+import { randomUUID } from '@/shared/lib/uuid'
 export function useSidecar(
   props: { comicId: string; taskId: string; writable: boolean },
   accepted: (task: Task) => void,
@@ -125,7 +126,7 @@ export function useSidecar(
           return
         }
         if (['blocked', 'syncing'].includes(status.value.state)) throw new Error('当前暂不可受理新的侧车同步')
-        receipt.value = { comic: comicId.value, key: crypto.randomUUID() }
+        receipt.value = { comic: comicId.value, key: randomUUID() }
       }
       const value = await sidecarCommands.sync(receipt.value.comic, receipt.value.key)
       if (disposed) return

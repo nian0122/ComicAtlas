@@ -402,7 +402,7 @@ function choose(event: Event) {
   background: var(--atlas-control-fill-hover);
   border-color: var(--atlas-control-border-hover);
 }
-.upload-picker:focus-within {
+.upload-picker:has(input:focus-visible) {
   outline: 2px solid var(--atlas-control-focus);
   outline-offset: 3px;
 }

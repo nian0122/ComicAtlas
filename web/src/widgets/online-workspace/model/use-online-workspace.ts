@@ -19,10 +19,12 @@ import { onlineSurfaceConfig, type OnlineSurface } from './surface'
 import { buildOnlineQuery, readOnlineQuery, type OnlineQueryState } from './query'
 import { useMultiSourceSearch } from './use-multi-source-search'
 
-export function useOnlineWorkspace(surface: OnlineSurface) {
+export function useOnlineWorkspace(surface: OnlineSurface, options: { active?: () => boolean } = {}) {
   const route = useRoute()
   const router = useRouter()
   const config = onlineSurfaceConfig(surface)
+  /** 在线页切到动漫时漫画工作区只隐藏不卸载；隐藏期间不得改写路由或发起后台搜索。 */
+  const isActive = options.active ?? (() => true)
   // 来源身份来自扩展管理接口，只有管理入口有权访问；阅读面回退到字母图标，不发管理请求。
   const canLoadIdentities = surface === 'management'
   const backToWorkspace = useScopedBack(config.backPrefix)
@@ -262,16 +264,17 @@ export function useOnlineWorkspace(surface: OnlineSurface) {
     if (state.value.source) remember(state.value.source)
   })
 
-  watch([sources, sourcesLoading, sourcesError], ([list, loading, error]) => {
-    if (loading || error || !state.value.group || !list.length) return
+  watch([sources, sourcesLoading, sourcesError, () => isActive()], ([list, loading, error, active]) => {
+    if (!active || loading || error || !state.value.group || !list.length) return
     if (!list.some((source) => sourceGroupName(source) === state.value.group)) {
       void router.replace({ name: config.routeName, query: buildOnlineQuery({ ...state.value, group: '' }) })
     }
   })
 
   watch(
-    () => [state.value.work, state.value.source] as const,
-    ([work, source]) => {
+    [() => state.value.work, () => state.value.source, () => isActive()] as const,
+    ([work, source, active]) => {
+      if (!active) return
       if (work && !source) {
         void router.replace({ name: config.routeName, query: buildOnlineQuery({ ...state.value, work: '' }) })
       }
@@ -280,9 +283,9 @@ export function useOnlineWorkspace(surface: OnlineSurface) {
   )
 
   watch(
-    [() => state.value.source, () => state.value.q, scopedSources, sourcesLoading],
-    ([sourceId, keyword, list, loading]) => {
-      if (refreshingList || loading) return
+    [() => state.value.source, () => state.value.q, scopedSources, sourcesLoading, () => isActive()],
+    ([sourceId, keyword, list, loading, active]) => {
+      if (refreshingList || loading || !active) return
       if (sourceId || !keyword) return
       void searchAll(list, keyword)
     },

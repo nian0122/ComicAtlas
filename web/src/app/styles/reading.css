@@ -708,16 +708,26 @@ html:has(.ca-shell) body {
 
 /* ── 阅读器「银幕」 ── */
 
-.cinema-reader {
+.cinema-reader,
+.anime-screen-surface {
   --reader-stage: #0b0b0a;
   --reader-panel: #0e0e0d;
   --reader-bone: #f2f0ec;
   --reader-muted: #8e8b86;
   --reader-tool: #cfcbc4;
   --reader-disabled: #6b6760;
+  --reader-error: #f1a8aa;
   --reader-line: #ffffff14;
   --reader-line-soft: #ffffff0f;
-  /* 银幕控件是方角骨白铭牌：字段、下拉、开关都不用圆角，也不借阅读书架的纸色。 */
+  --reader-glass: rgba(20, 21, 25, 0.62);
+  --reader-glass-strong: rgba(22, 23, 28, 0.86);
+  --reader-glass-border: rgba(255, 255, 255, 0.16);
+  --reader-glass-line: rgba(255, 255, 255, 0.1);
+  --reader-glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+}
+
+.cinema-reader {
+  /* 银幕沿用暗色控件变量；悬浮导航与浮层使用独立的玻璃圆角样式，不借阅读书架的纸色。 */
   --atlas-radius-control: 0;
   --atlas-radius-inner: 0;
   --atlas-radius-cover: 0;
@@ -754,38 +764,64 @@ html:has(.ca-shell) body {
   --atlas-popup-shadow: 0 18px 44px #000000b3;
 }
 
-.cinema-reader .app-button--primary {
+/* 阅读端动漫银幕借用阅读器的骨白主行动与焦点；管理端保留自己的朱砂与钢灰焦点。 */
+.ca-shell .anime-screen-surface {
+  --atlas-radius-control: 0;
+  --atlas-control-focus: var(--reader-bone);
+  --atlas-control-ring: #f2f0ec1a;
+  --atlas-accent: var(--reader-bone);
+  --atlas-accent-hover: #fff;
+  --atlas-accent-soft: #ffffff14;
+  --atlas-on-accent: #141311;
+}
+
+:is(.cinema-reader, .ca-shell .anime-screen-surface) .app-button--primary {
   color: #141311;
   background: var(--reader-bone);
   border-color: var(--reader-bone);
   border-radius: 0;
 }
-.cinema-reader .app-button--primary:hover:not(:disabled) {
+:is(.cinema-reader, .ca-shell .anime-screen-surface) .app-button--primary:hover:not(:disabled) {
   background: #fff;
   border-color: #fff;
 }
 
-.ca-dialog-sheet {
+/* 阅读器浮层：暗色玻璃面板与底部设置页。 */
+.ca-dialog-sheet,
+.ca-dialog-panel {
   padding: 0;
   overflow: hidden;
+  border: 1px solid var(--reader-glass-border);
+  background: var(--reader-glass-strong);
+  color: var(--reader-bone);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.48);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  backdrop-filter: blur(24px) saturate(140%);
 }
-.ca-dialog-sheet[open] {
+.ca-dialog-sheet[open],
+.ca-dialog-panel[open] {
   display: flex;
   flex-direction: column;
 }
+.ca-dialog-handle {
+  flex: none;
+  width: 36px;
+  height: 4px;
+  margin: 8px auto 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+}
 @media (min-width: 900px) {
   .ca-dialog.ca-dialog-sheet {
-    inset: 0 0 0 auto;
-    width: 400px;
-    max-width: 400px;
-    height: 100dvh;
-    max-height: 100dvh;
+    inset: auto auto 20px 50%;
+    width: min(540px, calc(100vw - 32px));
+    max-width: none;
+    height: auto;
+    max-height: min(82dvh, 760px);
     margin: 0;
-    border-radius: 0;
-    border-width: 0 0 0 1px;
-    border-color: var(--reader-line);
-    background: var(--reader-panel);
-    animation: ca-sheet-in 180ms ease-out;
+    border-radius: 24px;
+    transform: translateX(-50%);
+    animation: ca-sheet-up 180ms cubic-bezier(0.2, 0.72, 0.2, 1);
   }
 }
 @media (max-width: 899px) {
@@ -793,29 +829,29 @@ html:has(.ca-shell) body {
     inset: auto 0 0;
     width: 100%;
     max-width: none;
-    height: 78dvh;
-    max-height: 78dvh;
+    height: auto;
+    max-height: 82dvh;
     margin: 0;
-    border-radius: 0;
+    border-radius: 24px 24px 0 0;
     border-width: 1px 0 0;
-    border-color: var(--reader-line);
-    background: var(--reader-panel);
     padding-bottom: env(safe-area-inset-bottom);
-    animation: ca-sheet-up 180ms ease-out;
+    animation: ca-sheet-up 180ms cubic-bezier(0.2, 0.72, 0.2, 1);
   }
 }
-/* 横屏手机高度不足，78dvh 只够看见一组设置；抽屉改为近全高。 */
 @media (max-width: 899px) and (max-height: 520px) and (orientation: landscape) {
   .ca-dialog.ca-dialog-sheet {
-    height: calc(100dvh - 12px);
     max-height: calc(100dvh - 12px);
   }
 }
-@keyframes ca-sheet-in {
-  from {
-    transform: translateX(12px);
-    opacity: 0.6;
-  }
+.ca-dialog.ca-dialog-panel {
+  inset: calc(72px + env(safe-area-inset-top)) auto auto 50%;
+  width: min(360px, calc(100vw - 76px));
+  height: min(64dvh, 560px);
+  max-height: calc(100dvh - 88px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  margin: 0;
+  border-radius: 24px;
+  transform: translateX(-50%);
+  animation: ca-panel-in 180ms cubic-bezier(0.2, 0.72, 0.2, 1);
 }
 @keyframes ca-sheet-up {
   from {
@@ -823,26 +859,36 @@ html:has(.ca-shell) body {
     opacity: 0.6;
   }
 }
+@keyframes ca-panel-in {
+  from {
+    transform: translate(-50%, -8px);
+    opacity: 0.6;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .ca-dialog.ca-dialog-sheet {
+  .ca-dialog.ca-dialog-sheet,
+  .ca-dialog.ca-dialog-panel {
     animation: none;
   }
 }
-.ca-dialog-sheet > header {
+.ca-dialog-sheet > header,
+.ca-dialog-panel > header {
   flex: none;
-  height: 56px;
+  height: 52px;
   margin: 0;
-  padding: 0 20px;
-  border-bottom: 1px solid var(--reader-line);
+  padding: 0 12px 0 20px;
+  border-bottom: 1px solid var(--reader-glass-line);
 }
-.ca-dialog-sheet > header h2 {
+.ca-dialog-sheet > header h2,
+.ca-dialog-panel > header h2 {
   font-family: var(--reader-display-font);
   font-size: 15px;
   font-weight: 400;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   color: var(--reader-bone);
 }
-.ca-dialog-sheet > header .ca-dialog-meta {
+.ca-dialog-sheet > header .ca-dialog-meta,
+.ca-dialog-panel > header .ca-dialog-meta {
   margin-left: auto;
   color: var(--reader-muted);
   font-size: 11.5px;
@@ -852,33 +898,36 @@ html:has(.ca-shell) body {
   min-width: 44px;
   min-height: 44px;
 }
-.ca-dialog-sheet > header .app-button {
+.ca-dialog-sheet > header .app-button,
+.ca-dialog-panel > header .app-button {
   width: 44px;
   min-width: 44px;
   height: 44px;
+  border-radius: 999px;
   color: var(--reader-muted);
 }
-.ca-dialog-sheet > header .app-button:hover {
+.ca-dialog-sheet > header .app-button:hover,
+.ca-dialog-panel > header .app-button:hover {
   color: var(--reader-bone);
   background: var(--reader-line-soft);
 }
-.cinema-reader .ca-dialog-sheet .atlas-search {
+.cinema-reader :is(.ca-dialog-sheet, .ca-dialog-panel) .atlas-search {
   min-height: 42px;
-  border-radius: 0;
-  border-color: transparent;
-  background: transparent;
-  color: var(--reader-muted);
+  border-radius: 12px;
+  border: 1px solid var(--reader-glass-line);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--reader-bone);
 }
-.cinema-reader .ca-dialog-sheet .atlas-search input {
+.cinema-reader :is(.ca-dialog-sheet, .ca-dialog-panel) .atlas-search input {
   font-size: 12.5px;
   letter-spacing: 0.04em;
 }
-.cinema-reader .ca-dialog-sheet .atlas-search > svg {
+.cinema-reader :is(.ca-dialog-sheet, .ca-dialog-panel) .atlas-search > svg {
   color: var(--reader-muted);
 }
 /* iOS 聚焦小于 16px 的输入框会强制放大页面，目录搜索在手机上保持 16px。 */
 @media (max-width: 600px) {
-  .cinema-reader .ca-dialog-sheet .atlas-search input {
+  .cinema-reader :is(.ca-dialog-sheet, .ca-dialog-panel) .atlas-search input {
     font-size: 16px;
   }
 }

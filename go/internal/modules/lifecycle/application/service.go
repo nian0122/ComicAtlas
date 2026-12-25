@@ -16,12 +16,11 @@ type Service struct {
 	repository    lifecycleports.Repository
 	files         lifecycleports.Files
 	jobs          *jobsapp.Store
-	fence         lifecycleports.FileFence
 	retentionDays int
 }
 
-func New(repository lifecycleports.Repository, files lifecycleports.Files, jobs *jobsapp.Store, fence lifecycleports.FileFence, retentionDays int) *Service {
-	return &Service{repository: repository, files: files, jobs: jobs, fence: fence, retentionDays: retentionDays}
+func New(repository lifecycleports.Repository, files lifecycleports.Files, jobs *jobsapp.Store, retentionDays int) *Service {
+	return &Service{repository: repository, files: files, jobs: jobs, retentionDays: retentionDays}
 }
 
 func (service *Service) Trash(ctx context.Context, kind, id, key string) (jobsdomain.Task, error) {
@@ -77,11 +76,6 @@ func (service *Service) submit(ctx context.Context, target lifecycledomain.Targe
 func (service *Service) Run(ctx context.Context, task jobsdomain.Task) (jobsports.Completion, error) {
 	run, cancel := context.WithTimeout(ctx, 2*time.Hour)
 	defer cancel()
-	release, err := service.fence.AcquireFileMutation(run)
-	if err != nil {
-		return jobsports.Completion{}, err
-	}
-	defer release()
 	value, err := service.repository.Run(run, task.ID)
 	if value.Operation == "purge" && value.Entry.State == "trashed" {
 		if err == nil {
@@ -107,7 +101,7 @@ func (service *Service) Run(ctx context.Context, task jobsdomain.Task) (jobsport
 			return jobsports.Completion{}, jobsdomain.NewFailure(jobsdomain.FailureLifecycle, err)
 		}
 		total = len(journal.Files)
-	} else if value.Operation == "trash" && value.Entry.Target.Type == "comic" {
+	} else if value.Operation == "trash" && value.Entry.Target.Type != "media" {
 		roots, err := lifecycledomain.TrashDirectories(value.Entry.Target)
 		if err != nil {
 			return jobsports.Completion{}, err
@@ -165,14 +159,9 @@ func (service *Service) Run(ctx context.Context, task jobsdomain.Task) (jobsport
 		completion.AfterCommit = func(parent context.Context) error {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 			defer cancel()
-			release, err := service.fence.AcquireFileMutation(cleanup)
-			if err != nil {
-				return err
-			}
-			defer release()
 			failures := make([]error, 0)
 			for _, id := range entries {
-				if err = service.files.RemoveJournal(cleanup, id); err != nil {
+				if err := service.files.RemoveJournal(cleanup, id); err != nil {
 					failures = append(failures, err)
 				}
 			}
@@ -184,11 +173,6 @@ func (service *Service) Run(ctx context.Context, task jobsdomain.Task) (jobsport
 		completion.AfterCommit = func(parent context.Context) error {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 			defer cancel()
-			release, err := service.fence.AcquireFileMutation(cleanup)
-			if err != nil {
-				return err
-			}
-			defer release()
 			return service.files.RemoveJournal(cleanup, entryID)
 		}
 	}

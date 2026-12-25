@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import ManagementIcon from './ManagementIcon.vue'
 import ManagementImage from './ManagementImage.vue'
 import type { ManagementPreviewItem } from './preview'
 
+const ManagementVideoPreview = defineAsyncComponent(() => import('./ManagementVideoPreview.vue'))
 const props = defineProps<{ items: ManagementPreviewItem[]; active: string; title: string }>()
 const emit = defineEmits<{ close: []; change: [id: string] }>()
 const dialog = ref<HTMLDialogElement>(),
@@ -28,7 +29,7 @@ function step(direction: number) {
   if (item) emit('change', item.id)
 }
 function keyboard(event: KeyboardEvent) {
-  if ((event.target as HTMLElement).tagName === 'VIDEO') return
+  if (event.target instanceof Element && event.target.closest('video, .mw-video-preview')) return
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     event.preventDefault()
     step(event.key === 'ArrowLeft' ? -1 : 1)
@@ -74,14 +75,12 @@ function keyboard(event: KeyboardEvent) {
           <p>当前媒体无法加载</p>
           <button class="mw-button" @click="failed = false">重试</button>
         </div>
-        <video
+        <ManagementVideoPreview
           v-else-if="current.mediaType === 'video'"
           :key="current.id"
           :src="current.src"
-          controls
-          playsinline
-          preload="metadata"
-          @error="failed = true"
+          :label="current.title"
+          @failed="failed = true"
         />
         <img
           v-else
@@ -159,12 +158,16 @@ function keyboard(event: KeyboardEvent) {
   padding: 20px 0;
   overflow: auto;
 }
-.mw-media-stage > img,
-.mw-media-stage > video {
+.mw-media-stage > img {
   min-width: 0;
   max-width: calc(100% - 90px);
   max-height: calc(100dvh - 210px);
   object-fit: contain;
+}
+.mw-media-stage > .mw-video-preview {
+  --mw-video-preview-max-height: calc(100dvh - 210px);
+  min-width: 0;
+  max-width: calc(100% - 90px);
 }
 .mw-media-stage > img.is-actual {
   max-width: none;

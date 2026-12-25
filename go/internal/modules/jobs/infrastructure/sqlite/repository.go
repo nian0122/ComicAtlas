@@ -154,12 +154,22 @@ func (store *sqliteRepository) Claim(ctx context.Context, lane string) (jobsdoma
 	defer tx.Rollback()
 	var id, kind, previousStage string
 	var manifest bool
-	query := "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type NOT IN('command_batch','import_batch','online_download','mihon_install','ai_analysis') ORDER BY created_at,id LIMIT 1"
+	query := "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type NOT IN('command_batch','import_batch','online_download','mihon_install','cloudstream_install','ai_analysis','lifecycle','lifecycle_audit','image_lq','video_transcode','hq_release','media_upload','metadata_batch','metadata_refresh','metadata_sync') ORDER BY created_at,id LIMIT 1"
 	switch lane {
 	case jobsdomain.LaneDownload:
-		query = "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type IN('online_download','mihon_install') ORDER BY created_at,id LIMIT 1"
+		query = "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type IN('online_download','mihon_install','cloudstream_install') ORDER BY created_at,id LIMIT 1"
 	case jobsdomain.LaneAnalysis:
 		query = "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type='ai_analysis' ORDER BY created_at,id LIMIT 1"
+	case jobsdomain.LaneLifecycle:
+		query = "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type='lifecycle' ORDER BY created_at,id LIMIT 1"
+	case jobsdomain.LaneMedia:
+		query = "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type IN('image_lq','video_transcode','hq_release','media_upload') ORDER BY created_at,id LIMIT 1"
+	case jobsdomain.LaneMetadata:
+		query = "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type IN('metadata_batch','metadata_refresh') ORDER BY created_at,id LIMIT 1"
+	case jobsdomain.LaneSidecar:
+		query = "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type='metadata_sync' ORDER BY created_at,id LIMIT 1"
+	case jobsdomain.LaneAudit:
+		query = "SELECT id,type,manifest IS NOT NULL,stage FROM tasks WHERE status='queued' AND type='lifecycle_audit' ORDER BY created_at,id LIMIT 1"
 	}
 	if err = tx.QueryRowContext(ctx, query).Scan(&id, &kind, &manifest, &previousStage); errors.Is(err, sql.ErrNoRows) {
 		return jobsdomain.Task{}, jobsdomain.ErrNotFound

@@ -7,10 +7,6 @@ import (
 	"context"
 )
 
-type DirectoryFileFence interface {
-	AcquireFileMutation(context.Context) (func(), error)
-}
-
 type DirectoryExecutionFiles interface {
 	ExecuteDirectory(context.Context, string, exportdomain.DirectoryPlanningResult, func([]exportdomain.DirectoryFileResult) error) (exportdomain.DirectoryReport, error)
 }

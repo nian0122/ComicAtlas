@@ -4,6 +4,8 @@ import { lifecycleApi, type AuditSummary, type AuditPage, type FileResultPage } 
 import { taskApi, type Task } from '@/entities/task'
 import { lifecycleCommands, repairAllowed, reportStamp } from '@/features/reconcile-lifecycle'
 import { ApiError, getApiErrorMessage } from '@/shared/api/http'
+import { createActivePolling } from '@/shared/lib/active-polling'
+import { randomUUID } from '@/shared/lib/uuid'
 export function useLifecycle(
   props: { open: boolean; entryId: string; initialState?: TrashEntry['state'] },
   accepted: (task: Task) => void,
@@ -154,7 +156,7 @@ export function useLifecycle(
     busy.value = true
     error.value = ''
     notice.value = ''
-    pendingKey.value ||= crypto.randomUUID()
+    pendingKey.value ||= randomUUID()
     try {
       const task = await lifecycleCommands.reconcile(entry.value.id, pendingKey.value)
       pendingKey.value = ''
@@ -237,14 +239,16 @@ export function useLifecycle(
     },
     { immediate: true },
   )
-  const timer = window.setInterval(() => {
-    if (props.open && running.value && !busy.value && !loading.value && !document.hidden) void refresh()
-  }, 2000)
+  const polling = createActivePolling(
+    () => refresh(),
+    () => props.open && running.value && !busy.value && !loading.value,
+  )
+  polling.start()
   onBeforeUnmount(() => {
     disposed = true
     ++generation
     ++listGeneration
-    window.clearInterval(timer)
+    polling.stop()
   })
   return {
     entries,

@@ -19,13 +19,12 @@ import (
 type UploadService struct {
 	repository mediaports.UploadRepository
 	files      mediaports.UploadStorage
-	limits     mediadomain.UploadLimits
 	slots      chan struct{}
 	locks      [32]*sync.RWMutex
 }
 
-func NewUploads(repository mediaports.UploadRepository, files mediaports.UploadStorage, limits mediadomain.UploadLimits) *UploadService {
-	value := &UploadService{repository: repository, files: files, limits: limits, slots: make(chan struct{}, 4)}
+func NewUploads(repository mediaports.UploadRepository, files mediaports.UploadStorage) *UploadService {
+	value := &UploadService{repository: repository, files: files, slots: make(chan struct{}, 4)}
 	for index := range value.locks {
 		value.locks[index] = &sync.RWMutex{}
 	}
@@ -96,11 +95,7 @@ func (service *UploadService) Create(ctx context.Context, request mediadomain.Up
 	if err != nil {
 		return value, err
 	}
-	space, err := service.files.UploadSpace(ctx)
-	if err != nil {
-		return value, err
-	}
-	id, err = service.repository.CreateUpload(ctx, value, key, string(data), space, service.limits)
+	id, err = service.repository.CreateUpload(ctx, value, key, string(data))
 	if err != nil {
 		return value, err
 	}
@@ -145,18 +140,7 @@ func (service *UploadService) Receive(ctx context.Context, id, fileID, contentRa
 	if err != nil {
 		return empty, err
 	}
-	previous, err := service.repository.UploadPart(ctx, id, fileID, extent.Part)
-	if err != nil {
-		return empty, err
-	}
-	space, err := service.files.UploadSpace(ctx)
-	if err != nil {
-		return empty, err
-	}
-	if err = mediadomain.UploadBudget(space, service.limits, 0, 2*mediadomain.UploadChunkBytes, 0); err != nil {
-		return empty, err
-	}
-	part, err := service.files.ReceiveUploadPart(ctx, id, file, extent, input, previous)
+	part, err := service.files.ReceiveUploadPart(ctx, id, file, extent, input)
 	if err != nil {
 		return empty, err
 	}

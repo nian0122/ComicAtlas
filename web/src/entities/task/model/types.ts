@@ -22,6 +22,7 @@ export const taskTypes = [
   'import_batch',
   'online_download',
   'mihon_install',
+  'cloudstream_install',
 ] as const
 export type TaskType = (typeof taskTypes)[number]
 export interface TaskFilters {

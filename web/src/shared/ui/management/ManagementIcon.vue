@@ -53,6 +53,15 @@ import {
   MoreHorizontal,
   HelpCircle,
   Settings,
+  Play,
+  Pause,
+  RotateCcw,
+  Volume1,
+  Volume2,
+  VolumeX,
+  Maximize,
+  Minimize,
+  PictureInPicture2,
 } from '@lucide/vue'
 const icons = {
   heart: Heart,
@@ -108,6 +117,15 @@ const icons = {
   menu: Menu,
   more: MoreVertical,
   moreHorizontal: MoreHorizontal,
+  play: Play,
+  pause: Pause,
+  replay: RotateCcw,
+  volumeLow: Volume1,
+  volumeHigh: Volume2,
+  volumeOff: VolumeX,
+  maximize: Maximize,
+  minimize: Minimize,
+  pip: PictureInPicture2,
 }
 withDefaults(defineProps<{ name: keyof typeof icons; size?: number }>(), { size: 17 })
 </script>

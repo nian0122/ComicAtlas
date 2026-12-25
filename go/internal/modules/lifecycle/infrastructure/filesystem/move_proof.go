@@ -73,7 +73,7 @@ func (files *Files) prepareMoveMarker(directory, id string) (string, error) {
 	}
 	defer files.root.Remove(filepath.FromSlash(temporary))
 	_, writeErr := io.WriteString(output, proof)
-	if err = errors.Join(writeErr, output.Sync(), output.Close()); err != nil {
+	if err = errors.Join(writeErr, output.Close()); err != nil {
 		return "", err
 	}
 	info, err := files.stat(temporary)
@@ -83,7 +83,7 @@ func (files *Files) prepareMoveMarker(directory, id string) (string, error) {
 	if err = relocate.WithinRoot(files.root, temporary, name, info); err != nil {
 		return "", err
 	}
-	return proof, files.syncDirectory(directory)
+	return proof, nil
 }
 
 func (files *Files) removeMoveMarker(directory, id, expected string) error {
@@ -100,7 +100,7 @@ func (files *Files) removeMoveMarker(directory, id, expected string) error {
 	if err = files.root.Remove(filepath.FromSlash(lifecycledomain.MoveMarkerPath(directory, id))); err != nil {
 		return err
 	}
-	return files.syncDirectory(directory)
+	return nil
 }
 
 func (files *Files) verifyMove(ctx context.Context, name, id string, unit lifecycledomain.MoveUnit, info os.FileInfo) error {

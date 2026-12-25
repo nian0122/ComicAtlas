@@ -20,6 +20,7 @@ import {
   type ReaderDirection,
   type ReaderFit,
   type ReaderMode,
+  type ReaderPosition,
   type ReaderPreferences,
   type ReaderQuality,
 } from '@/features/reader-navigation'
@@ -51,6 +52,7 @@ const viewport = ref<InstanceType<typeof CinemaViewport>>(),
   catalogUnavailable = ref(false),
   chapterEnd = ref(false),
   viewportWidth = ref(typeof window === 'undefined' ? 0 : window.innerWidth),
+  readerSession = ref(0),
   ready = ref(false)
 const {
   toolbar,
@@ -92,6 +94,8 @@ watch(online, (value) => {
   if (!value) onlineProviders.reset()
 })
 const fromReader = computed(() => route.query.from === 'reader')
+/** 当前在线试读实际加载的来源与作品；用于区分自身的路由同步与外部跳转。 */
+const activeOnlineWork = ref<OnlineWorkRef | null>(null)
 /** 在线阅读需要露出书名、来源与章节；来源名只取一次，失败不阻塞阅读。 */
 let loadedSourceId = ''
 watch(
@@ -179,6 +183,21 @@ const backLabel = computed(() =>
 const nextChapterTitle = computed(
   () => catalogChapters.value.find((chapter) => chapter.id === store.nextChapterId)?.title ?? '',
 )
+const sequenceTail = computed(() => store.tailChapter)
+const tailChapterOrder = computed(() => {
+  const tail = sequenceTail.value
+  return tail ? catalogChapters.value.findIndex((chapter) => chapter.id === tail.id) + 1 : 0
+})
+const stripFooterState = computed<'loading' | 'failed' | 'empty' | 'final' | null>(() => {
+  if (mode.value !== 'strip') return null
+  const tail = sequenceTail.value
+  if (!tail) return null
+  if (store.appendState === 'loading') return 'loading'
+  if (store.appendState === 'failed') return 'failed'
+  if (store.appendState === 'empty') return 'empty'
+  if (!tail.nextChapterId) return 'final'
+  return null
+})
 const markTargets = computed<ReadingMarkTarget[]>(() => {
   const targets: ReadingMarkTarget[] = []
   if (!store.supportsMarks) return targets
@@ -215,9 +234,77 @@ watch([mode, direction, fit, gap, quality], () => {
     quality: quality.value,
   })
 })
+let routeTimer: ReturnType<typeof setTimeout> | undefined
+
+function routeChapterKey() {
+  if (online.value) {
+    const source = typeof route.query.source === 'string' ? route.query.source : ''
+    const work = typeof route.query.work === 'string' ? route.query.work : ''
+    const chapter = typeof route.query.chapter === 'string' ? route.query.chapter : ''
+    return `online:${source}:${work}:${chapter}`
+  }
+  return `local:${String(route.params.chapterId ?? '')}`
+}
+
+function activeChapterKey() {
+  if (online.value) {
+    const work = activeOnlineWork.value
+    return work ? `online:${work.sourceId}:${work.workKey}:${store.chapterId}` : ''
+  }
+  return `local:${store.chapterId}`
+}
+
+function routeTargetKey() {
+  const media = typeof route.query.media === 'string' ? route.query.media : ''
+  return `${routeChapterKey()}:${media}`
+}
+
+function activeRouteKey() {
+  const media = store.activeMedia?.id ?? ''
+  return `${activeChapterKey()}:${media}`
+}
+
+function syncRoute() {
+  if (mode.value !== 'strip' || !ready.value || !store.activeMedia) return
+  if (routeTargetKey() === activeRouteKey()) return
+  clearTimeout(routeTimer)
+  routeTimer = undefined
+  if (online.value) {
+    const ref = onlineRef.value
+    if (!ref) return
+    void router.replace({
+      name: 'reader-online',
+      query: {
+        ...route.query,
+        source: ref.sourceId,
+        work: ref.workKey,
+        chapter: store.chapterId,
+        media: store.activeMedia.id,
+      },
+    })
+    return
+  }
+  void router.replace({
+    name: 'reader',
+    params: { chapterId: store.chapterId },
+    query: { ...route.query, media: store.activeMedia.id },
+  })
+}
+
+function scheduleRouteSync() {
+  clearTimeout(routeTimer)
+  routeTimer = setTimeout(syncRoute, 700)
+}
+
+function clearRouteSync() {
+  clearTimeout(routeTimer)
+  routeTimer = undefined
+}
+
 let loadSequence = 0
 async function load() {
   persist()
+  clearRouteSync()
   ready.value = false
   chapterEnd.value = false
   clearPreview()
@@ -240,6 +327,8 @@ async function load() {
   store.setProvider(provider.value)
   await store.loadChapter(id)
   if (sequence !== loadSequence || store.error) return
+  activeOnlineWork.value =
+    online.value && onlineRef.value ? { sourceId: onlineRef.value.sourceId, workKey: onlineRef.value.workKey } : null
   resetCompletion()
   if (typeof route.query.media === 'string') {
     if (!store.goToMedia(route.query.media)) {
@@ -248,6 +337,7 @@ async function load() {
     }
   } else await store.restoreProgress()
   if (sequence !== loadSequence) return
+  readerSession.value += 1
   await nextTick()
   await viewport.value?.jump(store.currentPage)
   if (sequence !== loadSequence) return
@@ -266,20 +356,52 @@ async function load() {
   }
 }
 watch(
-  () => [route.name, route.params.chapterId, route.query.source, route.query.work, route.query.chapter],
-  () => void load(),
+  () => [
+    route.name,
+    route.params.chapterId,
+    route.query.source,
+    route.query.work,
+    route.query.chapter,
+    route.query.media,
+  ],
+  () => {
+    if (ready.value && routeChapterKey() === activeChapterKey()) return
+    void load()
+  },
   { immediate: true },
 )
-watch([ready, () => store.currentPage, () => store.progressLoadError], ([isReady, page, loadError], [wasReady]) => {
-  if (!isReady || loadError) return
-  if (finalChapter.value && page === store.totalPages) {
-    complete()
-  } else if (wasReady && !completedAnchor.value) {
-    schedulePersist()
+watch(
+  [ready, () => store.activeMedia?.id, () => store.progressLoadError],
+  ([isReady, mediaId, loadError], previous) => {
+    if (!isReady || loadError || !mediaId) return
+    const wasReady = previous?.[0]
+    if (finalChapter.value && store.currentPage === store.totalPages) {
+      complete()
+    } else if (wasReady && !completedAnchor.value) {
+      schedulePersist()
+    }
+  },
+)
+watch([ready, () => store.chapterId, () => store.activeMedia?.id], ([isReady, chapterId, mediaId], previous) => {
+  if (!isReady || !mediaId) return
+  if (!previous?.[0] || chapterId !== previous[1]) syncRoute()
+  else scheduleRouteSync()
+})
+watch(mode, async (next, previous) => {
+  if (previous === 'strip' && next !== 'strip') {
+    store.collapseSequenceToActive()
+    await nextTick()
+    window.scrollTo({ top: 0, behavior: 'instant' })
   }
 })
 function position(page: number) {
   if (ready.value) store.goToPage(page)
+}
+function onStripPosition(position: ReaderPosition) {
+  if (ready.value) store.setActivePosition(position.chapterId, position.page)
+}
+function onStripNearEnd() {
+  if (mode.value === 'strip' && ready.value) void store.ensureNextChapter()
 }
 function retryStatus() {
   if (readerStatus.value?.action === 'settings') {
@@ -353,6 +475,28 @@ function chapter(id: string | null) {
   }
   navigation.goToReader(id, typeof route.query.origin === 'string' ? { origin: route.query.origin } : {})
 }
+async function jumpToLoadedChapter(chapterId: string) {
+  store.setActivePosition(chapterId, 1)
+  await nextTick()
+  await viewport.value?.jumpToPosition({ chapterId, page: 1 }, toolbar.value ? 56 : 0)
+}
+function selectChapter(chapterId: string | null) {
+  if (!chapterId) return
+  sheet.value = ''
+  if (mode.value === 'strip' && store.sequence.some((chapter) => chapter.id === chapterId)) {
+    void jumpToLoadedChapter(chapterId)
+    return
+  }
+  chapter(chapterId)
+}
+async function goToAdjacentChapter(direction: 1 | -1) {
+  if (mode.value !== 'strip') {
+    chapter(direction > 0 ? store.nextChapterId : store.prevChapterId)
+    return
+  }
+  const targetId = await store.resolveAdjacentChapter(direction)
+  if (targetId) selectChapter(targetId)
+}
 function openVideo() {
   if (online.value) return
   const media = store.pages[store.currentPage - 1]
@@ -361,6 +505,7 @@ function openVideo() {
 }
 function leave() {
   persist()
+  clearRouteSync()
   const fromList = route.query.origin === 'history' || route.query.origin === 'favorites'
   if (fromList) {
     if (online.value) {
@@ -427,10 +572,10 @@ function keydown(event: KeyboardEvent) {
       viewport.value?.next()
       break
     case 'previous-chapter':
-      chapter(store.prevChapterId)
+      void goToAdjacentChapter(-1)
       break
     case 'next-chapter':
-      chapter(store.nextChapterId)
+      void goToAdjacentChapter(1)
       break
     case 'first-page':
       void jump(1)
@@ -471,6 +616,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   persist()
+  clearRouteSync()
   disposePreload()
   disposeToolbar()
   store.discardPreparedChapter()
@@ -518,6 +664,9 @@ onBeforeUnmount(() => {
       <CinemaViewport
         ref="viewport"
         :pages="store.pages"
+        :items="store.stripItems"
+        :position="store.activePosition"
+        :session="readerSession"
         :current="store.currentPage"
         :mode="mode"
         :direction="direction"
@@ -530,6 +679,8 @@ onBeforeUnmount(() => {
         :measures="pageMeasures"
         :first-tap-guard="!chromeRevealed && viewportWidth < 900"
         @position="position"
+        @strip-position="onStripPosition"
+        @near-end="onStripNearEnd"
         @prepare-next="prepareNext"
         @toggle="showToolbar"
         @open="revealToolbar"
@@ -547,15 +698,17 @@ onBeforeUnmount(() => {
         @back="leave"
       />
       <ReaderChapterTransition
-        v-if="mode === 'strip' && chapterEnd"
+        v-if="mode === 'strip' && stripFooterState"
         inline
-        :chapter-order="chapterOrder"
+        :loading="stripFooterState === 'loading'"
+        :failed="stripFooterState === 'failed'"
+        :empty="stripFooterState === 'empty'"
+        :chapter-order="tailChapterOrder"
         :chapter-total="catalogChapters.length"
-        :next-title="nextChapterTitle"
-        :preview-url="previewImage"
-        :has-next="!!store.nextChapterId"
-        :completed="!store.nextChapterId && completionSaved"
-        @next="chapter(store.nextChapterId)"
+        next-title=""
+        :has-next="false"
+        :completed="completionSaved"
+        @retry="void store.retryNextChapter()"
         @back="leave"
       />
     </template>
@@ -583,14 +736,13 @@ onBeforeUnmount(() => {
         :direction="direction"
         :step-next="steps.next"
         :step-previous="steps.previous"
-        :hide-next-chapter="mode === 'strip' && chapterEnd"
         :status="readerStatus"
         @back="leave"
         @video="openVideo"
         @settings="open('settings')"
         @mark="open('mark')"
-        @previous-chapter="chapter(store.prevChapterId)"
-        @next-chapter="chapter(store.nextChapterId)"
+        @previous-chapter="void goToAdjacentChapter(-1)"
+        @next-chapter="void goToAdjacentChapter(1)"
         @catalog="open('catalog')"
         @seek="jump"
         @jump="open('jump')"
@@ -605,7 +757,7 @@ onBeforeUnmount(() => {
       :current-id="store.chapterId"
       :unavailable="catalogUnavailable"
       @close="sheet = ''"
-      @select="chapter"
+      @select="selectChapter"
     />
     <ReaderSettingsPanel
       :open="sheet === 'settings'"

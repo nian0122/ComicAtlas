@@ -23,12 +23,11 @@ type DirectoryMoves struct {
 	planner    *DirectoryPlanner
 	repository exportports.DirectoryMoveRepository
 	files      exportports.DirectoryExecutionFiles
-	fence      exportports.DirectoryFileFence
 	jobs       *jobsapp.Store
 }
 
-func NewDirectoryMoves(planner *DirectoryPlanner, repository exportports.DirectoryMoveRepository, files exportports.DirectoryExecutionFiles, fence exportports.DirectoryFileFence, jobs *jobsapp.Store) *DirectoryMoves {
-	return &DirectoryMoves{planner: planner, repository: repository, files: files, fence: fence, jobs: jobs}
+func NewDirectoryMoves(planner *DirectoryPlanner, repository exportports.DirectoryMoveRepository, files exportports.DirectoryExecutionFiles, jobs *jobsapp.Store) *DirectoryMoves {
+	return &DirectoryMoves{planner: planner, repository: repository, files: files, jobs: jobs}
 }
 
 // Create 受理后即排队；计划在后台执行前冻结，失败重试沿用同一计划。
@@ -74,18 +73,12 @@ func (service *DirectoryMoves) Run(parent context.Context, task jobsdomain.Task)
 	return jobsports.Completion{
 		BeforePersist: func(parent context.Context) (release func(), err error) {
 			ctx, cancel := context.WithTimeout(parent, 2*time.Hour)
-			unlock, err := service.fence.AcquireFileMutation(ctx)
-			if err != nil {
-				cancel()
-				return nil, directoryMoveFailure(task.ID, "fence", err)
-			}
-			release = func() { unlock(); cancel() }
+			defer cancel()
 			defer func() {
 				if recover() != nil {
 					err = jobsdomain.NewFailure(jobsdomain.FailureInternal, nil)
 				}
 				if err != nil {
-					release()
 					release = nil
 					if jobsdomain.CodeOf(err) == jobsdomain.FailureUnknown {
 						err = directoryMoveFailure(task.ID, "execute", err)
@@ -93,19 +86,19 @@ func (service *DirectoryMoves) Run(parent context.Context, task jobsdomain.Task)
 				}
 			}()
 			if err = service.repository.StartDirectoryRun(ctx, run); err != nil {
-				return release, err
+				return nil, err
 			}
 			report, err = service.files.ExecuteDirectory(ctx, task.ID, run.Planning, func(rows []exportdomain.DirectoryFileResult) error {
 				return service.repository.SaveDirectoryResults(ctx, task.ID, rows)
 			})
 			if err != nil {
-				return release, err
+				return nil, err
 			}
 			if err = service.jobs.UpdateProgress(ctx, task.ID, "publishing", report.FileCount, report.FileCount); err != nil {
-				return release, err
+				return nil, err
 			}
 			slog.Info("文件夹移出阶段统计", "taskId", task.ID, "renames", report.Stats.Renames, "directoryMoves", report.Stats.DirectoryMoves, "resultBatches", report.Stats.ResultBatches, "sceneMs", report.Stats.SceneMillis, "moveMs", report.Stats.MoveMillis, "persistMs", report.Stats.PersistMillis, "publishMs", report.Stats.PublishMillis)
-			return release, nil
+			return func() {}, nil
 		},
 		Persist: service.repository.CompleteDirectoryRun(run, &report),
 	}, nil
@@ -114,11 +107,6 @@ func (service *DirectoryMoves) Run(parent context.Context, task jobsdomain.Task)
 func (service *DirectoryMoves) plan(parent context.Context, task jobsdomain.Task, request exportdomain.DirectoryMoveRequest) (exportdomain.DirectoryTaskRun, error) {
 	ctx, cancel := context.WithTimeout(parent, 30*time.Minute)
 	defer cancel()
-	release, err := service.fence.AcquireFileMutation(ctx)
-	if err != nil {
-		return exportdomain.DirectoryTaskRun{}, err
-	}
-	defer release()
 	planning, err := service.planner.PlanDirectory(ctx, task.TargetID, request.ComicIDs)
 	if err != nil {
 		return exportdomain.DirectoryTaskRun{}, err

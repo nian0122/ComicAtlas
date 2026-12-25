@@ -201,7 +201,8 @@ function onKeydown(event: KeyboardEvent, row: OrderRow) {
   background: var(--atlas-raised);
 }
 .mw-order-row:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--atlas-control-focus);
+  outline: 2px solid var(--atlas-control-focus);
+  outline-offset: -2px;
 }
 .mw-order-row.is-selected {
   box-shadow: inset 3px 0 0 var(--atlas-accent);

@@ -40,9 +40,6 @@ func (files *Files) parents(name string, create bool) error {
 			if err = files.root.Mkdir(filepath.FromSlash(current), 0700); err != nil {
 				return err
 			}
-			if err = files.syncDirectory(path.Dir(current)); err != nil {
-				return err
-			}
 			continue
 		}
 		if err != nil {

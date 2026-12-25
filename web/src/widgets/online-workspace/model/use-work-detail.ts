@@ -152,14 +152,9 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
     detailLoading.value = true
     downloadsState.reset()
     void downloadsState.loadBinding(sourceId, item.workKey)
-    const importsRequest = downloads ? onlineSourceApi.imports(sourceId, item.workKey, controller.signal) : null
-    if (importsRequest) {
-      importsLoading.value = true
-      void importsRequest.catch(() => undefined)
-    } else {
-      importsLoaded.value = true
-      importsLoading.value = false
-    }
+    const importsRequest = onlineSourceApi.imports(sourceId, item.workKey, controller.signal)
+    importsLoading.value = true
+    void importsRequest.catch(() => undefined)
     void loadStates(sourceId, item.workKey, generation, controller.signal)
     try {
       const [nextDetail, nextChapters] = await Promise.all([
@@ -175,7 +170,6 @@ export function useWorkDetail(options: { downloads?: boolean } = {}) {
     } finally {
       if (generation === detailGeneration) detailLoading.value = false
     }
-    if (!importsRequest) return
     try {
       const result = await importsRequest
       if (generation !== detailGeneration) return

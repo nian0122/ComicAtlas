@@ -4,7 +4,7 @@ import { RouterLink } from 'vue-router'
 import { reactionKey, type ManagedReaction, type ReactionType } from '@/entities/managed-reaction'
 import { clearReaction } from '@/features/manage-reactions'
 import { getApiErrorMessage } from '@/shared/api/http'
-import { ManagementIcon } from '@/shared/ui/management'
+import { ManagementIcon, ManagementVideoPreview } from '@/shared/ui/management'
 import { AppSelect, type AppSelectOption, type AppSelectValue } from '@/shared/ui/select'
 import { AppDialog } from '@/shared/ui/dialog'
 import { ManagementPagedFeed } from '@/shared/ui/pagination'
@@ -417,14 +417,12 @@ function previewSource(item: ManagedReaction): string | undefined {
           <p>当前媒体无法预览，可从所属章节检查格式和文件。</p>
           <button class="mw-button" @click="retryPreview">重试预览</button>
         </div>
-        <video
+        <ManagementVideoPreview
           v-else-if="previewItem.mediaType === 'video'"
           :key="previewVersion"
-          :src="previewSource(previewItem)"
-          controls
-          playsinline
-          preload="metadata"
-          @error="failed = true"
+          :src="previewSource(previewItem) ?? ''"
+          :label="previewItem.title"
+          @failed="failed = true"
         /><img
           v-else
           :key="previewVersion"
@@ -604,12 +602,14 @@ function previewSource(item: ManagedReaction): string | undefined {
   width: min(1040px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
 }
-.rating-media-dialog video,
 .rating-media-dialog img {
   display: block;
   width: 100%;
   max-height: 74vh;
   object-fit: contain;
+}
+.rating-media-dialog .mw-video-preview {
+  --mw-video-preview-max-height: 74vh;
 }
 .rating-preview-bar {
   display: flex;

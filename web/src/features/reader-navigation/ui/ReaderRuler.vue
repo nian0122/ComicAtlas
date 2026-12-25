@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { canUseDouble, pageFromRatio, rulerRatio, rulerTickCount } from '../model/reader-layout'
+import { computed, ref } from 'vue'
+import { pageFromRatio, rulerRatio } from '../model/reader-layout'
 
 const props = defineProps<{
   page: number
@@ -20,20 +20,11 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ seek: [page: number]; preview: [page: number | null] }>()
 const root = ref<HTMLElement>()
-const width = ref(0)
-const compact = ref(false)
 const dragging = ref(false)
 const previewPosition = ref(props.position ?? props.page)
 let pressPointer: number | undefined
-let observer: ResizeObserver | undefined
 
 const positions = computed(() => Math.max(1, props.positionTotal ?? props.total))
-const ticks = computed(() =>
-  Array.from(
-    { length: Math.min(rulerTickCount(props.total, width.value, compact.value), positions.value) },
-    (_, index) => index,
-  ),
-)
 const activePosition = computed(() => (dragging.value ? previewPosition.value : (props.position ?? props.page)))
 const activePage = computed(() => props.pageForPosition?.(activePosition.value) ?? activePosition.value)
 const ratio = computed(() => rulerRatio(activePosition.value, positions.value))
@@ -113,22 +104,6 @@ function keydown(event: KeyboardEvent) {
   event.preventDefault()
   emit('seek', target)
 }
-function measureViewport() {
-  compact.value = typeof window !== 'undefined' && !canUseDouble(window.innerWidth)
-}
-onMounted(() => {
-  if (typeof ResizeObserver !== 'undefined' && root.value) {
-    observer = new ResizeObserver(() => (width.value = root.value?.clientWidth ?? 0))
-    observer.observe(root.value)
-  }
-  width.value = root.value?.clientWidth ?? 0
-  measureViewport()
-  window.addEventListener('resize', measureViewport)
-})
-onBeforeUnmount(() => {
-  observer?.disconnect()
-  window.removeEventListener('resize', measureViewport)
-})
 </script>
 <template>
   <div
@@ -152,13 +127,6 @@ onBeforeUnmount(() => {
   >
     <span class="reader-ruler-track" />
     <span class="reader-ruler-fill" :style="{ width: `${ratio * 100}%` }" />
-    <span class="reader-ruler-ticks">
-      <i
-        v-for="(tick, index) in ticks"
-        :key="tick"
-        :class="{ 'is-on': ticks.length > 1 ? index / (ticks.length - 1) <= ratio : true }"
-      />
-    </span>
     <span class="reader-ruler-needle" :style="{ left: `${ratio * 100}%` }" />
     <span v-if="dragging" class="reader-ruler-bubble" :style="{ left: `${ratio * 100}%` }"
       >{{ pageLabelFor?.(activePage) ?? activePage }} / {{ total }}</span
@@ -171,6 +139,7 @@ onBeforeUnmount(() => {
   flex: 1;
   min-width: 120px;
   height: 44px;
+  border-radius: 999px;
   cursor: pointer;
   touch-action: none;
 }
@@ -183,67 +152,45 @@ onBeforeUnmount(() => {
 }
 .reader-ruler-track {
   position: absolute;
-  top: 21px;
+  top: 20px;
   right: 0;
   left: 0;
-  height: 2px;
-  background: color-mix(in srgb, var(--reader-bone) 12%, transparent);
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--reader-bone) 18%, transparent);
 }
 .reader-ruler-fill {
   position: absolute;
-  top: 21px;
+  top: 20px;
   left: 0;
-  height: 2px;
-  background: var(--reader-bone);
-}
-.reader-ruler-ticks {
-  position: absolute;
-  top: 15px;
-  right: 0;
-  left: 0;
-  display: flex;
-  justify-content: space-between;
-  height: 14px;
-}
-.reader-ruler-ticks i {
-  display: block;
-  width: 3px;
-  height: 14px;
-  flex: none;
-  background: color-mix(in srgb, var(--reader-bone) 20%, transparent);
-}
-.reader-ruler-ticks i.is-on {
+  height: 4px;
+  border-radius: 999px;
   background: var(--reader-bone);
 }
 .reader-ruler-needle {
   position: absolute;
-  top: 11px;
-  width: 1px;
-  height: 22px;
+  top: 16px;
+  width: 22px;
+  height: 12px;
+  border-radius: 999px;
   background: var(--reader-bone);
-  transform: translateX(-0.5px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  transform: translateX(-50%);
 }
 .reader-ruler-bubble {
   position: absolute;
   bottom: 38px;
-  padding: 5px 9px;
+  padding: 6px 10px;
   color: var(--reader-bone);
-  background: var(--reader-panel);
-  border: 1px solid color-mix(in srgb, var(--reader-bone) 12%, transparent);
+  background: var(--reader-glass-strong);
+  border: 1px solid var(--reader-glass-border);
+  border-radius: 999px;
+  box-shadow: var(--reader-glass-shadow);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
   white-space: nowrap;
   transform: translateX(-50%);
   pointer-events: none;
-}
-.reader-ruler-bubble::after {
-  content: '';
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  width: 1px;
-  height: 9px;
-  background: color-mix(in srgb, var(--reader-bone) 12%, transparent);
 }
 </style>

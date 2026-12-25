@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	animedomain "comicatlas.local/backend/internal/modules/anime/domain"
 )
 
 // 阅读权限取决于监听端口，不使用客户端地址或可伪造的代理/访问模式头。
@@ -23,6 +25,9 @@ func readingAllowed(request *http.Request) bool {
 	method := request.Method
 	if resource[0] == "online-sources" {
 		return onlineReadingAllowed(resource, method, request.URL.RawQuery)
+	}
+	if resource[0] == "anime" {
+		return animeReadingAllowed(resource, method, request.URL.RawQuery)
 	}
 	if !readingQueryAllowed(resource, request.URL.RawQuery) {
 		return false
@@ -69,6 +74,81 @@ func readingAllowed(request *http.Request) bool {
 	}
 	return false
 }
+
+// animeReadingAllowed 只放行阅读端的动漫发现、播放会话与同源媒体代理接口；动漫管理路由始终拒绝。
+func animeReadingAllowed(resource []string, method, rawQuery string) bool {
+	if len(resource) < 2 {
+		return false
+	}
+	switch resource[1] {
+	case "favorites":
+		if rawQuery != "" {
+			return false
+		}
+		switch {
+		case len(resource) == 2:
+			return method == http.MethodGet || method == http.MethodPut
+		case len(resource) == 4:
+			return method == http.MethodDelete && validAnimePathID(resource[2]) && animedomain.ValidOpaqueKey(resource[3])
+		case len(resource) == 5 && resource[4] == "seen":
+			return method == http.MethodPost && validAnimePathID(resource[2]) && animedomain.ValidOpaqueKey(resource[3])
+		}
+		return false
+	case "progress":
+		if rawQuery != "" {
+			return false
+		}
+		if len(resource) == 3 && resource[2] == "query" {
+			return method == http.MethodPost
+		}
+		if len(resource) == 2 {
+			return method == http.MethodPut
+		}
+		return false
+	case "sources":
+		if len(resource) == 2 {
+			return method == http.MethodGet && rawQuery == ""
+		}
+		if len(resource) == 4 && validAnimePathID(resource[2]) && method == http.MethodGet {
+			switch resource[3] {
+			case "home":
+				_, _, ok := parseAnimeHomeQuery(rawQuery)
+				return ok
+			case "search":
+				_, _, ok := parseAnimeSearchQuery(rawQuery)
+				return ok
+			}
+		}
+	case "media":
+		if len(resource) == 3 && rawQuery == "" && method == http.MethodPost {
+			return resource[2] == "detail" || resource[2] == "streams"
+		}
+	case "playback":
+		if rawQuery != "" {
+			return false
+		}
+		switch {
+		case len(resource) == 2:
+			return method == http.MethodPost
+		case len(resource) == 3:
+			return (method == http.MethodGet || method == http.MethodHead) && validPlaybackTokenPath(resource[2])
+		case len(resource) == 5 && resource[3] == "sub":
+			if method != http.MethodGet && method != http.MethodHead {
+				return false
+			}
+			index, err := strconv.Atoi(resource[4])
+			return err == nil && index >= 0 && index <= 4096 && strconv.Itoa(index) == resource[4] && validPlaybackTokenPath(resource[2])
+		}
+	case "image":
+		if len(resource) == 3 && rawQuery == "" {
+			token := resource[2]
+			// 与图片代理处理器一致：非空、最长 512 字节且通过不透明路径标识校验。
+			return (method == http.MethodGet || method == http.MethodHead) && token != "" && len(token) <= 512 && validAnimePathID(token)
+		}
+	}
+	return false
+}
+
 func onlineReadingAllowed(resource []string, method, rawQuery string) bool {
 	if len(resource) == 1 {
 		return method == http.MethodGet && rawQuery == ""
@@ -109,7 +189,7 @@ func onlineReadingAllowed(resource []string, method, rawQuery string) bool {
 	}
 	if len(resource) == 5 {
 		switch resource[4] {
-		case "chapters", "states", "binding":
+		case "chapters", "states", "binding", "imports":
 			return method == http.MethodGet && rawQuery == ""
 		}
 		return false

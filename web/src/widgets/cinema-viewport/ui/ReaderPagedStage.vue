@@ -100,7 +100,6 @@ function measuredImage(page: MediaItemInfo, size: MediaPageSize) {
 }
 
 const cache = useReaderImages({
-  pages: () => props.pages,
   quality: () => props.quality,
   preparedImage: () => props.preparedImage,
 })
@@ -373,18 +372,19 @@ function restartTurnAnimation() {
 }
 
 function syncPageImages() {
-  for (const index of pageIndices.value) cache.start(index)
+  for (const index of pageIndices.value) cache.start(props.pages[index]!)
   const nextPages =
     effectiveMode.value === 'double'
       ? [...(spreads.value[spreadIndex.value + 1]?.pages ?? []), ...(spreads.value[spreadIndex.value + 2]?.pages ?? [])]
       : [props.current, props.current + 1].filter((index) => index < props.pages.length)
   for (const index of nextPages) {
     if (preloadsInFlight.size >= 4) break
-    cache.start(index, true)
+    cache.start(props.pages[index]!, true)
   }
   const covered = [...pageIndices.value, ...nextPages]
-  cache.prefetch(Math.max(...covered) + 1)
-  cache.prune((index) => pageIndices.value.includes(index) || nextPages.includes(index))
+  cache.prefetch(props.pages, Math.max(...covered) + 1)
+  const retained = new Set(covered.map((index) => props.pages[index]!.id))
+  cache.prune((pageId) => retained.has(pageId))
   if (spreadIndex.value >= spreads.value.length - 2) emit('prepareNext')
 }
 
@@ -474,19 +474,19 @@ defineExpose({
         <ReaderPageSection
           :page="pages[index]!"
           :page-number="index + 1"
-          :src="images.get(index)?.source"
+          :src="images.get(pages[index]!.id)?.source"
           :overlay-src="cache.overlaySource(pages[index]!)"
           :visible="activeIndices.has(index) && enabled"
           :active="activeIndices.has(index)"
           :gap="false"
           :fit="fit"
           :measured="measures.get(pages[index]!)"
-          :preloaded="cache.isLoaded(index)"
+          :preloaded="cache.isLoaded(pages[index]!.id)"
           :tall="fixedBar(pages[index]!)"
           :paged="true"
           :video-page-gestures="true"
           @upgrade="cache.upgrade(pages[index]!, $event)"
-          @image-settled="cache.settle(index, images.get(index)?.source, $event)"
+          @image-settled="cache.settle(pages[index]!.id, images.get(pages[index]!.id)?.source, $event)"
           @measured="measuredImage(pages[index]!, $event)"
           @high-quality-loaded="cache.confirmHighQuality(pages[index]!)"
           @high-quality-failed="cache.dropHighQuality(pages[index]!)"
@@ -501,16 +501,16 @@ defineExpose({
         :key="pages[index]!.id"
         :page="pages[index]!"
         :page-number="index + 1"
-        :src="images.get(index)?.source"
+        :src="images.get(pages[index]!.id)?.source"
         :overlay-src="cache.overlaySource(pages[index]!)"
         :visible="false"
         :active="false"
         :gap="false"
         :fit="fit"
         :measured="measures.get(pages[index]!)"
-        :preloaded="cache.isLoaded(index)"
+        :preloaded="cache.isLoaded(pages[index]!.id)"
         :video-page-gestures="true"
-        @image-settled="cache.settle(index, images.get(index)?.source, $event)"
+        @image-settled="cache.settle(pages[index]!.id, images.get(pages[index]!.id)?.source, $event)"
         @measured="measuredImage(pages[index]!, $event)"
       />
     </div>

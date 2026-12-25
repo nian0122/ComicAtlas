@@ -1,4 +1,9 @@
-export { managementCommands, requiresBatchConfirmation, dislikedTrashFilter } from './api/commands'
+export {
+  managementCommands,
+  requiresBatchConfirmation,
+  dislikedTrashFilter,
+  TRASH_SELECTION_LIMIT,
+} from './api/commands'
 export {
   batchItemStatusLabel,
   batchPreviewExpired,
@@ -16,4 +21,5 @@ export type {
   TargetFilter,
   TargetSelection,
   TrashOperation,
+  TrashSelection,
 } from './api/commands'

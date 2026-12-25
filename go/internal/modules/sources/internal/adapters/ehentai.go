@@ -16,7 +16,7 @@ import (
 
 	"comicatlas.local/backend/internal/modules/sources/application"
 	"comicatlas.local/backend/internal/modules/sources/domain"
-	"comicatlas.local/backend/internal/modules/sources/internal/fetch"
+	"comicatlas.local/backend/internal/platform/outbound"
 )
 
 const ehentaiBase = "https://e-hentai.org"
@@ -38,7 +38,7 @@ type ehentaiDocument struct {
 }
 
 type ehentaiSource struct {
-	client *fetch.Client
+	client *outbound.Client
 	base   string
 	mu     sync.Mutex
 	// 网站使用游标翻页；缓存到下一页的地址，避免把页码误当作网站参数。
@@ -53,7 +53,7 @@ func NewEHentaiSource(proxy *url.URL, imageMaxBytes int64, imageTimeout time.Dur
 	if err != nil {
 		return nil, err
 	}
-	client, err := fetch.New(fetch.Options{
+	client, err := outbound.New(outbound.Options{
 		Hosts:        []string{"e-hentai.org"},
 		HostSuffixes: []string{"ehgt.org", "hath.network", "e-hentai.org"},
 		MaxBytes:     32 << 20, MaxConcurrent: 4,
@@ -430,7 +430,7 @@ func (source *ehentaiSource) OpenImage(ctx context.Context, address string) (dom
 	if err != nil {
 		return domain.PageStream{}, wrapFetchError(err)
 	}
-	if fetch.RetryableStatus(stream.Status) {
+	if outbound.RetryableStatus(stream.Status) {
 		_ = stream.Close()
 		return domain.PageStream{}, transientStatus(stream.Status)
 	}

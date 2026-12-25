@@ -6,6 +6,7 @@ import type { TrashEntry } from '@/entities/trash'
 import { useSelection } from '@/shared/lib/selection'
 import { ManagementIcon, ManagementImage, formatDateFull } from '@/shared/ui/management'
 import { ManagementPagedFeed } from '@/shared/ui/pagination'
+import { TRASH_SELECTION_LIMIT, type TrashSelection } from '@/features/manage-items'
 
 const props = defineProps<{
   entries: TrashEntry[]
@@ -20,8 +21,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   audit: [id: string]
-  restore: [ids: string[]]
-  purge: [ids: string[]]
+  restore: [selection: TrashSelection]
+  purge: [selection: TrashSelection]
   'page-change': [page: number]
   'load-more': []
   retry: []
@@ -37,9 +38,75 @@ const kindIcons: Record<TargetType, 'book' | 'layers' | 'image'> = {
 
 const entryList = computed(() => props.entries)
 const selection = useSelection(entryList)
-const selected = selection.selected,
-  allSelected = selection.allSelected,
-  partial = selection.partial
+const selected = selection.selected
+const allScope = ref(false)
+const excluded = ref<string[]>([])
+const selectedCount = computed(() =>
+  allScope.value ? Math.max(0, props.total - excluded.value.length) : selected.value.length,
+)
+const selectAllChecked = computed(() =>
+  allScope.value
+    ? excluded.value.length === 0
+    : props.entries.length > 0 && props.entries.every((entry) => isSelected(entry.id)),
+)
+const selectAllPartial = computed(() =>
+  allScope.value
+    ? excluded.value.length > 0
+    : !selectAllChecked.value && props.entries.some((entry) => isSelected(entry.id)),
+)
+const canSelectAll = computed(
+  () => props.writable && !allScope.value && props.total > props.entries.length && props.total <= TRASH_SELECTION_LIMIT,
+)
+const summary = computed(() => {
+  if (!selectedCount.value) return `共 ${props.total} 项 · 最近回收在前`
+  if (!allScope.value) return `已选 ${selectedCount.value} 项`
+  const excludedText = excluded.value.length ? ` · 排除 ${excluded.value.length} 项` : ''
+  return `已选全部 ${selectedCount.value} 项${excludedText} · 含未加载`
+})
+
+/** 全选全部时不保存具体 ID，只保留筛选条件和被取消的行。 */
+function isSelected(id: string) {
+  return allScope.value ? !excluded.value.includes(id) : selected.value.includes(id)
+}
+function toggleEntry(id: string) {
+  if (!allScope.value) {
+    selection.toggle(id)
+    return
+  }
+  excluded.value = excluded.value.includes(id) ? excluded.value.filter((item) => item !== id) : [...excluded.value, id]
+}
+function resetSelection() {
+  selection.clear()
+  excluded.value = []
+  allScope.value = false
+}
+function toggleLoaded() {
+  if (allScope.value) {
+    // 有排除项时先补回已加载行；都已纳入时再点才整体取消。
+    if (excluded.value.length) excluded.value = []
+    else resetSelection()
+    return
+  }
+  if (selection.allSelected.value) selection.clear()
+  else selection.selectAll()
+}
+function selectAllEntries() {
+  if (!canSelectAll.value) return
+  selection.clear()
+  excluded.value = []
+  allScope.value = true
+}
+function currentSelection(): TrashSelection {
+  if (allScope.value) {
+    const keyword = props.keyword.trim()
+    return {
+      mode: 'filter',
+      filter: keyword ? { keyword } : {},
+      ...(excluded.value.length ? { excludedIds: [...excluded.value] } : {}),
+    }
+  }
+  return { mode: 'ids', ids: [...selected.value] }
+}
 const focused = ref('')
 const current = computed(() => props.entries.find((entry) => entry.id === focused.value))
 const panel = ref<HTMLElement | null>(null)
@@ -167,6 +234,17 @@ watch(
     if (focused.value && !entries.some((entry) => entry.id === focused.value)) close()
   },
 )
+// 搜索词或总数变化意味着列表范围已变；不把旧的全选范围延续到新结果。
+watch(
+  () => props.keyword,
+  () => resetSelection(),
+)
+watch(
+  () => props.total,
+  (value, previous) => {
+    if (allScope.value && previous !== undefined && value !== previous) resetSelection()
+  },
+)
 watch([narrow, () => !!current.value], syncScrollLock, { flush: 'post' })
 onMounted(() => {
   media = window.matchMedia('(max-width: 1050px)')
@@ -204,29 +282,30 @@ onBeforeUnmount(() => {
         <label class="mw-trash-select-all">
           <input
             type="checkbox"
-            aria-label="选择已加载全部回收内容"
-            :checked="allSelected"
-            :indeterminate.prop="partial"
+            :aria-label="allScope ? '取消全选全部回收内容' : '选择已加载全部回收内容'"
+            :checked="selectAllChecked"
+            :indeterminate.prop="selectAllPartial"
             :disabled="!writable"
-            @change="selection.selectAll"
+            @change="toggleLoaded"
           />
-          <span>全选已加载</span>
+          <span>{{ allScope ? '已全选全部' : '全选已加载' }}</span>
         </label>
-        <span class="mw-trash-summary" aria-live="polite">
-          {{ selected.length ? `已选 ${selected.length} 项` : `共 ${total} 项 · 最近回收在前` }}
-        </span>
+        <button v-if="canSelectAll" type="button" class="mw-trash-select-all-total" @click="selectAllEntries">
+          全选全部 {{ total }} 项
+        </button>
+        <span class="mw-trash-summary" aria-live="polite">{{ summary }}</span>
         <span v-if="loading" class="mw-trash-refreshing" role="status">正在刷新…</span>
-        <div v-if="selected.length" class="mw-trash-batch">
-          <button class="mw-button" :disabled="!writable" @click="emit('restore', [...selected])">恢复所选</button>
+        <div v-if="selectedCount" class="mw-trash-batch">
+          <button class="mw-button" :disabled="!writable" @click="emit('restore', currentSelection())">恢复所选</button>
           <button
             class="mw-button mw-button-danger"
             title="核对回收文件与登记的对应关系，不删除内容"
             :disabled="!writable"
-            @click="emit('purge', [...selected])"
+            @click="emit('purge', currentSelection())"
           >
             核对永久清理
           </button>
-          <button class="mw-trash-clear" type="button" @click="selection.clear">取消选择</button>
+          <button class="mw-trash-clear" type="button" @click="resetSelection">取消选择</button>
         </div>
       </div>
       <ManagementPagedFeed
@@ -247,15 +326,15 @@ onBeforeUnmount(() => {
             v-for="entry in items"
             :key="entry.id"
             class="mw-trash-row"
-            :class="{ selected: selected.includes(entry.id), active: current?.id === entry.id }"
+            :class="{ selected: isSelected(entry.id), active: current?.id === entry.id }"
           >
             <label class="mw-trash-check">
               <input
                 type="checkbox"
                 :aria-label="`选择回收内容${entry.target.title}`"
-                :checked="selected.includes(entry.id)"
+                :checked="isSelected(entry.id)"
                 :disabled="!writable"
-                @change="selection.toggle(entry.id)"
+                @change="toggleEntry(entry.id)"
               />
             </label>
             <button class="mw-trash-thumb" :aria-label="`查看回收内容${entry.target.title}`" @click="inspect(entry)">
@@ -280,7 +359,7 @@ onBeforeUnmount(() => {
               class="mw-button mw-trash-restore"
               :aria-label="`恢复${entry.target.title}`"
               :disabled="!writable"
-              @click="emit('restore', [entry.id])"
+              @click="emit('restore', { mode: 'ids', ids: [entry.id] })"
             >
               <ManagementIcon name="restore" :size="14" /><span>恢复</span>
             </button>
@@ -335,12 +414,18 @@ onBeforeUnmount(() => {
       </dl>
       <p class="mw-trash-note">恢复会提交独立任务；章节与媒体追加到原位置末尾。永久清理会删除文件，无法恢复。</p>
       <div class="mw-trash-detail-actions">
-        <button class="mw-button" :disabled="!writable" @click="emit('restore', [current.id])">恢复此项</button>
+        <button class="mw-button" :disabled="!writable" @click="emit('restore', { mode: 'ids', ids: [current.id] })">
+          恢复此项
+        </button>
         <button class="mw-button" :disabled="!writable" @click="emit('audit', current.id)">核对登记文件</button>
       </div>
       <div class="mw-trash-danger">
         <p>仅清理这一条记录与实际文件。</p>
-        <button class="mw-button mw-button-danger" :disabled="!writable" @click="emit('purge', [current.id])">
+        <button
+          class="mw-button mw-button-danger"
+          :disabled="!writable"
+          @click="emit('purge', { mode: 'ids', ids: [current.id] })"
+        >
           永久清理
         </button>
       </div>
@@ -392,6 +477,22 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 7px;
   color: var(--atlas-text);
+}
+.mw-trash-select-all-total {
+  min-height: 32px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--atlas-text);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-decoration-color: var(--atlas-control-border);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.mw-trash-select-all-total:hover {
+  text-decoration-color: var(--atlas-text);
 }
 .mw-trash-summary {
   color: var(--atlas-muted);

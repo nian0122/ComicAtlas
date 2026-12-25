@@ -100,6 +100,27 @@ func (files *Files) resolveDirectoryTrash(ctx context.Context, comic string, ent
 		if err = ctx.Err(); err != nil {
 			return value, err
 		}
+		if item.Source.Directory {
+			original, err := files.directoryEntry(item.Source.Path)
+			if err != nil {
+				return value, err
+			}
+			if original != nil {
+				return value, exportdomain.ErrConflict
+			}
+			retained, err := files.directoryEntry(lifecycledomain.RetainedPath(entry.ID, item.Source.Path))
+			if err != nil {
+				return value, err
+			}
+			if item.Missing {
+				if retained != nil {
+					return value, exportdomain.ErrConflict
+				}
+			} else if retained == nil || !retained.IsDir() {
+				return value, exportdomain.ErrSource
+			}
+			continue
+		}
 		original, err := files.directoryEntry(item.Source.Path)
 		if err != nil {
 			return value, err

@@ -4,6 +4,7 @@ import { taskApi, type Task } from '@/entities/task'
 import { analysisApi, type AnalysisResult } from '@/entities/ai-analysis'
 import { analysisCommands, reviewBlocker, reviewBody, type ReviewField } from '@/features/analyze-comic'
 import { getApiErrorMessage } from '@/shared/api/http'
+import { randomUUID } from '@/shared/lib/uuid'
 export function useAnalysis(
   props: { comicId: string; taskId: string; writable: boolean },
   accepted: (task: Task) => void,
@@ -86,7 +87,7 @@ export function useAnalysis(
       if (!disposed) {
         busy.value = false
         loading.value = false
-        if (running.value) timer = setTimeout(() => void refresh(), 3000)
+        if (running.value) timer = setTimeout(() => void refresh(), 500)
       }
     }
   }
@@ -107,7 +108,7 @@ export function useAnalysis(
         receipt.value = {
           id: c.id,
           body: { version: c.version, structureVersion: c.structureVersion, sampleCount: sampleCount.value },
-          key: crypto.randomUUID(),
+          key: randomUUID(),
         }
       }
       const value = await analysisCommands.create(receipt.value.id, receipt.value.body, receipt.value.key)

@@ -12,6 +12,7 @@ import { useOrderMode } from './use-order-mode'
 import { useBatchActions } from './use-batch-actions'
 import { useManageDialogs } from './use-manage-dialogs'
 import { ApiError } from '@/shared/api/http'
+import { randomUUID } from '@/shared/lib/uuid'
 
 export function useManagementWorkspace() {
   const ctx = createWorkspaceContext()
@@ -414,7 +415,7 @@ export function useManagementWorkspace() {
   }
   function refreshStorage() {
     void run(async () => {
-      await accepted(await commands.refreshStorage(crypto.randomUUID()))
+      await accepted(await commands.refreshStorage(randomUUID()))
     })
   }
   function showStorageObservation() {
@@ -502,7 +503,7 @@ export function useManagementWorkspace() {
     } finally {
       polling = false
     }
-  }, 4000)
+  }, 500)
   onBeforeUnmount(() => {
     ctx.markDisposed()
     ++ctx.generation.scope

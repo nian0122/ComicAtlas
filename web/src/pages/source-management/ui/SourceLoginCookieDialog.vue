@@ -2,7 +2,9 @@
 import { ref, watch } from 'vue'
 import { onlineSourceApi } from '@/entities/online-source'
 import { getApiErrorMessage } from '@/shared/api/http'
+import { AppButton } from '@/shared/ui/button'
 import { AppDialog } from '@/shared/ui/dialog'
+import { ManagementCallout } from '@/shared/ui/management'
 
 const props = defineProps<{
   open: boolean
@@ -106,29 +108,32 @@ async function clear() {
         data-testid="source-login-cookie-input"
       />
       <p class="login-cookie-foot">值只写入本机扩展宿主的 Cookie 存储，不回显、不写日志；Cookie 过期后需要重新导入。</p>
-      <p v-if="error" class="login-cookie-error" role="alert">{{ error }}</p>
-      <p v-if="notice" class="login-cookie-notice" role="status">{{ notice }}</p>
-      <button
+      <ManagementCallout v-if="error" tone="error" role="alert">{{ error }}</ManagementCallout>
+      <ManagementCallout v-if="notice" tone="success" role="status">{{ notice }}</ManagementCallout>
+      <AppButton
         type="button"
+        size="sm"
+        variant="text"
         class="login-cookie-clear"
         :disabled="clearing"
         data-testid="source-login-cookie-clear"
         @click="clear()"
       >
         {{ clearing ? '正在清除…' : confirmingClear ? '确认清除登录 Cookie' : '清除已保存的登录 Cookie' }}
-      </button>
+      </AppButton>
     </div>
     <footer class="mw-dialog-footer">
-      <button class="mw-button" type="button" @click="emit('close')">关闭</button>
-      <button
-        class="mw-button mw-button-primary"
+      <AppButton type="button" @click="emit('close')">关闭</AppButton>
+      <AppButton
+        variant="primary"
         type="button"
+        :loading="saving"
         :disabled="saving || !cookie.trim()"
         data-testid="source-login-cookie-save"
         @click="save()"
       >
         {{ saving ? '保存中…' : '保存 Cookie' }}
-      </button>
+      </AppButton>
     </footer>
   </AppDialog>
 </template>
@@ -162,7 +167,7 @@ async function clear() {
   padding: 0 3px;
   border-radius: 3px;
   background: var(--atlas-control-fill);
-  font-family: 'Cascadia Code', 'Consolas', monospace;
+  font-family: var(--atlas-mono);
   font-size: 11px;
 }
 .login-cookie-label {
@@ -178,7 +183,7 @@ async function clear() {
   border-radius: var(--atlas-radius-control);
   background: var(--atlas-control-fill);
   color: var(--atlas-text);
-  font-family: 'Cascadia Code', 'Consolas', monospace;
+  font-family: var(--atlas-mono);
   font-size: 12px;
   line-height: 1.6;
   resize: vertical;
@@ -187,32 +192,9 @@ async function clear() {
   outline: 2px solid var(--atlas-control-focus);
   outline-offset: 1px;
 }
-.login-cookie-error {
-  margin: 0;
-  color: var(--atlas-error);
-  font-size: 12px;
-}
-.login-cookie-notice {
-  margin: 0;
-  color: var(--atlas-success);
-  font-size: 12px;
-}
 .login-cookie-clear {
   justify-self: start;
-  min-height: 24px;
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--atlas-faint);
-  font: inherit;
-  font-size: 12px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.login-cookie-clear:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
 }
 .login-cookie-clear:hover:not(:disabled) {
   color: var(--atlas-error);

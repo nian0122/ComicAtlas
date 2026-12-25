@@ -128,8 +128,8 @@ watch(signature, () => {
   padding: 0 9px;
   color: #cfcbc4;
   background: transparent;
-  border: 1px solid #ffffff1f;
-  border-radius: 0;
+  border: 1px solid var(--reader-glass-border);
+  border-radius: 999px;
   font: inherit;
   font-size: 11px;
   letter-spacing: 0.06em;

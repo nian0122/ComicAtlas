@@ -14,7 +14,7 @@ ComicAtlas 的可选 Kotlin/JVM 宿主，用于在 Go 后端之外运行 Mihon�
 - 入口类优先读取 APK 的 `AndroidManifest.xml` 元数据 `tachiyomi.extension.class`（当前 Keiyoushi APK 约定），旧 JAR 回退到 `META-INF/extensions`。
 - dex2jar 会把 R8 产物的空类构造器、丢失的分配类型与缺失的 StackMapTable 翻译成 HotSpot 无法校验的字节码；`JarSanitizer` 在转换后统一修补并重算栈帧。R8 删除只转发参数的空构造器后，调用方会直接调用祖先构造器；宿主按原始 DEX 的构造器调用顺序与接收者分配类型回填 `new` 与 `invokespecial`，构造器内部对 `this` 的初始化调用也按 DEX 改回直接父类；构造器链被整条删除时沿扩展类链逐级补转发构造器。值类的 `box-impl`/`equals-impl0` 等名称按 DEX 下划线规则还原。dex2jar 只输出字节码，转换同时把 APK 的 `assets/` 资源复制进 JAR，供扩展通过类加载器读取（如生成式扩展的 `assets/i18n/messages_*.properties`）；转换结果按 APK SHA-256 缓存。
 - 同一作品的 `getMangaUpdate` 按扩展契约不可并发；detail 与 chapters 共用按来源+作品划分的互斥锁串行调用，与 Suwayomi 的 `mangaInfoMutex` 一致。
-- 章节列表、详情与页清单在宿主内按作品缓存：`/v1/chapters` 与 `/v1/pages` 共用带 `memo` 的完整 `SChapter` 对象，页清单未命中时不再重新拉章节列表；页清单缓存 30 分钟，按章合并并发刷新，取图返回 401/403/404/410 时失效该章页清单并刷新重试一次；取图返回 429 时宿主以 429 `SOURCE_RATE_LIMITED` 返回，由 Go 归类为限流，不触发页清单刷新。Go 的取图失败响应与普通 JSON 响应共用错误解析，保留宿主错误类别和原因用于日志诊断，公开接口仍按统一业务错误返回。
+- 章节列表、详情与页清单在宿主内按作品缓存：`/v1/chapters` 与 `/v1/pages` 共用带 `memo` 的完整 `SChapter` 对象，页清单未命中时不再重新拉章节列表；页清单缓存 30 分钟，按章合并并发刷新，取图返回 401/403/404/410 时失效该章页清单并刷新重试一次；取图返回 429 时宿主以 429 `SOURCE_RATE_LIMITED` 返回，由 Go 归类为限流，不触发页清单刷新。取图沿用扩展的请求头与客户端拦截器，但为慢速大文件放宽总超时（扩展常把 API 总超时设为 30s），并把上游 `Content-Length` 传给 Go；被截断的响应体会按短读失败，Go 的页图缓存与在线下载也会拒绝结构不完整的图片。Go 的取图失败响应与普通 JSON 响应共用错误解析，保留宿主错误类别和原因用于日志诊断，公开接口仍按统一业务错误返回。
 - 宿主的 `java.io.tmpdir` 指向数据目录下的 `tmp`，扩展本地库（如 zstd）不会因容器 `/tmp` 为 noexec 而加载失败。
 - 诊断模式（只读，不启动服务）：
 

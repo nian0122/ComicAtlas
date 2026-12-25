@@ -60,7 +60,7 @@ func (files *Files) moveUnit(ctx context.Context, id, operation string, unit lif
 			return err
 		}
 	}
-	return errors.Join(files.syncDirectory(path.Dir(target)), files.syncDirectory(path.Dir(source)))
+	return nil
 }
 
 func (files *Files) verifyMissing(id string, item lifecycledomain.FileCandidate) error {
@@ -142,7 +142,7 @@ func (files *Files) Trash(ctx context.Context, id string, visit func(lifecycledo
 		return err
 	}
 	value.Phase = "trashed"
-	if err = files.save(ctx, value, false); err != nil {
+	if err = files.save(ctx, value); err != nil {
 		return err
 	}
 	// 封面文件移走后，thumbs/{comic} 只会剩空目录；只删空目录，未知文件保留。
@@ -178,7 +178,7 @@ func (files *Files) Restore(ctx context.Context, id string, visit func(lifecycle
 	}
 	if value.Phase == "trashed" {
 		value.Phase = "restoring"
-		if err = files.save(ctx, value, false); err != nil {
+		if err = files.save(ctx, value); err != nil {
 			return err
 		}
 	}
@@ -186,7 +186,7 @@ func (files *Files) Restore(ctx context.Context, id string, visit func(lifecycle
 		return err
 	}
 	value.Phase = "restored"
-	return files.save(ctx, value, false)
+	return files.save(ctx, value)
 }
 
 // Purge 按条目整体删除回收文件目录，不再逐文件核对或删除。
@@ -203,7 +203,7 @@ func (files *Files) Purge(ctx context.Context, id string) error {
 	}
 	if value.Phase == "trashed" {
 		value.Phase = "purging"
-		if err = files.save(ctx, value, false); err != nil {
+		if err = files.save(ctx, value); err != nil {
 			return err
 		}
 	}
@@ -213,14 +213,11 @@ func (files *Files) Purge(ctx context.Context, id string) error {
 	if err = files.root.RemoveAll(filepath.FromSlash("trash/" + id + "/files")); err != nil {
 		return err
 	}
-	if err = files.syncDirectory("trash/" + id); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
 	if value.Phase == "purged" {
 		return nil
 	}
 	value.Phase = "purged"
-	return files.save(ctx, value, false)
+	return files.save(ctx, value)
 }
 
 // RemoveDirectories 递归删除漫画或章节的托管路径，包括目录内未登记的文件。
@@ -252,9 +249,6 @@ func (files *Files) RemoveDirectories(ctx context.Context, directories []string)
 			return lifecycledomain.ErrConflict
 		}
 		if err = files.root.RemoveAll(filepath.FromSlash(name)); err != nil {
-			return err
-		}
-		if err = files.syncDirectory(path.Dir(name)); err != nil {
 			return err
 		}
 	}
@@ -310,9 +304,6 @@ func (files *Files) RemoveJournal(ctx context.Context, id string) error {
 		return err
 	}
 	_ = files.removeEmptyDirectory(ctx, entry)
-	if err = files.syncDirectory("trash"); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
 	return nil
 }
 
@@ -333,5 +324,5 @@ func (files *Files) removeEmptyDirectory(ctx context.Context, name string) error
 	if err = files.root.Remove(filepath.FromSlash(name)); err != nil {
 		return err
 	}
-	return files.syncDirectory(path.Dir(name))
+	return nil
 }

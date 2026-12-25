@@ -2,8 +2,16 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { MediaItemInfo } from '@/entities/media'
 import { getApiErrorMessage } from '@/shared/api/http'
+import { createReaderChapterSource } from './chapter-source'
 import { localReaderProvider } from './local-provider'
 import type { ReaderDataProvider, ReaderProgressValue } from './provider'
+import {
+  buildStripItems,
+  chapterFromResponse,
+  type ReaderPosition,
+  type ReaderSequenceChapter,
+  type ReaderStripItem,
+} from './reader-sequence'
 export const useReaderStore = defineStore('cinema-reader', () => {
   const chapterId = ref(''),
     comicId = ref(''),
@@ -17,10 +25,25 @@ export const useReaderStore = defineStore('cinema-reader', () => {
     progressSaveError = ref<string | null>(null),
     progressLoadError = ref<string | null>(null),
     providerKind = ref<'local' | 'online'>('local'),
-    supportsMarks = ref(true)
+    supportsMarks = ref(true),
+    sequence = ref<ReaderSequenceChapter[]>([]),
+    appendState = ref<'idle' | 'loading' | 'failed' | 'empty'>('idle')
   const totalPages = computed(() => pages.value.length)
+  const activeMedia = computed(() => pages.value[currentPage.value - 1])
+  const activePosition = computed<ReaderPosition | null>(() => {
+    const media = activeMedia.value
+    if (!media || !chapterId.value) return null
+    return { chapterId: chapterId.value, page: currentPage.value, key: `page:${media.id}` }
+  })
+  const stripItems = computed<ReaderStripItem[]>(() => buildStripItems(sequence.value))
+  const tailChapter = computed<ReaderSequenceChapter | undefined>(() => sequence.value.at(-1))
   let provider: ReaderDataProvider = localReaderProvider
+  const chapterSource = createReaderChapterSource({
+    loadChapter: (chapterIdToLoad) => provider.loadChapter(chapterIdToLoad),
+  })
   let generation = 0
+  let sequenceGeneration = 0
+  let appending: Promise<void> | undefined
   let prepared:
     | {
         id: string
@@ -35,6 +58,12 @@ export const useReaderStore = defineStore('cinema-reader', () => {
     prepared?.controller.abort()
     prepared = undefined
   }
+  function resetSequence() {
+    sequence.value = []
+    sequenceGeneration += 1
+    appending = undefined
+    appendState.value = 'idle'
+  }
   /** 切换数据来源时丢弃预取，避免本地章节与在线章节互相复用。 */
   function setProvider(next: ReaderDataProvider) {
     if (next === provider) return
@@ -42,6 +71,8 @@ export const useReaderStore = defineStore('cinema-reader', () => {
     provider = next
     providerKind.value = next.kind
     supportsMarks.value = next.supportsMarks
+    chapterSource.clear()
+    resetSequence()
   }
   function prepareChapter(id: string) {
     if (prepared?.id === id && prepared.expires > Date.now()) return prepared.result
@@ -55,6 +86,7 @@ export const useReaderStore = defineStore('cinema-reader', () => {
   }
   async function loadChapter(id: string) {
     const current = ++generation
+    resetSequence()
     chapterId.value = id
     loading.value = true
     error.value = null
@@ -80,6 +112,7 @@ export const useReaderStore = defineStore('cinema-reader', () => {
       pages.value = data.items
       prevChapterId.value = data.previousChapterId
       nextChapterId.value = data.nextChapterId
+      sequence.value = [chapterFromResponse(data)]
     } catch (reason) {
       if (current === generation) error.value = getApiErrorMessage(reason, '章节加载失败')
     } finally {
@@ -134,6 +167,80 @@ export const useReaderStore = defineStore('cinema-reader', () => {
     currentPage.value = index + 1
     return true
   }
+  function setActivePosition(chapterIdToSet: string, page: number) {
+    const chapter = sequence.value.find((item) => item.id === chapterIdToSet)
+    if (!chapter) return false
+    const target = Math.max(1, Math.min(chapter.pages.length, page))
+    if (chapterId.value === chapter.id && currentPage.value === target) return false
+    chapterId.value = chapter.id
+    chapterTitle.value = chapter.title
+    pages.value = chapter.pages
+    prevChapterId.value = chapter.previousChapterId
+    nextChapterId.value = chapter.nextChapterId
+    currentPage.value = target
+    return true
+  }
+  async function ensureNextChapter(force = false) {
+    if (appending) return
+    if (!force && (appendState.value === 'failed' || appendState.value === 'empty')) return
+    const tail = sequence.value.at(-1)
+    if (!tail) return
+    if (!tail.nextChapterId) {
+      appendState.value = 'idle'
+      return
+    }
+    const generationAtStart = sequenceGeneration
+    appendState.value = 'loading'
+    const pending = (async () => {
+      try {
+        const next = await chapterSource.resolveAdjacent(tail.nextChapterId!, 1, (chapter) => chapter.items.length > 0)
+        if (generationAtStart !== sequenceGeneration) return
+        if (!next) {
+          appendState.value = 'empty'
+          return
+        }
+        if (!sequence.value.some((chapter) => chapter.id === next.chapter.id)) {
+          sequence.value = [...sequence.value, chapterFromResponse(next)]
+        }
+        appendState.value = 'idle'
+      } catch {
+        if (generationAtStart === sequenceGeneration) appendState.value = 'failed'
+      }
+    })()
+    appending = pending
+    try {
+      await pending
+    } finally {
+      if (appending === pending) appending = undefined
+    }
+  }
+  async function retryNextChapter() {
+    appendState.value = 'idle'
+    await ensureNextChapter(true)
+  }
+  async function resolveAdjacentChapter(direction: 1 | -1): Promise<string | null> {
+    const index = sequence.value.findIndex((chapter) => chapter.id === chapterId.value)
+    if (index < 0) return null
+    const neighbor = sequence.value[index + direction]
+    if (neighbor?.pages.length) return neighbor.id
+    const active = sequence.value[index]!
+    const startId = direction > 0 ? active.nextChapterId : active.previousChapterId
+    if (!startId) return null
+    try {
+      const resolved = await chapterSource.resolveAdjacent(startId, direction, (chapter) => chapter.items.length > 0)
+      return resolved?.chapter.id ?? null
+    } catch {
+      // 显式切章失败时沿用现有整章加载，让既有失败/空章节界面接管。
+      return startId
+    }
+  }
+  function collapseSequenceToActive() {
+    const active = sequence.value.find((chapter) => chapter.id === chapterId.value)
+    sequence.value = active ? [active] : []
+    sequenceGeneration += 1
+    appending = undefined
+    appendState.value = 'idle'
+  }
   return {
     chapterId,
     comicId,
@@ -149,6 +256,12 @@ export const useReaderStore = defineStore('cinema-reader', () => {
     providerKind,
     supportsMarks,
     totalPages,
+    sequence,
+    stripItems,
+    tailChapter,
+    activeMedia,
+    activePosition,
+    appendState,
     setProvider,
     loadChapter,
     prepareChapter,
@@ -158,5 +271,10 @@ export const useReaderStore = defineStore('cinema-reader', () => {
     saveProgressKeepalive,
     goToPage,
     goToMedia,
+    setActivePosition,
+    ensureNextChapter,
+    retryNextChapter,
+    resolveAdjacentChapter,
+    collapseSequenceToActive,
   }
 })

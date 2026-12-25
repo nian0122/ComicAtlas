@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import '@/shared/media/videojs-player'
 
 defineProps<{ source?: string }>()
 const tile = ref<HTMLElement>()
@@ -92,21 +93,22 @@ onBeforeUnmount(() => {
 <template>
   <span ref="tile" class="mw-video-sample" @pointerenter="enter" @pointerleave="pause">
     <small v-if="!ready || failed">{{ failed || !source ? '无法预览' : '正在读取画面…' }}</small>
-    <video
-      v-if="visible && source && !failed"
-      ref="player"
-      :src="source"
-      :class="{ ready }"
-      muted
-      playsinline
-      preload="metadata"
-      aria-hidden="true"
-      @loadedmetadata="seekStart"
-      @seeked="frameReady"
-      @timeupdate="advance"
-      @ended="advance"
-      @error="failed = true"
-    />
+    <ca-video-player v-if="visible && source && !failed">
+      <video
+        ref="player"
+        :src="source"
+        :class="{ ready }"
+        muted
+        playsinline
+        preload="metadata"
+        aria-hidden="true"
+        @loadedmetadata="seekStart"
+        @seeked="frameReady"
+        @timeupdate="advance"
+        @ended="advance"
+        @error="failed = true"
+      />
+    </ca-video-player>
   </span>
 </template>
 

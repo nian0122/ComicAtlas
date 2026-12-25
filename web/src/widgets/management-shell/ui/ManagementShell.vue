@@ -110,6 +110,7 @@ const navigation = [
     { id: 'library', title: '漫画管理', icon: 'library' },
     { id: 'favorites', title: '收藏', icon: 'bookmark' },
     { id: 'online', title: '在线', icon: 'globe' },
+    { id: 'anime', title: '动漫管理', icon: 'video' },
     { id: 'sources', title: '书源管理', icon: 'upload' },
   ],
   [
@@ -238,3 +239,4 @@ const navigation = [
 
 <style src="./management.css"></style>
 <style src="../../../shared/ui/management/management-grid.css"></style>
+<style src="../../../shared/ui/management/management-ledger.css"></style>

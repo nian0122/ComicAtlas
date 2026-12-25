@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { AppSearch } from '@/shared/ui/search'
 import { AppSelect, type AppSelectOption } from '@/shared/ui/select'
+import { ChapterToolbar } from '@/shared/ui/chapter-browser'
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { useCompactViewport } from '@/shared/lib/use-compact-viewport'
@@ -29,6 +29,8 @@ const route = useRoute(),
   expanded = ref(false),
   descEl = ref<HTMLElement>(),
   descExpandable = ref(false),
+  searchOpen = ref(false),
+  filterOpen = ref(false),
   unread = ref(false),
   reverse = ref(false),
   chapterQuery = ref(''),
@@ -88,6 +90,7 @@ const tagLabels = computed(() => {
   const labels = [comic.value?.categoryName, ...(comic.value?.tags ?? []).map((tag) => tag.name)]
   return [...new Set(labels.filter((label): label is string => Boolean(label)))]
 })
+const activeChapterFilterCount = computed(() => Number(selectedCatalog.value !== '') + Number(unread.value))
 function clearChapterFilters() {
   chapterQuery.value = ''
   selectedCatalog.value = ''
@@ -138,6 +141,8 @@ async function load() {
   markBusy.value = false
   showSticky.value = false
   descExpandable.value = false
+  searchOpen.value = false
+  filterOpen.value = false
   void loadProgress(id, current)
   void loadReaction(id, current)
   try {
@@ -180,6 +185,8 @@ async function mark(value: 'like' | 'dislike') {
 }
 async function locate() {
   clearChapterFilters()
+  searchOpen.value = false
+  filterOpen.value = false
   await nextTick()
   const index = chapters.value.findIndex((item) => item.id === progress.value?.chapterId)
   if (index >= 0) chapterScroller.value?.scrollToItem(index, { align: 'center' })
@@ -278,14 +285,18 @@ onBeforeUnmount(() => {
         </div>
       </aside>
       <section class="cinema-chapters">
-        <header>
-          <h2>
-            章节目录 <small>{{ comic.chapters.length }}</small>
-          </h2>
-          <AppButton v-if="progress?.chapterId" variant="text" @click="locate">定位续读</AppButton>
-        </header>
-        <div class="cinema-chapter-search">
-          <AppSearch v-model="chapterQuery" label="搜索章节" placeholder="搜索章节名称或序号" />
+        <ChapterToolbar
+          v-model:query="chapterQuery"
+          v-model:reverse="reverse"
+          v-model:search-open="searchOpen"
+          v-model:filter-open="filterOpen"
+          :count="comic.chapters.length"
+          :show-filter="true"
+          :filter-count="activeChapterFilterCount"
+          search-panel-id="cinema-chapter-search"
+          filter-panel-id="cinema-chapter-filter"
+        />
+        <div v-if="filterOpen" id="cinema-chapter-filter" class="cinema-chapter-filter">
           <AppSelect
             v-if="catalogs.length"
             :model-value="selectedCatalog"
@@ -294,13 +305,9 @@ onBeforeUnmount(() => {
             variant="inline"
             @update:model-value="selectedCatalog = String($event ?? '')"
           />
-        </div>
-        <div class="cinema-chapter-filter">
           <label
             ><input v-model="unread" type="checkbox" :disabled="progressLoading || !!progressError" />只看未读</label
-          ><AppButton variant="text" @click="reverse = !reverse"
-            >{{ reverse ? '倒序' : '正序' }}<ReadingIcon :name="reverse ? 'arrow-down' : 'arrow-up'" :size="14"
-          /></AppButton>
+          ><AppButton v-if="progress?.chapterId" variant="text" @click="locate">定位续读</AppButton>
         </div>
         <DynamicScroller
           v-if="chapters.length"
@@ -351,18 +358,6 @@ onBeforeUnmount(() => {
   </div>
 </template>
 <style scoped>
-.cinema-chapter-search {
-  display: flex;
-  gap: 10px;
-  margin: 12px 0;
-  flex-wrap: wrap;
-}
-.cinema-chapter-search .atlas-search {
-  min-width: 160px;
-}
-.cinema-chapter-search > .app-select-trigger {
-  max-width: 100%;
-}
 .cinema-info-head h1 {
   overflow-wrap: anywhere;
 }
@@ -481,31 +476,18 @@ onBeforeUnmount(() => {
   border: 1px solid var(--atlas-line);
   border-radius: 0;
 }
-.cinema-chapters > header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.cinema-chapters h2 {
-  margin: 0;
-  font-family: var(--reader-display-font);
-  font-size: 20px;
-  font-weight: 400;
-  letter-spacing: 0.06em;
-}
-.cinema-chapters h2 small {
-  font-size: 12px;
-  color: var(--atlas-faint);
-  margin-left: 6px;
-}
 .cinema-chapter-filter {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 4px 12px;
   font-size: 12px;
   color: var(--atlas-muted);
   border-bottom: 1px solid var(--atlas-line);
   margin-bottom: 4px;
+}
+.cinema-chapter-filter > .app-select-trigger {
+  max-width: 100%;
 }
 .cinema-chapter-filter label {
   display: flex;
@@ -633,10 +615,7 @@ onBeforeUnmount(() => {
   }
   .cinema-back,
   .cinema-detail-actions .app-button,
-  .cinema-chapters > header .app-button {
-    min-height: 44px;
-  }
-  .cinema-chapter-search .app-select-trigger {
+  .cinema-chapter-filter .app-select-trigger {
     min-height: 44px;
   }
   .cinema-chapter-filter label {

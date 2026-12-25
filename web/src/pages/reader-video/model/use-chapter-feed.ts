@@ -1,11 +1,9 @@
 import { computed, ref, shallowRef } from 'vue'
 import { readerApi, type ChapterResponse } from '@/entities/chapter'
 import type { MediaItemInfo } from '@/entities/media'
+import { createReaderChapterSource } from '@/features/reader-navigation'
 import { getApiErrorMessage } from '@/shared/api/http'
 import { indexOfMedia, playableItems } from './feed'
-
-const MAX_CACHED_CHAPTERS = 6
-const MAX_EMPTY_STEPS = 8
 
 interface FeedChapter {
   chapter: ChapterResponse
@@ -21,7 +19,9 @@ export function useChapterFeed() {
   const error = ref('')
   const nextChapter = shallowRef<FeedChapter>()
   const previousChapter = shallowRef<FeedChapter>()
-  const cache = new Map<string, Promise<ChapterResponse>>()
+  const source = createReaderChapterSource({
+    loadChapter: (chapterId) => readerApi.chapter(chapterId),
+  })
   let generation = 0
   let switching = false
 
@@ -32,38 +32,11 @@ export function useChapterFeed() {
   const nextItem = computed(() => items.value[index.value + 1] ?? nextChapter.value?.items[0])
   const previousItem = computed(() => items.value[index.value - 1] ?? previousChapter.value?.items.at(-1))
 
-  function request(chapterId: string): Promise<ChapterResponse> {
-    const cached = cache.get(chapterId)
-    if (cached) {
-      cache.delete(chapterId)
-      cache.set(chapterId, cached)
-      return cached
-    }
-    const pending = readerApi.chapter(chapterId)
-    cache.set(chapterId, pending)
-    void pending.catch(() => {
-      if (cache.get(chapterId) === pending) cache.delete(chapterId)
-    })
-    while (cache.size > MAX_CACHED_CHAPTERS) {
-      const oldest = cache.keys().next().value
-      if (!oldest) break
-      cache.delete(oldest)
-    }
-    return pending
-  }
-
   /** 空章节沿阅读顺序跳过，短片模式不会停在黑屏上。 */
   async function resolveAdjacent(startId: string | null, direction: 1 | -1): Promise<FeedChapter | undefined> {
-    const visited = new Set<string>()
-    let chapterId: string | null = startId
-    while (chapterId && !visited.has(chapterId) && visited.size < MAX_EMPTY_STEPS) {
-      visited.add(chapterId)
-      const data = await request(chapterId)
-      const playable = playableItems(data.items)
-      if (playable.length) return { chapter: data, items: playable }
-      chapterId = direction > 0 ? data.nextChapterId : data.previousChapterId
-    }
-    return undefined
+    if (!startId) return undefined
+    const data = await source.resolveAdjacent(startId, direction, (value) => playableItems(value.items).length > 0)
+    return data ? { chapter: data, items: playableItems(data.items) } : undefined
   }
 
   function prefetch(): void {
@@ -100,7 +73,7 @@ export function useChapterFeed() {
     loading.value = true
     error.value = ''
     try {
-      const data = await request(chapterId)
+      const data = await source.load(chapterId)
       if (sequence !== generation) return false
       const playable = playableItems(data.items)
       chapter.value = data

@@ -3,6 +3,8 @@ import { taskApi, type Task } from '@/entities/task'
 import { importScanApi, archiveImportPaths, type ImportCandidate, type ImportBatch } from '@/entities/import-scan'
 import { importCommands } from '@/features/manage-imports'
 import { getApiErrorMessage } from '@/shared/api/http'
+import { createActivePolling } from '@/shared/lib/active-polling'
+import { randomUUID } from '@/shared/lib/uuid'
 export function useImportScan(props: { open: boolean; taskId: string }, accepted: (task: Task) => void) {
   const mode = ref<'directory' | 'archives'>('directory')
   const archives = ref('')
@@ -20,8 +22,8 @@ export function useImportScan(props: { open: boolean; taskId: string }, accepted
   let generation = 0,
     disposed = false,
     polling = false
-  const scanKey = ref(crypto.randomUUID()),
-    importKey = ref(crypto.randomUUID())
+  const scanKey = ref(randomUUID()),
+    importKey = ref(randomUUID())
   const active = computed(() => scan.value && ['queued', 'running', 'cancelling'].includes(scan.value.status))
   const archiveCount = computed(() => archives.value.split(/\r?\n/).filter((line) => line.trim()).length)
   const pageSelected = computed(
@@ -31,10 +33,10 @@ export function useImportScan(props: { open: boolean; taskId: string }, accepted
   )
   watch([archives, mode], () => {
     confirm.value = false
-    importKey.value = crypto.randomUUID()
+    importKey.value = randomUUID()
   })
   watch(source, () => {
-    if (!busy.value) scanKey.value = crypto.randomUUID()
+    if (!busy.value) scanKey.value = randomUUID()
   })
   watch(
     () =>
@@ -43,7 +45,7 @@ export function useImportScan(props: { open: boolean; taskId: string }, accepted
         .sort()
         .join(','),
     () => {
-      importKey.value = crypto.randomUUID()
+      importKey.value = randomUUID()
       confirm.value = false
     },
   )
@@ -239,24 +241,24 @@ export function useImportScan(props: { open: boolean; taskId: string }, accepted
     accepted(task)
     return task
   }
-  const timer = window.setInterval(() => {
-    if (
+  const activePolling = createActivePolling(
+    () => refresh(),
+    () =>
       props.open &&
-      (active.value || (batch.value && ['queued', 'running', 'cancelling'].includes(batch.value.status)))
-    )
-      void refresh()
-  }, 2000)
+      (!!active.value || (!!batch.value && ['queued', 'running', 'cancelling'].includes(batch.value.status))),
+  )
+  activePolling.start()
   onBeforeUnmount(() => {
     disposed = true
     generation++
-    window.clearInterval(timer)
+    activePolling.stop()
   })
   async function returnCandidates() {
     if (busy.value || !batch.value || ['queued', 'running', 'cancelling'].includes(batch.value.status)) return
     batch.value = null
     selected.value = []
     confirm.value = false
-    importKey.value = crypto.randomUUID()
+    importKey.value = randomUUID()
     if (scan.value) await changePage(1)
     else reset()
   }
@@ -269,8 +271,8 @@ export function useImportScan(props: { open: boolean; taskId: string }, accepted
     total.value = 0
     error.value = ''
     confirm.value = false
-    scanKey.value = crypto.randomUUID()
-    importKey.value = crypto.randomUUID()
+    scanKey.value = randomUUID()
+    importKey.value = randomUUID()
     archives.value = ''
   }
   return {

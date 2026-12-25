@@ -85,9 +85,6 @@ func (directory *Directory) Candidates(ctx context.Context, parent string) ([]in
 			break
 		}
 	}
-	if len(targets) > ingestiondomain.MaxCandidates {
-		return nil, ingestiondomain.ErrLimit
-	}
 	ingestiondomain.SortTargets(targets)
 	return targets, nil
 }

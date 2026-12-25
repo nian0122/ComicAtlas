@@ -11,6 +11,7 @@ import {
 import { taskApi, type Task } from '@/entities/task'
 import { metadataBinding, metadataCommands, validateMetadataRequest } from '@/features/edit-metadata'
 import { getApiErrorMessage } from '@/shared/api/http'
+import { randomUUID } from '@/shared/lib/uuid'
 import type { MetadataTarget } from './types'
 export function useMetadataBatch(
   props: { targets: MetadataTarget[]; previewId: string; writable: boolean },
@@ -131,7 +132,7 @@ export function useMetadataBatch(
       timer = setTimeout(() => {
         if (document.hidden) schedule()
         else void refresh()
-      }, 3000)
+      }, 500)
   }
   async function read(id: string, requestedPage: number, token: number) {
     const [value, records] = await Promise.all([metadataApi.preview(id), metadataApi.items(id, requestedPage)])
@@ -245,7 +246,7 @@ export function useMetadataBatch(
           acknowledged.value = false
           throw new Error('预览范围、状态或有效期已变化，请刷新并重新核对')
         }
-        receipt.value = { id: value.id, key: crypto.randomUUID() }
+        receipt.value = { id: value.id, key: randomUUID() }
       }
       const value = await metadataCommands.confirm(receipt.value.id, receipt.value.key)
       if (disposed) return

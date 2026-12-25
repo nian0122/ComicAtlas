@@ -55,6 +55,7 @@ export function taskTypeLabel(type: string) {
     online_download: '在线下载入库',
     import_batch: '批量导入',
     mihon_install: '安装扩展',
+    cloudstream_install: '安装动漫插件',
   }
   return names[type] ?? type
 }
@@ -91,6 +92,9 @@ export function taskStageLabel(stage: string) {
     analyzing: '分析中',
     detecting: '识别中',
     validating: '校验中',
+    installing: '安装中',
+    uninstalling: '卸载中',
+    running: '执行中',
   }
   return stage ? (labels[stage] ?? `未识别阶段（${stage}）`) : '尚未开始'
 }

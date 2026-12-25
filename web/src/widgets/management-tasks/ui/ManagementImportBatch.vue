@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import { importScanApi, type ImportBatch } from '@/entities/import-scan'
 import { taskApi, type Task } from '@/entities/task'
 import { getApiErrorMessage } from '@/shared/api/http'
+import { createActivePolling } from '@/shared/lib/active-polling'
 import { taskStatusLabels } from '@/shared/ui/management'
 import { AppPagination } from '@/shared/ui/pagination'
 const props = defineProps<{ batchId: string; initialPage: number }>()
@@ -60,13 +61,17 @@ async function paginate(target: number) {
   emit('page', target)
   await load()
 }
-const timer = window.setInterval(() => {
-  if (batch.value && ['queued', 'running', 'cancelling'].includes(batch.value.status)) void load()
-}, 2000)
-onMounted(() => void load())
+const polling = createActivePolling(
+  load,
+  () => !!batch.value && ['queued', 'running', 'cancelling'].includes(batch.value.status),
+)
+onMounted(() => {
+  void load()
+  polling.start()
+})
 onBeforeUnmount(() => {
   disposed = true
-  window.clearInterval(timer)
+  polling.stop()
 })
 </script>
 <template>

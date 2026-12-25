@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, watch, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { RouterView, RouterLink, useRoute } from 'vue-router'
+import { isOnlineDetailQuery, readOnlineMedium } from '@/features/online-medium'
 import { AppButton } from '@/shared/ui/button'
 import { ReadingIcon } from '@/shared/ui/reading'
 import ReadingHelpDialog from './ReadingHelpDialog.vue'
@@ -9,13 +10,27 @@ const route = useRoute(),
   helpOpen = ref(false),
   personal = ref<HTMLElement | null>(null),
   menuTrigger = ref<InstanceType<typeof AppButton> | null>(null)
-const links = [
-  { path: '/library', name: '漫画库', icon: 'library' },
-  { path: '/online', name: '在线', icon: 'globe' },
-  { path: '/history', name: '阅读历史', icon: 'history' },
-  { path: '/favorites', name: '收藏', icon: 'bookmark' },
-] as const
-const selected = (path: string) => route.path.startsWith(path) || (path === '/library' && route.name === 'comic-detail')
+const animeWorld = computed(() => route.name === 'online-catalog' && readOnlineMedium(route.query) === 'anime')
+const mangaWorld = computed(
+  () =>
+    !animeWorld.value && (route.name === 'library' || route.name === 'comic-detail' || route.name === 'online-catalog'),
+)
+const historyActive = computed(() => route.path.startsWith('/history'))
+const favoritesActive = computed(() => route.path.startsWith('/favorites'))
+const localLibraryActive = computed(() => route.name === 'library' || route.name === 'comic-detail')
+const onlineMangaActive = computed(() => route.name === 'online-catalog' && !animeWorld.value)
+const bottomLinks = computed(() => [
+  { key: 'manga', to: { name: 'library' }, label: '漫画', icon: 'library' as const, active: mangaWorld.value },
+  {
+    key: 'anime',
+    to: { name: 'online-catalog', query: { medium: 'anime' } },
+    label: '动漫',
+    icon: 'video' as const,
+    active: animeWorld.value,
+  },
+  { key: 'history', to: '/history', label: '历史', icon: 'history' as const, active: historyActive.value },
+  { key: 'favorites', to: '/favorites', label: '收藏', icon: 'bookmark' as const, active: favoritesActive.value },
+])
 function closeMenu(restoreFocus = true) {
   if (!menu.value) return
   menu.value = false
@@ -34,26 +49,38 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   <div
     class="ca-scope ca-shell"
     :class="{
-      'is-detail': route.name === 'comic-detail' || (route.name === 'online-catalog' && Boolean(route.query.work)),
+      'is-detail':
+        route.name === 'comic-detail' || (route.name === 'online-catalog' && isOnlineDetailQuery(route.query)),
+      'is-anime': animeWorld,
       'is-library': route.name === 'library',
     }"
   >
     <a class="ca-skip-link" href="#reading-content">跳到内容</a>
     <header class="ca-header">
       <div class="ca-identity">
-        <RouterLink to="/library" class="ca-brand" aria-label="漫图馆 · 漫画库">
+        <RouterLink to="/library" class="ca-brand" aria-label="漫图馆">
           <span class="ca-brand-word">漫图馆</span>
         </RouterLink>
         <div id="reading-header-context" class="ca-header-context"></div>
       </div>
       <nav class="ca-top-nav" aria-label="阅读主导航">
-        <RouterLink
-          v-for="link in links"
-          :key="link.path"
-          :to="link.path"
-          :aria-current="selected(link.path) ? 'page' : undefined"
-          >{{ link.name }}</RouterLink
+        <RouterLink class="ca-world-link" to="/library" :aria-current="mangaWorld ? 'page' : undefined"
+          >漫画馆</RouterLink
         >
+        <RouterLink
+          class="ca-world-link"
+          :to="{ name: 'online-catalog', query: { medium: 'anime' } }"
+          :aria-current="animeWorld ? 'page' : undefined"
+          >动漫馆</RouterLink
+        >
+        <div class="ca-top-utils">
+          <RouterLink class="ca-util-link" to="/history" :aria-current="historyActive ? 'page' : undefined"
+            >阅读历史</RouterLink
+          >
+          <RouterLink class="ca-util-link" to="/favorites" :aria-current="favoritesActive ? 'page' : undefined"
+            >收藏</RouterLink
+          >
+        </div>
       </nav>
       <div id="reading-header-actions" class="ca-header-actions"></div>
       <div class="ca-header-right">
@@ -73,21 +100,29 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
             ><ReadingIcon name="user"
           /></AppButton>
           <div v-if="menu" class="ca-personal-menu atlas-menu">
-            <RouterLink to="/history" class="atlas-menu-item" @click="menu = false">我的阅读历史</RouterLink>
-            <a href="/manage-entry" class="atlas-menu-item is-manage-item">漫画管理</a>
+            <a href="/manage-entry" class="atlas-menu-item is-manage-item">管理端</a>
           </div>
         </div>
       </div>
       <div id="reading-header-tools" class="ca-header-tools"></div>
     </header>
+    <nav v-if="mangaWorld || animeWorld" class="ca-subnav" :aria-label="mangaWorld ? '漫画馆导航' : '动漫馆导航'">
+      <template v-if="mangaWorld">
+        <RouterLink to="/library" :aria-current="localLibraryActive ? 'page' : undefined">本地书库</RouterLink>
+        <RouterLink to="/online" :aria-current="onlineMangaActive ? 'page' : undefined">在线阅读</RouterLink>
+      </template>
+      <RouterLink v-else :to="{ name: 'online-catalog', query: { medium: 'anime' } }" aria-current="page"
+        >在线动漫</RouterLink
+      >
+    </nav>
     <main id="reading-content" class="ca-main" tabindex="-1"><RouterView /></main>
     <nav class="ca-bottom-nav" aria-label="阅读主导航">
       <RouterLink
-        v-for="link in links"
-        :key="link.path"
-        :to="link.path"
-        :aria-current="selected(link.path) ? 'page' : undefined"
-        ><ReadingIcon :name="link.icon" /><span>{{ link.name }}</span></RouterLink
+        v-for="link in bottomLinks"
+        :key="link.key"
+        :to="link.to"
+        :aria-current="link.active ? 'page' : undefined"
+        ><ReadingIcon :name="link.icon" /><span>{{ link.label }}</span></RouterLink
       >
     </nav>
     <ReadingHelpDialog :open="helpOpen" @close="helpOpen = false" />
@@ -171,8 +206,10 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 }
 .ca-top-nav {
   display: flex;
+  flex: 1;
   align-self: stretch;
-  gap: 32px;
+  align-items: stretch;
+  gap: 36px;
 }
 .ca-top-nav a {
   position: relative;
@@ -180,7 +217,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   align-items: center;
   min-height: 44px;
   color: var(--atlas-muted);
-  font-size: 14px;
+  font-size: 15px;
+  letter-spacing: 0.02em;
   text-decoration: none;
   transition: color 120ms ease;
 }
@@ -189,9 +227,62 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   color: var(--atlas-text);
 }
 .ca-top-nav a[aria-current='page'] {
-  font-weight: 500;
+  font-weight: 600;
 }
 .ca-top-nav a[aria-current='page']::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  background: var(--atlas-text);
+  content: '';
+}
+.ca-top-utils {
+  display: flex;
+  align-self: stretch;
+  gap: 28px;
+  margin-left: auto;
+}
+.ca-top-nav a.ca-util-link {
+  color: var(--atlas-muted);
+  font-size: 13px;
+  letter-spacing: 0;
+}
+.ca-top-nav a.ca-util-link:hover,
+.ca-top-nav a.ca-util-link[aria-current='page'] {
+  color: var(--atlas-text);
+}
+.ca-top-nav a.ca-util-link[aria-current='page'] {
+  font-weight: 500;
+}
+.ca-subnav {
+  display: flex;
+  align-items: stretch;
+  gap: 30px;
+  width: min(100%, var(--ca-content-width));
+  height: 52px;
+  margin: auto;
+  padding: 0 var(--ca-gutter);
+  border-bottom: 1px solid var(--atlas-line);
+  background: var(--atlas-bg);
+}
+.ca-subnav a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--atlas-muted);
+  font-family: var(--reader-display-font);
+  font-size: 14px;
+  letter-spacing: 0.1em;
+  text-decoration: none;
+}
+.ca-subnav a:hover,
+.ca-subnav a[aria-current='page'] {
+  color: var(--atlas-text);
+}
+.ca-subnav a[aria-current='page']::after {
   position: absolute;
   right: 0;
   bottom: -1px;
@@ -323,6 +414,17 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
   .ca-shell.is-detail .ca-header,
   .ca-personal,
   .ca-personal-menu .is-manage-item {
+    display: none;
+  }
+  .ca-subnav {
+    height: 44px;
+    gap: 26px;
+    padding: 0 var(--ca-gutter);
+  }
+  .ca-subnav a {
+    font-size: 12.5px;
+  }
+  .ca-shell.is-detail .ca-subnav {
     display: none;
   }
   /* 详情隐藏页头后，返回按钮不能贴到状态栏/刘海。 */

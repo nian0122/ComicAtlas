@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path"
 	"path/filepath"
 
 	mediadomain "comicatlas.local/backend/internal/modules/media/domain"
@@ -41,10 +40,7 @@ func (storage *Storage) publishFile(ctx context.Context, source, target string, 
 	if err := verify(target); err != nil {
 		return err
 	}
-	if err := storage.syncPublishedFile(target); err != nil {
-		return err
-	}
-	// 源目录属于可重建暂存，崩溃遗留由启动清理处理，不再逐项同步。
+	// 源目录属于可重建暂存，崩溃遗留由启动清理处理。
 	return nil
 }
 
@@ -62,9 +58,6 @@ func (storage *Storage) finishPublishedFile(ctx context.Context, source, target 
 	}
 	if !original.Mode().IsRegular() || !published.Mode().IsRegular() || !os.SameFile(original, published) {
 		return mediadomain.ErrImageChanged
-	}
-	if err = storage.syncPublishedFile(target); err != nil {
-		return err
 	}
 	if err = ctx.Err(); err != nil {
 		return err
@@ -89,36 +82,6 @@ func (storage *Storage) finishPublishedFile(ctx context.Context, source, target 
 	if err = storage.root.Remove(filepath.FromSlash(source)); err != nil {
 		return err
 	}
-	// 源目录属于可重建暂存，崩溃遗留由启动清理处理，不再逐项同步。
+	// 源目录属于可重建暂存，崩溃遗留由启动清理处理。
 	return nil
-}
-
-func (storage *Storage) syncPublishedFile(name string) error {
-	if err := storage.existingParents(name); err != nil {
-		return err
-	}
-	before, err := storage.root.Lstat(filepath.FromSlash(name))
-	if err != nil {
-		return err
-	}
-	file, err := storage.root.OpenFile(filepath.FromSlash(name), os.O_RDWR, 0)
-	if err != nil {
-		return err
-	}
-	opened, statErr := file.Stat()
-	if statErr != nil || !before.Mode().IsRegular() || !os.SameFile(before, opened) {
-		file.Close()
-		return mediadomain.ErrImageChanged
-	}
-	if err = errors.Join(file.Sync(), file.Close()); err != nil {
-		return err
-	}
-	current, err := storage.root.Lstat(filepath.FromSlash(name))
-	if err != nil {
-		return err
-	}
-	if !current.Mode().IsRegular() || !os.SameFile(current, before) || current.Size() != before.Size() || !current.ModTime().Equal(before.ModTime()) {
-		return mediadomain.ErrImageChanged
-	}
-	return storage.syncDirectory(path.Dir(name))
 }

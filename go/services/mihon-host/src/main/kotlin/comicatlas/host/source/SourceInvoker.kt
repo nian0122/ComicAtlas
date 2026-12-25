@@ -12,10 +12,12 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import okhttp3.OkHttpClient
 import okhttp3.Response
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /** 取图返回非 2xx；宿主据此判断是否刷新页清单后重试。 */
 internal class ImageRequestException(val status: Int) : IOException("页面请求失败: HTTP $status")
@@ -24,6 +26,7 @@ internal class ImageRequestException(val status: Int) : IOException("页面请�
 internal class ImageStream(
     val content: InputStream,
     val contentType: String,
+    val contentLength: Long,
     private val response: Response,
 ) : AutoCloseable {
     override fun close() = response.close()
@@ -39,8 +42,19 @@ internal class ImageStream(
  */
 internal object SourceInvoker {
 
+    /** 扩展常给 API 客户端设置 30s 总超时；页图是慢速大文件，读响应体时不能被它截断。 */
+    private const val IMAGE_CALL_TIMEOUT_MINUTES = 10L
+
     /** 按来源与作品隔离的锁；detail 与 chapters 共用，避免并发 getMangaUpdate。 */
     private val workLocks = ConcurrentHashMap<String, Mutex>()
+
+    /** 按扩展原客户端复用放宽总超时的取图客户端，保留其拦截器、Cookie 与连接池。 */
+    private val imageClients = ConcurrentHashMap<OkHttpClient, OkHttpClient>()
+
+    private fun imageClient(client: OkHttpClient): OkHttpClient =
+        imageClients.computeIfAbsent(client) {
+            it.newBuilder().callTimeout(IMAGE_CALL_TIMEOUT_MINUTES, TimeUnit.MINUTES).build()
+        }
 
     private fun workLock(hostSource: HostSource, url: String): Mutex =
         workLocks.computeIfAbsent("${hostSource.id}\u0000$url") { Mutex() }
@@ -80,7 +94,7 @@ internal object SourceInvoker {
             page.imageUrl = runBlocking { source.getImageUrl(page) }
         }
         val request = source.imageRequestForHost(page)
-        val response = source.client.newCall(request).execute()
+        val response = imageClient(source.client).newCall(request).execute()
         if (!response.isSuccessful) {
             val status = response.code
             response.close()
@@ -88,7 +102,7 @@ internal object SourceInvoker {
         }
         val body = response.body
         val contentType = body.contentType()?.toString() ?: "application/octet-stream"
-        return ImageStream(body.byteStream(), contentType, response)
+        return ImageStream(body.byteStream(), contentType, body.contentLength(), response)
     }
 
     /** 按来源取单张图片（在线封面等）；沿用扩展的取图请求头与地址。 */

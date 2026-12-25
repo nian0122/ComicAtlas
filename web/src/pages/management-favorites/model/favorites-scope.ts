@@ -1,16 +1,17 @@
 import type { LocationQuery } from 'vue-router'
 
-export type ManagementFavoritesScope = 'online' | 'local' | 'updates'
+export type ManagementFavoritesScope = 'online' | 'local' | 'updates' | 'anime' | 'anime-updates'
 
-/** 管理端收藏默认本地；在线收藏与更新动态是并列范围。 */
+type QueryScope = 'online' | 'updates' | 'anime' | 'anime-updates'
+
+/** 管理端收藏默认本地；在线漫画、更新动态、动漫收藏与动漫更新是并列范围。 */
 export function readManagementFavoritesScope(query: LocationQuery): ManagementFavoritesScope {
-  if (query.scope === 'online') return 'online'
-  if (query.scope === 'updates') return 'updates'
+  const value = query.scope
+  if (value === 'online' || value === 'updates' || value === 'anime' || value === 'anime-updates') return value
   return 'local'
 }
 
-export function managementFavoritesQuery(scope: ManagementFavoritesScope): { scope?: 'online' | 'updates' } {
-  if (scope === 'online') return { scope: 'online' }
-  if (scope === 'updates') return { scope: 'updates' }
-  return {}
+export function managementFavoritesQuery(scope: ManagementFavoritesScope): { scope?: QueryScope } {
+  if (scope === 'local') return {}
+  return { scope }
 }

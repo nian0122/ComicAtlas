@@ -123,9 +123,7 @@ export function extensionStatusCounts(views: ExtensionView[]): Record<ExtensionS
   }
 }
 
-export function extensionRepositoryOptions(
-  views: ExtensionView[],
-): { id: string; label: string; count: number }[] {
+export function extensionRepositoryOptions(views: ExtensionView[]): { id: string; label: string; count: number }[] {
   const counts = new Map<string, { label: string; count: number }>()
   for (const view of views) {
     if (!view.repositoryId) continue

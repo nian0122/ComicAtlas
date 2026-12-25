@@ -13,6 +13,7 @@ import (
 
 	"comicatlas.local/backend/internal/modules/sources/application/ports"
 	"comicatlas.local/backend/internal/modules/sources/domain"
+	"comicatlas.local/backend/internal/platform/ttlmap"
 )
 
 var (
@@ -31,19 +32,28 @@ type MihonSourceFactory func(extension domain.MihonExtension, source domain.Miho
 
 // Extensions 管理扩展目录、安装、卸载与来源注册。
 type Extensions struct {
-	changes  sync.Mutex
-	registry *Registry
-	store    ports.ExtensionStore
-	host     ports.MihonHost
-	catalog  ports.MihonCatalog
-	fetcher  ports.MihonPackageFetcher
-	tasks    ports.MihonInstallTasks
-	factory  MihonSourceFactory
+	changes            sync.Mutex
+	registry           *Registry
+	store              ports.ExtensionStore
+	host               ports.MihonHost
+	catalog            ports.MihonCatalog
+	fetcher            ports.MihonPackageFetcher
+	tasks              ports.MihonInstallTasks
+	factory            MihonSourceFactory
+	now                func() time.Time
+	catalogStatusCache *ttlmap.Cache[string, domain.MihonCatalog]
 }
+
+const (
+	mihonCatalogStatusTTL = 2 * time.Minute
+	mihonCatalogStatusKey = "status"
+)
 
 // NewExtensions 组装扩展管理服务。
 func NewExtensions(registry *Registry, store ports.ExtensionStore, host ports.MihonHost, catalog ports.MihonCatalog, fetcher ports.MihonPackageFetcher, tasks ports.MihonInstallTasks, factory MihonSourceFactory) *Extensions {
-	return &Extensions{registry: registry, store: store, host: host, catalog: catalog, fetcher: fetcher, tasks: tasks, factory: factory}
+	extensions := &Extensions{registry: registry, store: store, host: host, catalog: catalog, fetcher: fetcher, tasks: tasks, factory: factory, now: time.Now}
+	extensions.catalogStatusCache = ttlmap.New[string, domain.MihonCatalog](mihonCatalogStatusTTL, 1, func() time.Time { return extensions.now() })
+	return extensions
 }
 
 // HostStatus 探测宿主可用性；启动失败返回状态与原因，由管理页展示而不阻止服务运行。
@@ -107,6 +117,7 @@ func (extensions *Extensions) AddRepository(ctx context.Context, rawURL string) 
 	if err = extensions.store.AddRepository(ctx, record); err != nil {
 		return domain.MihonRepositoryStatus{}, err
 	}
+	extensions.invalidateCatalogStatus()
 	return domain.MihonRepositoryStatus{
 		ID: domain.RepositoryID(record.URL), URL: record.URL, Name: record.Name,
 		Fingerprint: record.Fingerprint, Confirmed: true,
@@ -121,7 +132,11 @@ func (extensions *Extensions) RemoveRepository(ctx context.Context, id string) e
 	}
 	for _, repository := range repositories {
 		if domain.RepositoryID(repository.URL) == id {
-			return extensions.store.RemoveRepository(ctx, repository.URL)
+			if err := extensions.store.RemoveRepository(ctx, repository.URL); err != nil {
+				return err
+			}
+			extensions.invalidateCatalogStatus()
+			return nil
 		}
 	}
 	return ports.ErrRepositoryNotFound
@@ -138,7 +153,11 @@ func (extensions *Extensions) ConfirmRepository(ctx context.Context, id, fingerp
 	}
 	for _, repository := range repositories {
 		if domain.RepositoryID(repository.URL) == id {
-			return extensions.store.SaveRepositoryFingerprint(ctx, repository.URL, fingerprint)
+			if err := extensions.store.SaveRepositoryFingerprint(ctx, repository.URL, fingerprint); err != nil {
+				return err
+			}
+			extensions.invalidateCatalogStatus()
+			return nil
 		}
 	}
 	return ports.ErrRepositoryNotFound
@@ -146,7 +165,45 @@ func (extensions *Extensions) ConfirmRepository(ctx context.Context, id, fingerp
 
 // CatalogStatus 并行读取全部仓库并合并目录；单个仓库失败通过状态返回。
 func (extensions *Extensions) CatalogStatus(ctx context.Context) (domain.MihonCatalog, error) {
-	return extensions.catalogSnapshot(ctx)
+	if cached, ok := extensions.catalogStatusCache.Get(mihonCatalogStatusKey); ok {
+		return cloneMihonCatalog(cached), nil
+	}
+	catalog, err := extensions.catalogSnapshot(ctx)
+	if err != nil {
+		return domain.MihonCatalog{}, err
+	}
+	cacheable := len(catalog.Repositories) > 0
+	for _, repository := range catalog.Repositories {
+		if repository.Error != "" {
+			cacheable = false
+			break
+		}
+	}
+	if cacheable {
+		extensions.catalogStatusCache.Set(mihonCatalogStatusKey, cloneMihonCatalog(catalog))
+	}
+	return catalog, nil
+}
+
+func (extensions *Extensions) invalidateCatalogStatus() {
+	extensions.catalogStatusCache.Delete(mihonCatalogStatusKey)
+}
+
+func cloneMihonCatalog(catalog domain.MihonCatalog) domain.MihonCatalog {
+	if catalog.Repositories != nil {
+		catalog.Repositories = append([]domain.MihonRepositoryStatus{}, catalog.Repositories...)
+	}
+	if catalog.Extensions != nil {
+		extensions := make([]domain.MihonCatalogExtension, len(catalog.Extensions))
+		for index, extension := range catalog.Extensions {
+			if extension.Sources != nil {
+				extension.Sources = append([]domain.MihonCatalogSource{}, extension.Sources...)
+			}
+			extensions[index] = extension
+		}
+		catalog.Extensions = extensions
+	}
+	return catalog
 }
 
 // Catalog 供安装使用，与 CatalogStatus 使用同一份实时快照。
@@ -216,9 +273,11 @@ func normalizeRepositoryURL(raw string) (string, error) {
 	switch {
 	case strings.HasSuffix(parsed.Path, "/index.min.json"):
 		parsed.Path = strings.TrimSuffix(parsed.Path, "/index.min.json") + "/repo.json"
-	case strings.HasSuffix(parsed.Path, "/repo.json"):
+	case strings.HasSuffix(parsed.Path, "/repo.json"),
+		strings.HasSuffix(parsed.Path, "/index.pb"),
+		strings.HasSuffix(parsed.Path, "/index.json"):
 	default:
-		return "", errors.New("请提供 repo.json 或 index.min.json 地址")
+		return "", errors.New("请提供 repo.json、index.min.json、index.pb 或 index.json 地址")
 	}
 	return parsed.String(), nil
 }

@@ -4,8 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,7 +15,6 @@ import (
 	"strings"
 
 	lifecycledomain "comicatlas.local/backend/internal/modules/lifecycle/domain"
-	"comicatlas.local/backend/internal/platform/relocate"
 )
 
 func (files *Files) load(id string) (lifecycledomain.FileJournal, error) {
@@ -26,23 +23,16 @@ func (files *Files) load(id string) (lifecycledomain.FileJournal, error) {
 		return value, lifecycledomain.ErrValidation
 	}
 	name := "trash/" + id + "/manifest.json"
-	info, err := files.stat(name)
-	if err != nil {
-		return value, err
-	}
-	if info.Size() > lifecycledomain.MaxJournalBytes {
-		return value, lifecycledomain.ErrJournal
-	}
 	input, err := files.root.Open(filepath.FromSlash(name))
 	if err != nil {
 		return value, err
 	}
 	defer input.Close()
-	opened, err := input.Stat()
+	info, err := input.Stat()
 	if err != nil {
 		return value, err
 	}
-	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+	if !info.Mode().IsRegular() || info.Size() > lifecycledomain.MaxJournalBytes {
 		return value, lifecycledomain.ErrJournal
 	}
 	data, err := io.ReadAll(io.LimitReader(input, lifecycledomain.MaxJournalBytes+1))
@@ -63,53 +53,30 @@ func (files *Files) load(id string) (lifecycledomain.FileJournal, error) {
 	return value, nil
 }
 
-func (files *Files) save(ctx context.Context, value lifecycledomain.FileJournal, first bool) error {
+func (files *Files) save(ctx context.Context, value lifecycledomain.FileJournal) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := lifecycledomain.ValidateJournal(value); err != nil {
 		return err
 	}
-	var err error
-	name := "trash/" + value.ID + "/manifest.json"
-	if err = files.parents(name, true); err != nil {
-		return err
-	}
-	var suffix [16]byte
-	if _, err = rand.Read(suffix[:]); err != nil {
-		return err
-	}
-	temporary := path.Dir(name) + "/.journal-" + hex.EncodeToString(suffix[:]) + ".tmp"
-	output, err := files.root.OpenFile(filepath.FromSlash(temporary), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer files.root.Remove(filepath.FromSlash(temporary))
-	writer := bufio.NewWriterSize(&boundedWriter{writer: output, remaining: lifecycledomain.MaxJournalBytes}, 64<<10)
+	var encoded bytes.Buffer
+	writer := bufio.NewWriterSize(&boundedWriter{writer: &encoded, remaining: lifecycledomain.MaxJournalBytes}, 64<<10)
 	writeErr := writeJournal(writer, value)
 	if writeErr == nil {
 		writeErr = writer.Flush()
 	}
-	if err = errors.Join(writeErr, output.Sync(), output.Close()); err != nil {
+	if writeErr != nil {
+		return writeErr
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err = ctx.Err(); err != nil {
+	name := "trash/" + value.ID + "/manifest.json"
+	if err := files.root.MkdirAll(filepath.FromSlash(path.Dir(name)), 0700); err != nil {
 		return err
 	}
-	if first {
-		// 首次发布不覆盖同 ID 清单，并支持不提供硬链接的媒体文件系统。
-		info, statErr := files.root.Lstat(filepath.FromSlash(temporary))
-		if statErr != nil {
-			return statErr
-		}
-		err = relocate.WithinRoot(files.root, temporary, name, info)
-	} else {
-		err = files.root.Rename(filepath.FromSlash(temporary), filepath.FromSlash(name))
-	}
-	if err != nil {
-		return err
-	}
-	return files.syncDirectory(path.Dir(name))
+	return files.root.WriteFile(filepath.FromSlash(name), encoded.Bytes(), 0600)
 }
 
 type boundedWriter struct {
@@ -183,21 +150,11 @@ func (files *Files) Prepare(ctx context.Context, id string, target lifecycledoma
 		return value, err
 	}
 	items := append([]lifecycledomain.FileCandidate{}, candidates...)
-	if target.Type == "comic" {
+	if len(roots) != 0 {
 		items = lifecycledomain.DirectoryPlan(items, roots)
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Path < items[j].Path })
 	value = lifecycledomain.FileJournal{Version: lifecycledomain.JournalVersion, ID: id, Phase: "prepared", Files: []lifecycledomain.RetainedFile{}, Moves: []lifecycledomain.MoveUnit{}}
-	if target.Type == "chapter" {
-		for _, root := range roots {
-			_, err := files.moveInfo(root, true)
-			if err == nil {
-				value.Moves = append(value.Moves, lifecycledomain.MoveUnit{Path: root, Directory: true})
-			} else if !errors.Is(err, os.ErrNotExist) {
-				return value, err
-			}
-		}
-	}
 	var pages pageDirectory
 	defer pages.close()
 	for index, item := range items {
@@ -258,7 +215,7 @@ func (files *Files) Prepare(ctx context.Context, id string, target lifecycledoma
 		}
 	}
 	if err == nil {
-		err = files.save(ctx, value, true)
+		err = files.save(ctx, value)
 	}
 	if err != nil {
 		if _, statErr := files.stat("trash/" + id + "/manifest.json"); errors.Is(statErr, os.ErrNotExist) {

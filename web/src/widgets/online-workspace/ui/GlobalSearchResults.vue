@@ -9,6 +9,7 @@ import { IdentityTile } from '@/shared/ui/identity-tile'
 import { ManagementIcon } from '@/shared/ui/management'
 import type { OnlineSurface } from '../model/surface'
 import type { MultiSourceGroup } from '../model/use-multi-source-search'
+import { workFavoriteInput } from '../model/use-work-favorite'
 import OnlineIcon from './OnlineIcon.vue'
 import OnlineState from './OnlineState.vue'
 import { WorkCoverCard } from '@/shared/ui/work-cover-card'
@@ -40,14 +41,15 @@ function sourceName(sourceId: string, fallback: string) {
 }
 
 function toggleFavorite(sourceId: string, item: OnlineMangaSummary) {
-  void favorites.toggle({
+  const input = workFavoriteInput({
     sourceId,
     workKey: item.workKey,
-    title: item.title || item.workKey,
+    title: item.title,
     author: item.author,
     cover: item.cover,
     sourceName: sourceName(sourceId, sourceId),
   })
+  if (input) void favorites.toggle(input)
 }
 
 /* 每个来源是一条横向书架：只在有溢出时出现翻页箭头，滚动与焦点都由浏览器处理。 */

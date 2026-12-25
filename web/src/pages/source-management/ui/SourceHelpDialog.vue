@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { AppDialog } from '@/shared/ui/dialog'
+import { AppButton } from '@/shared/ui/button'
 
 defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -60,7 +61,7 @@ const emit = defineEmits<{ close: [] }>()
       </p>
     </div>
     <footer class="mw-dialog-footer">
-      <button class="mw-button" type="button" @click="emit('close')">知道了</button>
+      <AppButton type="button" @click="emit('close')">知道了</AppButton>
     </footer>
   </AppDialog>
 </template>

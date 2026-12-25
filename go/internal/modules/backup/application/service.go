@@ -31,7 +31,7 @@ func (service *Service) Create(ctx context.Context, request domain.CreateRequest
 		return manifest, err
 	}
 	defer closeResult(&result, work.Close)
-	if len(roots) != 2 || domain.ValidateSourceDirectories(roots[0], roots[1]) != nil {
+	if domain.ValidateSourceDirectories(roots[0], roots[1]) != nil {
 		return manifest, domain.ErrValidation
 	}
 	snapshot, err := service.databases.OpenOffline(ctx, roots[0])

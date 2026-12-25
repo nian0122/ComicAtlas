@@ -31,7 +31,7 @@ func scanUpload(scanner interface{ Scan(...any) error }) (mediadomain.UploadSess
 	}
 	return value, err
 }
-func (repo *repository) CreateUpload(ctx context.Context, value mediadomain.UploadSession, key, requestKey string, space mediadomain.UploadSpace, limits mediadomain.UploadLimits) (string, error) {
+func (repo *repository) CreateUpload(ctx context.Context, value mediadomain.UploadSession, key, requestKey string) (string, error) {
 	tx, err := repo.database.Writer.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
@@ -49,14 +49,6 @@ func (repo *repository) CreateUpload(ctx context.Context, value mediadomain.Uplo
 		if !errors.Is(err, sql.ErrNoRows) {
 			return "", err
 		}
-	}
-	var active int
-	var reserved int64
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(s.total_bytes-COALESCE((SELECT SUM(f.received_bytes) FROM upload_files f WHERE f.session_id=s.id),0)),0) FROM upload_sessions s WHERE s.status='active'`).Scan(&active, &reserved); err != nil {
-		return "", err
-	}
-	if err = mediadomain.UploadBudget(space, limits, reserved, value.TotalBytes, active); err != nil {
-		return "", err
 	}
 	err = tx.QueryRowContext(ctx, "SELECT comic_id FROM active_chapters AS chapters WHERE id=?", value.ChapterID).Scan(&value.ComicID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -123,7 +115,7 @@ func (repo *repository) CreateUpload(ctx context.Context, value mediadomain.Uplo
 	if err != nil {
 		return "", err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT f.name FROM upload_files f JOIN upload_sessions s ON s.id=f.session_id WHERE s.chapter_id=? AND s.status IN ('active','submitted','activated') LIMIT ?`, value.ChapterID, mediadomain.MaxUploadFiles+mediadomain.MaxUploadSessions+1)
+	rows, err = tx.QueryContext(ctx, `SELECT f.name FROM upload_files f JOIN upload_sessions s ON s.id=f.session_id WHERE s.chapter_id=? AND s.status IN ('active','submitted','activated') LIMIT ?`, value.ChapterID, mediadomain.MaxUploadFiles+1)
 	if err != nil {
 		return "", err
 	}
@@ -233,14 +225,6 @@ func (repo *repository) UploadFile(ctx context.Context, id, fileID string) (medi
 		err = mediadomain.ErrUploadNotFound
 	}
 	return value, file, err
-}
-func (repo *repository) UploadPart(ctx context.Context, id, file string, index int) (*mediadomain.UploadPart, error) {
-	value := mediadomain.UploadPart{FileID: file, Part: index}
-	err := repo.database.Reader.QueryRowContext(ctx, "SELECT size FROM upload_parts WHERE session_id=? AND file_id=? AND part=?", id, file, index).Scan(&value.Size)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	return &value, err
 }
 func (repo *repository) RecordUploadPart(ctx context.Context, id string, part mediadomain.UploadPart, now string) error {
 	tx, err := repo.database.Writer.BeginTx(ctx, nil)

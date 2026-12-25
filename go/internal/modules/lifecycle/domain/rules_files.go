@@ -73,7 +73,7 @@ func ValidateCandidates(items []FileCandidate) error {
 		if !ValidSourcePath(item.Path) || seen[item.Path] || item.Size < -1 {
 			return ErrValidation
 		}
-		if item.Directory && (item.Size != -1 || item.SourceAbsent || !validComicRoot(item.Path)) {
+		if item.Directory && (item.Size != -1 || item.SourceAbsent || !validManagedDirectory(item.Path)) {
 			return ErrValidation
 		}
 		if item.SourceAbsent && (item.Size != 0 || !strings.HasPrefix(item.Path, "hq/")) {
@@ -200,7 +200,7 @@ func MatchTrashDirectories(journal FileJournal, target Target) error {
 		return err
 	}
 	for _, file := range journal.Files {
-		if file.Source.Directory && (target.Type != "comic" || !slices.Contains(roots, file.Source.Path)) {
+		if file.Source.Directory && !slices.Contains(roots, file.Source.Path) {
 			return ErrJournal
 		}
 	}
@@ -215,9 +215,17 @@ func MatchTrashDirectories(journal FileJournal, target Target) error {
 	return nil
 }
 
-func validComicRoot(name string) bool {
-	role, id, ok := strings.Cut(name, "/")
-	return ok && (role == "hq" || role == "lq") && ValidJournalID(id)
+func validManagedDirectory(name string) bool {
+	parts := strings.Split(name, "/")
+	if len(parts) < 2 || len(parts) > 3 || (parts[0] != "hq" && parts[0] != "lq") {
+		return false
+	}
+	for _, id := range parts[1:] {
+		if !ValidJournalID(id) {
+			return false
+		}
+	}
+	return true
 }
 
 func DirectoryPlan(files []FileCandidate, roots []string) []FileCandidate {

@@ -12,9 +12,10 @@ import OnlineWorkDialogs from './OnlineWorkDialogs.vue'
 import OnlineWorkStage from './OnlineWorkStage.vue'
 import SourceStage from './SourceStage.vue'
 
-const props = withDefaults(defineProps<{ surface?: OnlineSurface; workDetail?: WorkDetailModel }>(), {
+const props = withDefaults(defineProps<{ surface?: OnlineSurface; workDetail?: WorkDetailModel; active?: boolean }>(), {
   surface: 'management',
   workDetail: undefined,
+  active: true,
 })
 const {
   state,
@@ -52,7 +53,7 @@ const {
   workIdentity,
   inspectedWork,
   inspectedSourceName,
-} = useOnlineWorkspace(props.surface)
+} = useOnlineWorkspace(props.surface, { active: () => props.active })
 
 const workOpen = computed(() => Boolean(state.value.work))
 const workSummary = computed(() => (state.value.work ? inspectedWork.value : null))

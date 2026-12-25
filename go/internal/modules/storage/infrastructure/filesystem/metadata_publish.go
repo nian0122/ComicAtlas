@@ -87,7 +87,7 @@ func (files *MetadataFiles) PublishMetadata(ctx context.Context, comic, task str
 			return err
 		}
 	}
-	err = errors.Join(output.Sync(), output.Close())
+	err = output.Close()
 	if err != nil {
 		return err
 	}
@@ -96,11 +96,6 @@ func (files *MetadataFiles) PublishMetadata(ctx context.Context, comic, task str
 	}
 	if err = files.scanner.root.Rename(filepath.FromSlash(temporary), filepath.FromSlash("metadata/"+comic+".json")); err != nil {
 		return err
-	}
-	for _, name := range []string{parent, "metadata", "."} {
-		if err = files.scanner.syncDirectory(name); err != nil {
-			return err
-		}
 	}
 	prune.EmptyDirectories(files.scanner.root, parent)
 	return nil

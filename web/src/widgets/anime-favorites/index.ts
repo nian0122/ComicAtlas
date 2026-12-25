@@ -1,0 +1,5 @@
+export { default as AnimeManagementFavorites } from './ui/AnimeManagementFavorites.vue'
+export { default as AnimeUpdatesView } from './ui/AnimeUpdatesView.vue'
+export { groupAnimeUpdates } from './model/updates'
+export type { AnimeUpdateGroup } from './model/updates'
+export { ANIME_UPDATES_PAGE_SIZE, useAnimeUpdates } from './model/use-anime-updates'

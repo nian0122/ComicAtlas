@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { videoErrorMessage } from '@/shared/lib/media-error'
+import { usesKeyboardFocus } from '@/shared/lib/focus-modality'
+import { useVideoJsPlayback } from '@/shared/media/videojs-playback'
 import { clearVideoPosition, recallVideoPosition, rememberVideoPosition } from '@/shared/lib/video-position-memory'
 import { formatTime } from '@/shared/lib/video-time'
 import { AppButton } from '@/shared/ui/button'
@@ -31,28 +32,64 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ toggle: []; open: [] }>()
 const version = ref(0),
-  error = ref(''),
-  playing = ref(false),
-  video = ref<HTMLVideoElement>(),
+  player = ref<HTMLElement>(),
   root = ref<HTMLElement>(),
   barRoot = ref<HTMLElement>()
-const currentTime = ref(0),
-  duration = ref(0),
-  muted = ref(false),
-  seeking = ref(false),
-  barOpen = ref(false),
+const barOpen = ref(false),
   hovering = ref(false),
   focused = ref(false),
-  loading = ref(true),
-  buffering = ref(false),
   hint = ref(false)
-let resumeAfterSeek = false,
-  retryAt = 0,
+let retryAt = 0,
   restored = false,
   lastRemembered = 0,
   hideTimer: ReturnType<typeof setTimeout> | undefined,
   hintDelay: ReturnType<typeof setTimeout> | undefined,
   hintTimer: ReturnType<typeof setTimeout> | undefined
+let playback!: ReturnType<typeof useVideoJsPlayback>
+
+/** 重试或首次拿到时长时恢复阅读位置；元数据无效（无限时长）时不猜位置。 */
+function restorePosition(element: HTMLVideoElement) {
+  if (!Number.isFinite(element.duration) || element.duration <= 0) return
+  if (retryAt > 0) {
+    const target = Math.min(retryAt, element.duration)
+    playback.seekTo(target)
+    lastRemembered = target
+    retryAt = 0
+    restored = true
+    return
+  }
+  if (restored) return
+  restored = true
+  const saved = recallVideoPosition(props.src)
+  if (saved > 0 && saved < element.duration - 1) {
+    playback.seekTo(saved)
+    lastRemembered = saved
+  }
+}
+/** 每秒最多记忆一次位置，避免 timeupdate 高频写会话存储。 */
+function trackPosition(element: HTMLVideoElement) {
+  if (Math.abs(element.currentTime - lastRemembered) < 1) return
+  lastRemembered = element.currentTime
+  rememberVideoPosition(props.src, element.currentTime)
+}
+
+playback = useVideoJsPlayback(player, {
+  muted: false,
+  bufferingDelay: 0,
+  bufferOnlyWhilePlaying: false,
+  loadingOnLoadStart: false,
+  settleLoadingOnDuration: true,
+  onDuration: (element) => restorePosition(element),
+  onTimeUpdate: (element) => trackPosition(element),
+  onPause: () => rememberVideoPosition(props.src, playback.currentTime.value),
+  onEnded: () => clearVideoPosition(props.src),
+  onError: (element) => {
+    retryAt = element.currentTime
+    dismissHint()
+  },
+})
+const { video, playing, muted, currentTime, duration, loading, buffering, error, seeking } = playback
+
 const barOpenNow = computed(() => barOpen.value && props.visible !== false)
 const barHidden = computed(() => !barOpenNow.value)
 const timeLabel = computed(() =>
@@ -133,14 +170,7 @@ watch(
   () => props.src,
   (src, previous) => {
     if (previous && previous !== src) rememberVideoPosition(previous, currentTime.value)
-    error.value = ''
-    playing.value = false
-    seeking.value = false
-    resumeAfterSeek = false
-    currentTime.value = 0
-    duration.value = 0
-    loading.value = true
-    buffering.value = false
+    playback.reset()
     retryAt = 0
     restored = false
     lastRemembered = 0
@@ -154,7 +184,7 @@ watch([() => props.active, () => props.visible], () => maybeShowHint())
 watch(
   () => props.visible,
   (visible) => {
-    if (visible === false) pause()
+    if (visible === false) playback.pause()
   },
 )
 onBeforeUnmount(() => {
@@ -164,7 +194,7 @@ onBeforeUnmount(() => {
   if (currentTime.value > 0 && (duration.value <= 0 || currentTime.value < duration.value - 1))
     rememberVideoPosition(props.src, currentTime.value)
   else clearVideoPosition(props.src)
-  pause()
+  playback.pause()
 })
 
 /** 视频页的播放/暂停快捷键：Space 仍属于阅读器工具栏，K 只作用于当前视频页。 */
@@ -182,29 +212,10 @@ onMounted(() => {
   maybeShowHint()
 })
 
-function pause() {
-  const element = video.value
-  if (element && !element.paused) element.pause()
-}
-function playVideo() {
-  const element = video.value
-  if (!element) return
-  element.muted = muted.value
-  void element.play().catch((reason: unknown) => {
-    if (reason instanceof DOMException && ['NotAllowedError', 'AbortError'].includes(reason.name)) return
-    retryAt = element.currentTime
-    loading.value = false
-    buffering.value = false
-    dismissHint()
-    error.value = videoErrorMessage(element.error)
-  })
-}
 function toggle() {
-  const element = video.value
-  if (!element) return
+  if (!video.value) return
   dismissHint()
-  if (element.paused) playVideo()
-  else element.pause()
+  playback.toggle()
   showBar()
 }
 function openChrome() {
@@ -216,90 +227,21 @@ function surfaceClick() {
 }
 function toggleMute() {
   dismissHint()
-  muted.value = !muted.value
-  if (video.value) video.value.muted = muted.value
+  playback.toggleMute()
   showBar()
 }
 function seekTo(value: number) {
-  if (!Number.isFinite(value)) return
-  const limit = duration.value > 0 ? duration.value : Number.POSITIVE_INFINITY
-  const target = Math.min(limit, Math.max(0, value))
-  currentTime.value = target
-  if (video.value) video.value.currentTime = target
+  playback.seekTo(value)
 }
 function onSeekStart() {
-  resumeAfterSeek = playing.value
-  if (resumeAfterSeek) pause()
-  seeking.value = true
+  playback.beginSeek()
   dismissHint()
   clearHide()
   barOpen.value = true
 }
 function onSeekEnd() {
-  seeking.value = false
-  if (resumeAfterSeek) playVideo()
-  resumeAfterSeek = false
+  playback.endSeek()
   scheduleHide()
-}
-function onTimeUpdate(event: Event) {
-  const element = event.currentTarget
-  if (!(element instanceof HTMLVideoElement)) return
-  currentTime.value = element.currentTime
-  if (Math.abs(element.currentTime - lastRemembered) >= 1) {
-    lastRemembered = element.currentTime
-    rememberVideoPosition(props.src, element.currentTime)
-  }
-}
-function onDuration(event: Event) {
-  const element = event.currentTarget
-  if (!(element instanceof HTMLVideoElement)) return
-  if (!Number.isFinite(element.duration) || element.duration <= 0) return
-  duration.value = element.duration
-  loading.value = false
-  // 重试时保留原来的播放位置，不把用户送回片头。
-  if (retryAt > 0) {
-    const target = Math.min(retryAt, element.duration)
-    element.currentTime = target
-    currentTime.value = target
-    lastRemembered = target
-    retryAt = 0
-    restored = true
-    return
-  }
-  if (restored) return
-  restored = true
-  const saved = recallVideoPosition(props.src)
-  if (saved > 0 && saved < element.duration - 1) {
-    element.currentTime = saved
-    currentTime.value = saved
-    lastRemembered = saved
-  }
-}
-function onLoadedData() {
-  loading.value = false
-  buffering.value = false
-}
-function onPlaying() {
-  playing.value = true
-  loading.value = false
-  buffering.value = false
-}
-function onWaiting() {
-  if (!loading.value) buffering.value = true
-}
-function onPlay() {
-  playing.value = true
-}
-function onPause() {
-  playing.value = false
-  buffering.value = false
-  rememberVideoPosition(props.src, currentTime.value)
-}
-function onEnded() {
-  playing.value = false
-  buffering.value = false
-  currentTime.value = duration.value
-  clearVideoPosition(props.src)
 }
 function pointerEnter(event: PointerEvent) {
   if (event.pointerType !== 'mouse') return
@@ -314,10 +256,9 @@ function pointerLeave(event: PointerEvent) {
   hovering.value = false
   scheduleHide()
 }
-function focusIn(event: FocusEvent) {
-  const target = event.target as HTMLElement | null
+function focusIn() {
   // 鼠标点按钮不显示焦点环，也不应把控制层永久留住；键盘焦点才保持可见。
-  if (!target?.matches?.(':focus-visible')) return
+  if (!usesKeyboardFocus()) return
   focused.value = true
   showBar()
 }
@@ -327,19 +268,8 @@ function focusOut(event: FocusEvent) {
   focused.value = false
   scheduleHide()
 }
-function fail(event: Event) {
-  const element = event.target
-  if (!(element instanceof HTMLVideoElement)) return
-  retryAt = element.currentTime
-  loading.value = false
-  buffering.value = false
-  dismissHint()
-  error.value = videoErrorMessage(element.error)
-}
 function retry() {
-  error.value = ''
-  loading.value = true
-  buffering.value = false
+  playback.beginLoad()
   version.value++
   syncBar()
 }
@@ -359,28 +289,19 @@ function stop(event: Event) {
     @focusout="focusOut"
   >
     <template v-if="!error">
-      <video
-        ref="video"
-        :key="version"
-        :src="src"
-        :preload="preload"
-        :muted="muted"
-        playsinline
-        draggable="false"
-        :aria-label="videoLabel"
-        @click="surfaceClick"
-        @play="onPlay"
-        @pause="onPause"
-        @playing="onPlaying"
-        @waiting="onWaiting"
-        @loadeddata="onLoadedData"
-        @canplay="onLoadedData"
-        @ended="onEnded"
-        @timeupdate="onTimeUpdate"
-        @loadedmetadata="onDuration"
-        @durationchange="onDuration"
-        @error="fail"
-      />
+      <ca-video-player ref="player" class="reading-video-player">
+        <video
+          ref="video"
+          :key="version"
+          :src="src"
+          :preload="preload"
+          :muted="muted"
+          playsinline
+          draggable="false"
+          :aria-label="videoLabel"
+          @click="surfaceClick"
+        />
+      </ca-video-player>
       <div v-if="loading || buffering" class="reading-video-status" role="status" aria-live="polite">
         <span class="reading-video-squares" aria-hidden="true"><i /><i /><i /></span>
         <span>{{ buffering ? '缓冲中' : '视频载入中' }}</span>
@@ -464,6 +385,11 @@ function stop(event: Event) {
   width: 100%;
   height: 100%;
   background: #0b0b0a;
+}
+.reading-video-player {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .reading-video video {
   display: block;

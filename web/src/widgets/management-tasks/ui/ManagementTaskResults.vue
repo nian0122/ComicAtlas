@@ -4,7 +4,7 @@ import { RouterLink } from 'vue-router'
 import { DynamicScroller, DynamicScrollerItem } from 'vue-virtual-scroller'
 import { comicCoverUrl } from '@/entities/comic'
 import type { Task, TaskItem } from '@/entities/task'
-import { ManagementImage, ManagementIcon } from '@/shared/ui/management'
+import { ManagementImage, ManagementIcon, ManagementVideoPreview } from '@/shared/ui/management'
 import { AppDialog } from '@/shared/ui/dialog'
 import { reportLabel, reportValue } from '../model/report'
 const props = defineProps<{ task: Task; items: TaskItem[] }>()
@@ -122,13 +122,12 @@ function location(item: TaskItem) {
     <p v-if="failed" class="mw-error" role="alert">
       媒体预览当前不可用。<button class="mw-button" @click="retryPreview">重试预览</button>
     </p>
-    <video
+    <ManagementVideoPreview
       v-else-if="preview.kind === 'video'"
       :key="version"
       :src="`/api/v1/media/${encodeURIComponent(preview.id)}/content?quality=auto`"
-      controls
-      playsinline
-      @error="failed = true"
+      :label="preview.title"
+      @failed="failed = true"
     />
     <img
       v-else
@@ -190,12 +189,14 @@ function location(item: TaskItem) {
   width: min(1100px, calc(100vw - 32px));
   max-width: min(1100px, calc(100vw - 32px));
 }
-.task-result-preview img,
-.task-result-preview video {
+.task-result-preview img {
   display: block;
   max-width: 100%;
   max-height: 75dvh;
   margin: auto;
   object-fit: contain;
+}
+.task-result-preview .mw-video-preview {
+  --mw-video-preview-max-height: 75dvh;
 }
 </style>

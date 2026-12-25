@@ -163,14 +163,21 @@ function onGridKeydown(event: KeyboardEvent) {
         :item="chapterItem(row)"
         :file-id="row.id"
         :selected="selected.includes(row.id)"
+        :active="active === row.id"
         :current="inspecting && active === row.id"
         :busy="busy"
         :selection-mode="selectionMode"
         :layout="mode"
+        :preview-failed="failedImages.has(row.id)"
+        :preview-pending="pendingImages.has(row.id)"
+        :preview-version="imageVersions[row.id] ?? 0"
         @open="activate(row)"
         @focus="emit('focus', row)"
         @select="emit('select', row.id, $event)"
         @inspect="emit('details', row)"
+        @preview-failed="imageFailed(row.id, 'preview')"
+        @preview-ready="imageReady(row.id, 'preview')"
+        @preview-retry="reloadImage(row.id)"
       />
       <article
         v-else

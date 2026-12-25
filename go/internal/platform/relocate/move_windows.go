@@ -11,6 +11,15 @@ import (
 
 // NoReplace 以来源和目标父目录句柄定位，不覆盖已有文件或目录。
 func NoReplace(source, target *os.File, oldName, newName string, expected os.FileInfo) error {
+	return noReplace(source, target, oldName, newName, expected, false)
+}
+
+// NoReplaceDirectory 仅移动目录，不跟随重解析点且不覆盖已有目标。
+func NoReplaceDirectory(source, target *os.File, name string, expected os.FileInfo) error {
+	return noReplace(source, target, name, name, expected, true)
+}
+
+func noReplace(source, target *os.File, oldName, newName string, expected os.FileInfo, directory bool) error {
 	name, err := windows.NewNTUnicodeString(oldName)
 	if err != nil {
 		return err
@@ -19,7 +28,13 @@ func NoReplace(source, target *os.File, oldName, newName string, expected os.Fil
 	attributes.Length = uint32(unsafe.Sizeof(attributes))
 	var handle windows.Handle
 	var status windows.IO_STATUS_BLOCK
-	err = windows.NtCreateFile(&handle, windows.DELETE|windows.SYNCHRONIZE|windows.FILE_READ_ATTRIBUTES, &attributes, &status, nil, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_OPEN, windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
+	options := uint32(windows.FILE_OPEN_REPARSE_POINT | windows.FILE_SYNCHRONOUS_IO_NONALERT)
+	maxName := 256
+	if directory {
+		options |= uint32(windows.FILE_DIRECTORY_FILE)
+		maxName = 128
+	}
+	err = windows.NtCreateFile(&handle, windows.DELETE|windows.SYNCHRONIZE|windows.FILE_READ_ATTRIBUTES, &attributes, &status, nil, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_OPEN, options, 0, 0)
 	runtime.KeepAlive(source)
 	runtime.KeepAlive(name)
 	if err != nil {
@@ -31,7 +46,7 @@ func NoReplace(source, target *os.File, oldName, newName string, expected os.Fil
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(expected, actual) {
+	if !os.SameFile(expected, actual) || directory && !actual.IsDir() {
 		return os.ErrInvalid
 	}
 	encoded, err := windows.UTF16FromString(newName)
@@ -44,7 +59,10 @@ func NoReplace(source, target *os.File, oldName, newName string, expected os.Fil
 		FileNameLength  uint32
 		FileName        [256]uint16
 	}
-	if len(encoded) > len(information.FileName) {
+	if len(encoded) > maxName {
+		if directory {
+			return ErrNameTooLong
+		}
 		return os.ErrInvalid
 	}
 	information.RootDirectory = windows.Handle(target.Fd())
@@ -70,6 +88,3 @@ func Identity(file *os.File) (string, error) {
 	err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &info)
 	return fmt.Sprintf("%d:%d:%d", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow), err
 }
-
-// Windows 通过写入文件的 FlushFileBuffers 保证检查点落盘；不对只读目录句柄调用 FlushFileBuffers。
-func SyncDirectory(file *os.File) error { return nil }

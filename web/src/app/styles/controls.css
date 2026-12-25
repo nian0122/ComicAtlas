@@ -519,6 +519,7 @@
   font: inherit;
   font-size: 12px;
   letter-spacing: 0.04em;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color var(--atlas-control-transition),
@@ -548,6 +549,15 @@
   color: var(--atlas-control-placeholder);
   cursor: default;
   opacity: var(--atlas-control-disabled-opacity);
+}
+.app-segmented-count {
+  margin-left: 6px;
+  color: var(--atlas-faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.app-segmented button.is-on .app-segmented-count {
+  color: var(--atlas-muted);
 }
 .app-segmented button:focus-visible {
   outline: 2px solid var(--atlas-control-focus);

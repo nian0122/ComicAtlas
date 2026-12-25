@@ -13,12 +13,13 @@ import {
 import { useOnlineFavorites } from '@/entities/online-favorite'
 import { IdentityTile } from '@/shared/ui/identity-tile'
 import { ManagementActionMenu, ManagementCoverDensity, ManagementIcon } from '@/shared/ui/management'
+import { workFavoriteInput } from '../model/use-work-favorite'
 import { AppButton } from '@/shared/ui/button'
 import { AppPagination } from '@/shared/ui/pagination'
 import { AppSearch } from '@/shared/ui/search'
 import { VirtualGrid } from '@/shared/ui/virtual-grid'
 import type { OnlineSurface } from '../model/surface'
-import { pageIntent } from '../model/result-pages'
+import { pageIntent } from '@/shared/lib/result-pages'
 import { useSourceStage, type SourceStageFilters } from '../model/use-source-stage'
 import OnlineIcon from './OnlineIcon.vue'
 import OnlineState from './OnlineState.vue'
@@ -280,14 +281,15 @@ function applyDialog(categoryIdValue: string, changes: OnlineFilterChange[]) {
 }
 
 function toggleFavorite(item: OnlineMangaSummary) {
-  void favorites.toggle({
+  const input = workFavoriteInput({
     sourceId: props.source.id,
     workKey: item.workKey,
-    title: item.title || item.workKey,
+    title: item.title,
     author: item.author,
     cover: item.cover,
     sourceName: props.source.name,
   })
+  if (input) void favorites.toggle(input)
 }
 
 function maybeLoadMore() {

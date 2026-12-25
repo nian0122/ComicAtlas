@@ -12,6 +12,7 @@ import {
 } from '@/features/manage-items'
 import type { Task } from '@/entities/task'
 import { ApiError, getApiErrorMessage } from '@/shared/api/http'
+import { randomUUID } from '@/shared/lib/uuid'
 
 export interface LqTarget {
   kind: 'comics' | 'chapters'
@@ -71,7 +72,7 @@ export function useLqDialog(props: Props, accepted: (task: Task, batch: BatchPre
   const error = ref('')
   const attempted = ref(false)
   const resolved = ref(false)
-  const key = ref<string>(crypto.randomUUID())
+  const key = ref<string>(randomUUID())
   const cache = new Map<
     LqMode,
     { preview: BatchPreview; items: BatchItem[]; total: number; page: number; key: string }
@@ -94,7 +95,6 @@ export function useLqDialog(props: Props, accepted: (task: Task, batch: BatchPre
       statObjects.value.length > 0 &&
       statObjects.value.every(
         (item) =>
-          typeof item.inventory.currentLqImages === 'number' &&
           typeof item.inventory.missingLq === 'number' &&
           typeof item.inventory.releasedImages === 'number' &&
           typeof item.inventory.releasingImages === 'number',
@@ -104,8 +104,8 @@ export function useLqDialog(props: Props, accepted: (task: Task, batch: BatchPre
     const result = { ...emptyTotals }
     for (const item of statObjects.value) {
       const inventory = item.inventory
-      result.images += inventory.images ?? 0
-      result.ready += inventory.currentLqImages ?? 0
+      result.images += inventory.images
+      result.ready += inventory.currentLqImages
       result.missing += inventory.missingLq ?? 0
       result.released += inventory.releasedImages ?? 0
       result.releasing += inventory.releasingImages ?? 0
@@ -115,7 +115,7 @@ export function useLqDialog(props: Props, accepted: (task: Task, batch: BatchPre
   const itemImages = computed(() => items.value.reduce((sum, item) => sum + (item.imageCount ?? 0), 0))
   const selectedImages = computed(() => {
     if (single.value) return scope.value?.inventory.images ?? 0
-    const fromObjects = objects.value.reduce((sum, item) => sum + (item.inventory.images ?? 0), 0)
+    const fromObjects = objects.value.reduce((sum, item) => sum + item.inventory.images, 0)
     return fromObjects || itemImages.value
   })
   const prediction = computed(() => {
@@ -138,15 +138,15 @@ export function useLqDialog(props: Props, accepted: (task: Task, batch: BatchPre
   const blockedCount = computed(() => preview.value?.blockedCount ?? 0)
   const singleBlockers = computed(() => {
     if (!single.value || !scope.value) return ''
-    if (!scope.value.operations?.generateLq?.canSubmit)
+    if (!scope.value.operations.generateLq.canSubmit)
       return operationBlockers(scope.value.operations.generateLq.blockers) || '当前范围不能生成轻量副本'
-    if ((scope.value.inventory.images ?? 0) === 0) return '当前范围没有图片，无法生成轻量副本'
+    if (scope.value.inventory.images === 0) return '当前范围没有图片，无法生成轻量副本'
     return ''
   })
   const canSubmit = computed(() => {
     if (!props.open || loading.value || submitting.value || props.workspaceBusy) return false
-    if (single.value) return !!scope.value?.operations?.generateLq?.canSubmit && (scope.value.inventory.images ?? 0) > 0
-    return !!preview.value && (preview.value.eligibleCount ?? 0) > 0
+    if (single.value) return !!scope.value?.operations.generateLq.canSubmit && scope.value.inventory.images > 0
+    return !!preview.value && preview.value.eligibleCount > 0
   })
   const submitLabel = computed(() => {
     if (submitting.value) return '正在提交…'
@@ -174,7 +174,7 @@ export function useLqDialog(props: Props, accepted: (task: Task, batch: BatchPre
     error.value = ''
     attempted.value = false
     resolved.value = false
-    key.value = crypto.randomUUID()
+    key.value = randomUUID()
     cache.clear()
   }
   async function load() {
@@ -231,7 +231,7 @@ export function useLqDialog(props: Props, accepted: (task: Task, batch: BatchPre
   async function reload() {
     if (loading.value || submitting.value) return
     cache.delete(mode.value)
-    key.value = crypto.randomUUID()
+    key.value = randomUUID()
     await load()
   }
   function setMode(next: LqMode) {
@@ -239,7 +239,7 @@ export function useLqDialog(props: Props, accepted: (task: Task, batch: BatchPre
     mode.value = next
     error.value = ''
     if (single.value) {
-      key.value = crypto.randomUUID()
+      key.value = randomUUID()
       return
     }
     const cached = cache.get(next)
@@ -251,7 +251,7 @@ export function useLqDialog(props: Props, accepted: (task: Task, batch: BatchPre
       previewPage.value = cached.page
       return
     }
-    key.value = crypto.randomUUID()
+    key.value = randomUUID()
     void load()
   }
   async function more() {
@@ -324,7 +324,7 @@ export function useLqDialog(props: Props, accepted: (task: Task, batch: BatchPre
     const object = objects.value.find((value) => value.id === item.targetId)
     if (!object) return ''
     const inventory = object.inventory
-    const images = inventory.images ?? item.imageCount ?? 0
+    const images = inventory.images
     if (mode.value === 'all') {
       const failed = (inventory.releasedImages ?? 0) + (inventory.releasingImages ?? 0)
       return `${images} 张 · 将重新生成 ${Math.max(0, images - failed)} 张${failed ? ` · 预计失败 ${failed} 张` : ''}`

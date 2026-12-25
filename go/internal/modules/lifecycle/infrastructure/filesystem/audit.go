@@ -36,8 +36,6 @@ func (files *Files) auditState(ctx context.Context, name string, expected lifecy
 
 // Audit 只读核对受控清单及文件，不同步、改写清单或修正文件位置。
 func (files *Files) Audit(ctx context.Context, id string, candidates []lifecycledomain.FileCandidate, visit func(lifecycledomain.FileObservation) error) (lifecycledomain.JournalObservation, error) {
-	files.mutex.Lock()
-	defer files.mutex.Unlock()
 	observation := lifecycledomain.JournalObservation{State: "valid"}
 	if !lifecycledomain.ValidJournalID(id) || lifecycledomain.ValidateCandidates(candidates) != nil {
 		return observation, lifecycledomain.ErrValidation

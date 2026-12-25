@@ -54,14 +54,6 @@ func (storage *Storage) BuildCover(ctx context.Context, comic string, source med
 	if !mediadomain.ValidCover(record, source, comic) {
 		return record, mediadomain.ErrImageOutput
 	}
-	file, err := os.OpenFile(artifact.Path, os.O_RDWR, 0)
-	if err != nil {
-		return record, mediadomain.ErrImageIO
-	}
-	err = errors.Join(file.Sync(), file.Close())
-	if err != nil {
-		return record, mediadomain.ErrImageIO
-	}
 	if err = storage.directory(path.Dir(record.Path), 0750); err != nil {
 		return record, err
 	}
@@ -80,12 +72,6 @@ func (storage *Storage) BuildCover(ctx context.Context, comic string, source med
 		err = commit(record, publish)
 	}
 	if err != nil {
-		return record, err
-	}
-	if err = storage.syncDirectory(path.Dir(record.Path)); err != nil {
-		return record, err
-	}
-	if err = storage.syncDirectory("staging/covers"); err != nil {
 		return record, err
 	}
 	verified, _, err := storage.OpenCover(ctx, record)
@@ -139,9 +125,6 @@ func (storage *Storage) BuildCoverFromFrame(ctx context.Context, comic, media st
 	}
 	if err = os.Rename(artifact.Path, filepath.Join(storage.root.Name(), filepath.FromSlash(record.Path))); err != nil {
 		return record, mediadomain.ErrImageIO
-	}
-	if err = storage.syncDirectory(path.Dir(record.Path)); err != nil {
-		return record, err
 	}
 	verified, _, err := storage.OpenCover(ctx, record)
 	if err != nil {

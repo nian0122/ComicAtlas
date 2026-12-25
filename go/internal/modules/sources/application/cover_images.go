@@ -3,11 +3,12 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
-	"comicatlas.local/backend/internal/modules/sources/application/ports"
 	"comicatlas.local/backend/internal/modules/sources/domain"
+	"comicatlas.local/backend/internal/platform/imagecache"
 )
 
 // rateLimitWindow 是上游限流的负缓存窗口：窗口内同一地址直接返回限流错误，不再回源。
@@ -22,8 +23,8 @@ type CoverSource interface {
 // 上游限流结果保留短暂窗口，避免重试持续回源。
 type CoverImages struct {
 	source       CoverSource
-	cache        ports.PageCache
-	flights      *imageFlights
+	cache        imagecache.Store
+	flights      *imagecache.Flights
 	mutex        sync.Mutex
 	rateLimited  map[string]rateLimitFailure
 	now          func() time.Time
@@ -36,23 +37,27 @@ type rateLimitFailure struct {
 	expires time.Time
 }
 
-func NewCoverImages(source CoverSource, cache ports.PageCache) *CoverImages {
+func NewCoverImages(source CoverSource, cache imagecache.Store) *CoverImages {
 	return &CoverImages{
-		source: source, cache: cache, flights: newImageFlights(),
+		source: source, cache: cache, flights: imagecache.NewFlights(),
 		rateLimited: make(map[string]rateLimitFailure), now: time.Now, rateLimitTTL: rateLimitWindow,
 	}
 }
 
-func (images *CoverImages) Open(ctx context.Context, sourceID, target string) (ports.PageImage, error) {
+func (images *CoverImages) Open(ctx context.Context, sourceID, target string) (imagecache.Image, error) {
 	key := coverImageKey(sourceID, target)
 	if err := images.recentRateLimit(key); err != nil {
-		return ports.PageImage{}, err
+		return imagecache.Image{}, err
 	}
-	return openCached(ctx, images.cache, images.flights, key, func(ctx context.Context) error {
+	image, err := imagecache.OpenCached(ctx, images.cache, images.flights, key, func(ctx context.Context) error {
 		err := images.fetch(ctx, key, sourceID, target)
 		images.recordRateLimit(key, err)
 		return err
 	})
+	if errors.Is(err, imagecache.ErrUnavailable) {
+		return imagecache.Image{}, ErrUpstream
+	}
+	return image, err
 }
 
 func (images *CoverImages) fetch(ctx context.Context, key, sourceID, target string) error {
@@ -61,7 +66,16 @@ func (images *CoverImages) fetch(ctx context.Context, key, sourceID, target stri
 		return err
 	}
 	defer stream.Content.Close()
-	return images.cache.Put(ctx, key, stream.ContentType, stream.Content)
+	if err = images.cache.Put(ctx, key, stream.Content); err != nil {
+		if errors.Is(err, imagecache.ErrInvalid) {
+			return fmt.Errorf("%w: %v", domain.ErrPageInvalid, err)
+		}
+		if errors.Is(err, imagecache.ErrTooLarge) {
+			return fmt.Errorf("%w: %v", domain.ErrPageTooLarge, err)
+		}
+		return err
+	}
+	return nil
 }
 
 // recentRateLimit 返回窗口内记录的限流错误；过期记录顺带清理。

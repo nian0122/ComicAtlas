@@ -1,10 +1,10 @@
 import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
 import { taskApi } from '../api'
+import { createActivePolling } from '@/shared/lib/active-polling'
 import type { TaskType } from './types'
 
 export function useTaskBadge(type: TaskType): Ref<number> {
   const active = ref(0)
-  let timer: ReturnType<typeof setInterval> | undefined
 
   async function load() {
     if (typeof document !== 'undefined' && document.hidden) return
@@ -16,14 +16,11 @@ export function useTaskBadge(type: TaskType): Ref<number> {
     }
   }
 
+  const polling = createActivePolling(load, () => true, 2000)
   onMounted(() => {
     void load()
-    timer = setInterval(() => {
-      void load()
-    }, 4000)
+    polling.start()
   })
-  onBeforeUnmount(() => {
-    if (timer !== undefined) clearInterval(timer)
-  })
+  onBeforeUnmount(() => polling.stop())
   return active
 }

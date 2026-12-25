@@ -228,6 +228,15 @@ func (c Config) Env(installDir string) []string {
 		"COMICATLAS_MIHON_CHALLENGE_TIMEOUT="+c.ChallengeTimeout,
 		"COMICATLAS_MIHON_CHALLENGE_FALLBACK="+strconv.FormatBool(c.ChallengeFallback),
 	)
+	// 动漫宿主只有在安装目录实际带有 JAR 时才声明已配置；旧安装包没有该文件时动漫面板保持未配置，
+	// 不影响 Go/Web 与其他功能启动。宿主字节码为 Java 21，发行包需同时提供 Java 21 运行时。
+	if info, err := os.Stat(filepath.Join(installDir, "cloudstream-host.jar")); err == nil && info.Mode().IsRegular() {
+		environment = append(environment,
+			"COMICATLAS_CLOUDSTREAM_HOST_JAR="+filepath.Join(installDir, "cloudstream-host.jar"),
+			"COMICATLAS_CLOUDSTREAM_JAVA="+filepath.Join(installDir, "jre", "bin", executable("java")),
+			"COMICATLAS_CLOUDSTREAM_DATA_DIR="+filepath.Join(dataRoot, "data", "cloudstream"),
+		)
+	}
 	if solver := parseProxyURL(c.ChallengeSolver); solver != nil {
 		environment = append(environment, "COMICATLAS_MIHON_CHALLENGE_SOLVER="+solver.String())
 	}

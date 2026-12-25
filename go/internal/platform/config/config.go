@@ -14,45 +14,46 @@ import (
 )
 
 type Config struct {
-	HTTPAddress             string
-	ReadingHTTPAddress      string
-	DataDirectory           string
-	ImportDirectory         string
-	ImportHostRoot          string
-	MediaDirectory          string
-	ExportDirectory         string
-	SQLiteBackupDirectory   string
-	LogLevel                slog.Level
-	BusyTimeout             time.Duration
-	ShutdownTimeout         time.Duration
-	FFprobePath             string
-	FFmpegPath              string
-	TranscodeEncoder        string
-	TranscodeNVENCQuality   int
-	CwebpPath               string
-	DjpegPath               string
-	ImagePixels             int64
-	ImageConcurrency        int
-	ImageScratchDirectory   string
-	DownloadConcurrency     int
-	DownloadPageConcurrency int
-	DownloadImageMaxBytes   int64
-	DownloadImageTimeout    time.Duration
-	DownloadStagingTTL      time.Duration
-	OnlineImageCacheBytes   int64
-	OnlineImageCacheTTL     time.Duration
-	UploadMinFreeBytes      int64
-	UploadMinFreePercent    int
-	TrashRetentionDays      int
-	AIEndpoint              string
-	AIRequestTimeout        time.Duration
-	SourceProxy             *url.URL
-	MihonHostJar            string
-	MihonJava               string
-	MihonDataDirectory      string
-	MihonChallengeSolver    *url.URL
-	MihonChallengeTimeout   time.Duration
-	MihonChallengeFallback  bool
+	HTTPAddress              string
+	ReadingHTTPAddress       string
+	DataDirectory            string
+	ImportDirectory          string
+	ImportHostRoot           string
+	MediaDirectory           string
+	ExportDirectory          string
+	SQLiteBackupDirectory    string
+	LogLevel                 slog.Level
+	BusyTimeout              time.Duration
+	ShutdownTimeout          time.Duration
+	FFprobePath              string
+	FFmpegPath               string
+	TranscodeEncoder         string
+	TranscodeNVENCQuality    int
+	CwebpPath                string
+	DjpegPath                string
+	ImagePixels              int64
+	ImageConcurrency         int
+	ImageScratchDirectory    string
+	DownloadConcurrency      int
+	DownloadPageConcurrency  int
+	DownloadImageMaxBytes    int64
+	DownloadImageTimeout     time.Duration
+	DownloadStagingTTL       time.Duration
+	OnlineImageCacheBytes    int64
+	OnlineImageCacheTTL      time.Duration
+	TrashRetentionDays       int
+	AIEndpoint               string
+	AIRequestTimeout         time.Duration
+	SourceProxy              *url.URL
+	MihonHostJar             string
+	MihonJava                string
+	MihonDataDirectory       string
+	MihonChallengeSolver     *url.URL
+	MihonChallengeTimeout    time.Duration
+	MihonChallengeFallback   bool
+	CloudStreamHostJar       string
+	CloudStreamJava          string
+	CloudStreamDataDirectory string
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -83,13 +84,6 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("TRASH_RETENTION_DAYS 必须为 0..3650 的整数")
 	}
 	configuration.TrashRetentionDays = retention
-	uploadBytes, uploadBytesErr := strconv.ParseInt(value("UPLOAD_MIN_FREE_BYTES", "5368709120"), 10, 64)
-	uploadPercent, uploadPercentErr := strconv.Atoi(value("UPLOAD_MIN_FREE_PERCENT", "10"))
-	if uploadBytesErr != nil || uploadPercentErr != nil || uploadBytes < 0 || uploadBytes > 1<<40 || uploadPercent < 0 || uploadPercent > 50 {
-		return Config{}, fmt.Errorf("上传空间保留参数无效")
-	}
-	configuration.UploadMinFreeBytes = uploadBytes
-	configuration.UploadMinFreePercent = uploadPercent
 	configuration.ReadingHTTPAddress = value("READING_HTTP_ADDR", "")
 	if configuration.ReadingHTTPAddress != "" {
 		_, readingPort, err := net.SplitHostPort(configuration.ReadingHTTPAddress)
@@ -215,6 +209,15 @@ func Load(getenv func(string) string) (Config, error) {
 		configuration.MihonChallengeFallback = false
 	default:
 		return Config{}, fmt.Errorf("MIHON_CHALLENGE_FALLBACK 只能为 true 或 false")
+	}
+	configuration.CloudStreamHostJar = value("CLOUDSTREAM_HOST_JAR", "")
+	if configuration.CloudStreamHostJar != "" && !filepath.IsAbs(configuration.CloudStreamHostJar) {
+		return Config{}, fmt.Errorf("CLOUDSTREAM_HOST_JAR 必须为绝对路径")
+	}
+	configuration.CloudStreamJava = value("CLOUDSTREAM_JAVA", configuration.MihonJava)
+	configuration.CloudStreamDataDirectory = value("CLOUDSTREAM_DATA_DIR", filepath.Join(configuration.DataDirectory, "cloudstream"))
+	if !filepath.IsAbs(configuration.CloudStreamDataDirectory) {
+		return Config{}, fmt.Errorf("CLOUDSTREAM_DATA_DIR 必须为绝对路径")
 	}
 	if err = configuration.LogLevel.UnmarshalText([]byte(value("LOG_LEVEL", "INFO"))); err != nil {
 		return Config{}, fmt.Errorf("LOG_LEVEL 无效: %w", err)

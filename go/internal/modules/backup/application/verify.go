@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 
+	"comicatlas.local/backend/internal/modules/backup/application/ports"
 	"comicatlas.local/backend/internal/modules/backup/domain"
 )
 
@@ -39,29 +40,40 @@ func (service *Service) Verify(ctx context.Context, name string) (manifest domai
 	if err := index.Each(ctx, func(entry domain.Entry) error { return source.Check(ctx, entry) }); err != nil {
 		return manifest, err
 	}
-	if err := source.CheckExtra(ctx, index); err != nil {
-		return manifest, err
-	}
-	info, err := service.databases.Inspect(ctx, filepath.Join(source.Root(), filepath.FromSlash(domain.DatabasePath)))
+	return manifest, service.verifyTail(ctx, source, index, manifest, source.Root())
+}
+
+// verifyTail 在读取或复制内容后回读数据库、目录索引与清单，确认来源在操作期间没有变化。
+func (service *Service) verifyTail(
+	ctx context.Context,
+	source ports.Bundle,
+	index ports.CatalogReader,
+	manifest domain.Manifest,
+	databaseRoot string,
+) error {
+	info, err := service.databases.Inspect(ctx, filepath.Join(databaseRoot, filepath.FromSlash(domain.DatabasePath)))
 	if err != nil {
-		return manifest, err
+		return err
 	}
 	if info != manifest.Database {
-		return manifest, domain.ErrInvalid
+		return domain.ErrInvalid
 	}
-	object, err = source.Measure(ctx, domain.CatalogPath)
+	if err := source.CheckExtra(ctx, index); err != nil {
+		return err
+	}
+	object, err := source.Measure(ctx, domain.CatalogPath)
 	if err != nil {
-		return manifest, err
+		return err
 	}
 	if object != manifest.Catalog {
-		return manifest, domain.ErrInvalid
+		return domain.ErrInvalid
 	}
 	again, err := source.Manifest(ctx)
 	if err != nil {
-		return manifest, err
+		return err
 	}
 	if again != manifest {
-		return manifest, domain.ErrInvalid
+		return domain.ErrInvalid
 	}
-	return manifest, nil
+	return nil
 }

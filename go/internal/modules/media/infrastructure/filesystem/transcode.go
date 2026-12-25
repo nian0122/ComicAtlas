@@ -109,9 +109,6 @@ func (storage *VideoStorage) EncodeVideo(ctx context.Context, id string, item me
 	if err = storage.validateRecord(id, item, record); err != nil {
 		return nil, err
 	}
-	if err = storage.files.syncDirectory(path.Dir(record.StagePath)); err != nil {
-		return nil, err
-	}
 	return &record, nil
 }
 func (storage *VideoStorage) validateRecord(id string, item mediadomain.TranscodeItem, record mediadomain.TranscodeRecord) error {
@@ -191,9 +188,6 @@ func (storage *VideoStorage) CollectVideo(ctx context.Context, id string, item m
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := storage.files.syncDirectory(path.Dir(item.SourcePath)); err != nil {
-		return err
-	}
 	parent, err := videoParent(id, item)
 	if err != nil {
 		return err
@@ -202,9 +196,6 @@ func (storage *VideoStorage) CollectVideo(ctx context.Context, id string, item m
 		return err
 	}
 	if err = storage.files.root.RemoveAll(filepath.FromSlash(parent)); err != nil {
-		return err
-	}
-	if err = storage.files.syncDirectory(path.Dir(parent)); err != nil {
 		return err
 	}
 	prune.EmptyDirectories(storage.files.root, path.Dir(parent))

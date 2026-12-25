@@ -168,10 +168,6 @@ func (storage *Storage) directory(name string, mode os.FileMode) error {
 					return mediadomain.ErrImageIO
 				}
 			}
-			// 新建目录时同步父级；之后的文件发布只需同步条目所在目录。
-			if err = storage.syncDirectory(path.Dir(prefix)); err != nil {
-				return mediadomain.ErrImageIO
-			}
 			continue
 		}
 		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {

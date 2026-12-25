@@ -87,9 +87,9 @@ function submit() {
   height: 46px;
   padding: 0 14px;
   color: var(--reader-bone);
-  background: transparent;
-  border: 1px solid color-mix(in srgb, var(--reader-bone) 12%, transparent);
-  border-radius: 0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--reader-glass-border);
+  border-radius: 12px;
   font: inherit;
   font-size: 18px;
   font-variant-numeric: tabular-nums;
@@ -120,7 +120,7 @@ function submit() {
 .reader-jump-submit {
   min-height: 46px;
   margin-top: 4px;
-  border-radius: 0;
+  border-radius: 999px;
   font-size: 12px;
   letter-spacing: 0.1em;
 }

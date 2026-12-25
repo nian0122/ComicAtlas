@@ -4,6 +4,7 @@ import type { StorageObject } from '@/entities/storage'
 import type { FileRow } from '@/widgets/management-files'
 import { managementCommands as commands } from '@/features/manage-items'
 import { ApiError } from '@/shared/api/http'
+import { randomUUID } from '@/shared/lib/uuid'
 import { nodeNameError } from './node-name'
 import type { useBatchActions } from './use-batch-actions'
 import type { WorkspaceContext } from './workspace-context'
@@ -142,7 +143,7 @@ export function useManageDialogs(
     ctx.dialogError.value = ''
     batch.purgeAcknowledged.value = false
     transcodeAcknowledged.value = false
-    key.value = crypto.randomUUID()
+    key.value = randomUUID()
   }
   function showImport() {
     sourcePath.value = ''
@@ -192,7 +193,7 @@ export function useManageDialogs(
   watch(
     () => [exportForm.value.format, exportForm.value.multipart, exportForm.value.partMiB],
     () => {
-      if (dialog.value === 'export' && !ctx.busy.value) key.value = crypto.randomUUID()
+      if (dialog.value === 'export' && !ctx.busy.value) key.value = randomUUID()
     },
   )
   function showMove() {

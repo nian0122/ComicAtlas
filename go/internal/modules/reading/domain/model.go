@@ -55,6 +55,10 @@ type HistoryEntry struct {
 	SourceID     string `json:"sourceId,omitempty"`
 	WorkKey      string `json:"workKey,omitempty"`
 	ChapterKey   string `json:"chapterKey,omitempty"`
+	WorkURL      string `json:"workUrl,omitempty"`
+	EpisodeKey   string `json:"episodeKey,omitempty"`
+	PositionMs   *int64 `json:"positionMs,omitempty"`
+	DurationMs   *int64 `json:"durationMs,omitempty"`
 }
 
 type HistoryPage struct {

@@ -1,15 +1,10 @@
 import { ref, shallowRef, computed, watch, onBeforeUnmount } from 'vue'
 import { uploadApi, type UploadSession } from '@/entities/upload'
 import { taskApi, type Task } from '@/entities/task'
-import {
-  uploadCommands,
-  mergeFiles,
-  validateFiles,
-  missingParts,
-  matchesUpload,
-  type UploadRequest,
-} from '@/features/upload-media'
+import { uploadCommands, mergeFiles, missingParts, type UploadRequest } from '@/features/upload-media'
 import { getApiErrorMessage } from '@/shared/api/http'
+import { createActivePolling } from '@/shared/lib/active-polling'
+import { randomUUID } from '@/shared/lib/uuid'
 export interface UploadTarget {
   chapterId: string
   comicId: string
@@ -38,7 +33,7 @@ export function useMediaUpload(
     cancelConfirm = ref(false)
   const recent = ref<string[]>([]),
     storageWarning = ref('')
-  const key = ref(crypto.randomUUID())
+  const key = ref(randomUUID())
   let controller: AbortController | null = null,
     disposed = false,
     polling = false,
@@ -79,7 +74,7 @@ export function useMediaUpload(
     page.value = 1
     acknowledged.value = false
     selectionNote.value = ''
-    key.value = crypto.randomUUID()
+    key.value = randomUUID()
   }
   function choose(list: FileList | readonly File[] | null) {
     if (processing.value || !list) return
@@ -93,7 +88,7 @@ export function useMediaUpload(
       files.value = merged.files
       if (merged.added) page.value = replace ? 1 : Math.floor(previous / 20) + 1
       acknowledged.value = false
-      if (!session.value) key.value = crypto.randomUUID()
+      if (!session.value) key.value = randomUUID()
       selectionNote.value = replace
         ? ''
         : merged.skipped
@@ -120,11 +115,11 @@ export function useMediaUpload(
     const next = [...files.value]
     ;[next[from], next[to]] = [next[to]!, next[from]!]
     files.value = next
-    key.value = crypto.randomUUID()
+    key.value = randomUUID()
   }
   function pause() {
     if (!controller) return
-    controller?.abort(new DOMException('已暂停传输', 'AbortError'))
+    controller.abort(new DOMException('已暂停传输', 'AbortError'))
     notice.value = '传输已暂停，服务端确认的分片会保留；继续时先核对会话状态'
   }
   async function guard(action: () => Promise<void>) {
@@ -159,7 +154,6 @@ export function useMediaUpload(
     }
   }
   async function restore(id = restoreId.value) {
-    if (processing.value) return
     await guard(async () => {
       const value = await uploadApi.session(id.trim())
       generation++
@@ -203,7 +197,6 @@ export function useMediaUpload(
     phase.value = 'request'
     try {
       if (!session.value) {
-        validateFiles(files.value, Boolean(target.value?.replaceMediaId))
         const manifest = files.value.map((file) => ({ name: file.name, size: file.size }))
         signal.throwIfAborted()
         const body: UploadRequest = {
@@ -219,7 +212,6 @@ export function useMediaUpload(
         } catch {
           storageWarning.value = '浏览器未保存待创建记录，刷新前请先确认会话编号'
         }
-        phase.value = 'request'
         session.value = await uploadCommands.create(body, key.value, signal)
         remember(session.value.id)
         restoreId.value = session.value.id
@@ -237,7 +229,6 @@ export function useMediaUpload(
         if (!parts.length) continue
         const local = files.value.find((f) => f.name === remote.name && f.size === remote.size)
         if (!local) throw new Error('请重新选择原文件：' + remote.name)
-        if (!matchesUpload(local, remote)) throw new Error('文件名或大小不一致，不能作为续传来源：' + remote.name)
         const queue = [...parts]
         let failed = false
         const workers = Array.from({ length: Math.min(2, queue.length) }, async () => {
@@ -309,21 +300,21 @@ export function useMediaUpload(
     error.value = ''
     cancelConfirm.value = false
   }
-  const timer = window.setInterval(() => {
-    if (
+  const activePolling = createActivePolling(
+    () => refresh(),
+    () =>
       props.open &&
       !processing.value &&
-      session.value &&
+      !!session.value &&
       ['submitted', 'activated'].includes(session.value.status) &&
-      task.value?.status !== 'failed'
-    )
-      void refresh()
-  }, 2000)
+      task.value?.status !== 'failed',
+  )
+  activePolling.start()
   onBeforeUnmount(() => {
     disposed = true
     generation++
     controller?.abort(new DOMException('组件已关闭', 'AbortError'))
-    window.clearInterval(timer)
+    activePolling.stop()
   })
   return {
     target,

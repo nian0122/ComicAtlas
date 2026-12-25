@@ -10,11 +10,11 @@ import { useReadingNavigation } from '@/features/reading-navigation'
 import { useScreenWakeLock } from '@/shared/lib/screen-wake-lock'
 import { formatTime } from '@/shared/lib/video-time'
 import { isVideoItem, sourceOf } from '../model/feed'
-import { PLAYBACK_RATES } from '../model/playback-rate'
 import { useChapterFeed } from '../model/use-chapter-feed'
 import { useFeedSwipe } from '../model/use-feed-swipe'
 import { useVideoPlayback } from '../model/use-video-playback'
 import { useMediaReactions } from '../model/use-media-reactions'
+import SpeedSlider from './SpeedSlider.vue'
 
 const route = useRoute(),
   router = useRouter(),
@@ -41,6 +41,7 @@ const {
 const stage = ref<HTMLElement>(),
   titleEl = ref<HTMLElement>(),
   playButton = ref<HTMLButtonElement>(),
+  player = ref<HTMLElement>(),
   contentInset = ref(0),
   ready = ref(false),
   isSliding = ref(false),
@@ -62,7 +63,7 @@ const stageRatio = computed(() => {
   return 9 / 16
 })
 const nextVideo = computed(() => (isVideoItem(nextItem.value) ? nextItem.value : undefined))
-const playback = useVideoPlayback(currentVideo)
+const playback = useVideoPlayback(currentVideo, player)
 const {
   isPlaying,
   muted,
@@ -82,15 +83,6 @@ const {
   stopCurrent,
   togglePlayback,
   toggleMute,
-  onLoadedMetadata,
-  onTimeUpdate,
-  onVideoPlay,
-  onVideoPause,
-  onVideoEnded,
-  onVideoError,
-  onVideoLoadStart,
-  onVideoWaiting,
-  onVideoCanPlay,
   retryMedia,
   onSeekStart,
   onSeekInput,
@@ -98,12 +90,15 @@ const {
   seekBy,
   openSpeed,
   closeSpeed,
-  selectRate,
+  setPlaybackRate,
+  persistPlaybackRate,
 } = playback
 const { reactionReady, reactionPending, currentReaction, burst, loadReaction, toggleReaction, showBurst, clearBurst } =
   useMediaReactions(current, showNotice)
 const frameKey = computed(() => (current.value ? `${current.value.id}:${imageVersion.value}` : 'empty'))
 const showDots = computed(() => !currentVideo.value && items.value.length <= 9)
+const rateText = computed(() => `${playbackRate.value}×`)
+const speedName = computed(() => (playbackRate.value === 1 ? '播放速度' : `播放速度，当前 ${playbackRate.value} 倍`))
 
 /** 视频以 contain 居中时，画面上下多出的黑边；手机上用它把文案锚回画面底边。 */
 function updateContentInset(): void {
@@ -159,10 +154,6 @@ let openSequence = 0,
   lastWheel = 0,
   comicTitleId = '',
   previousOverflow = ''
-
-function formatRate(rate: number): string {
-  return String(rate)
-}
 
 function resetMediaState(): void {
   resetPlaybackState()
@@ -539,30 +530,20 @@ function leave(): void {
           :style="currentFrameStyle"
         >
           <template v-if="currentVideo">
-            <video
-              :ref="attachVideo"
-              class="feed-media is-video"
-              :src="sourceOf(current) || undefined"
-              :muted="muted"
-              playsinline
-              webkit-playsinline
-              preload="auto"
-              loop
-              draggable="false"
-              aria-label="章节视频"
-              @loadedmetadata="onLoadedMetadata"
-              @timeupdate="onTimeUpdate"
-              @loadstart="onVideoLoadStart"
-              @waiting="onVideoWaiting"
-              @loadeddata="onVideoCanPlay"
-              @canplay="onVideoCanPlay"
-              @seeked="onVideoCanPlay"
-              @playing="onVideoPlay"
-              @play="onVideoPlay"
-              @pause="onVideoPause"
-              @ended="onVideoEnded"
-              @error="onVideoError"
-            />
+            <ca-video-player ref="player">
+              <video
+                :ref="attachVideo"
+                class="feed-media is-video"
+                :src="sourceOf(current) || undefined"
+                :muted="muted"
+                playsinline
+                webkit-playsinline
+                preload="auto"
+                loop
+                draggable="false"
+                aria-label="章节视频"
+              />
+            </ca-video-player>
           </template>
           <template v-else>
             <img class="feed-backdrop" :src="sourceOf(current)" alt="" aria-hidden="true" draggable="false" />
@@ -585,14 +566,16 @@ function leave(): void {
         aria-hidden="true"
       >
         <template v-if="isVideoItem(previewItem)">
-          <video
-            class="feed-media is-video"
-            :src="sourceOf(previewItem)"
-            muted
-            playsinline
-            preload="none"
-            draggable="false"
-          />
+          <ca-video-player>
+            <video
+              class="feed-media is-video"
+              :src="sourceOf(previewItem)"
+              muted
+              playsinline
+              preload="none"
+              draggable="false"
+            />
+          </ca-video-player>
         </template>
         <template v-else>
           <img class="feed-backdrop" :src="sourceOf(previewItem)" alt="" aria-hidden="true" draggable="false" />
@@ -680,14 +663,24 @@ function leave(): void {
         >
           <ReadingIcon name="dislike" :size="31" />
         </button>
-        <button v-if="currentVideo" class="feed-rail-button" aria-label="播放速度" @click.stop="openSpeed">
-          <ReadingIcon name="more" :size="31" />
+        <button
+          v-if="currentVideo"
+          class="feed-rail-button"
+          :aria-label="speedName"
+          aria-haspopup="dialog"
+          :aria-expanded="speedOpen"
+          @click.stop="openSpeed"
+        >
+          <ReadingIcon name="gauge" :size="31" />
         </button>
       </aside>
       <div class="feed-caption">
         <b>{{ comicTitle || chapterTitle }}</b>
         <p>{{ chapterTitle }}</p>
-        <small v-if="currentVideo && !isSeeking">{{ formatTime(currentTime) }} / {{ formatTime(duration) }}</small>
+        <small v-if="currentVideo && !isSeeking">
+          {{ formatTime(currentTime) }} / {{ formatTime(duration) }}
+          <span v-if="playbackRate !== 1" class="feed-rate">· {{ rateText }}</span>
+        </small>
       </div>
       <div v-if="currentVideo" class="feed-progress-wrap">
         <VideoSeekBar
@@ -709,27 +702,12 @@ function leave(): void {
         ><button class="feed-toast-action" @click="persist">重试保存</button>
       </div>
     </div>
-    <video
-      v-if="nextVideo"
-      class="feed-preload"
-      :src="sourceOf(nextVideo)"
-      muted
-      playsinline
-      preload="metadata"
-      aria-hidden="true"
-    />
+    <ca-video-player v-if="nextVideo">
+      <video class="feed-preload" :src="sourceOf(nextVideo)" muted playsinline preload="metadata" aria-hidden="true" />
+    </ca-video-player>
     <AppDialog scope="reading" class="feed-sheet" :open="speedOpen" title="播放速度" @close="closeSpeed">
-      <div class="feed-speeds" role="group" aria-label="选择播放速度">
-        <button
-          v-for="rate in PLAYBACK_RATES"
-          :key="rate"
-          :class="{ on: playbackRate === rate }"
-          :aria-pressed="playbackRate === rate"
-          :autofocus="playbackRate === rate"
-          @click="selectRate(rate)"
-        >
-          {{ formatRate(rate) }}×
-        </button>
+      <div class="feed-speed-panel">
+        <SpeedSlider :model-value="playbackRate" @update:model-value="setPlaybackRate" @commit="persistPlaybackRate" />
       </div>
     </AppDialog>
   </main>
@@ -742,6 +720,7 @@ function leave(): void {
   --reader-panel: #0e0e0d;
   --reader-muted: #8e8b86;
   --reader-tool: #cfcbc4;
+  --reader-hint: #9d9992;
   position: fixed;
   inset: 0;
   z-index: 60;
@@ -949,6 +928,11 @@ function leave(): void {
   font-size: 11px;
   letter-spacing: 0.06em;
 }
+.feed-rate {
+  color: var(--reader-bone, #f2f0ec);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
 @media (max-width: 899px) {
   /* 横屏视频在竖屏里 letterbox 时，把文案锚回画面底边，而不是沉到屏幕底部。 */
   .feed-caption {
@@ -1144,16 +1128,21 @@ function leave(): void {
 .feed-sheet {
   position: fixed;
   inset: auto 0 0;
-  width: min(100%, 560px);
+  width: min(100%, 480px);
   max-width: 100%;
   margin: 0 auto;
   padding: 0;
-  color: #f2f0ec;
+  color: var(--reader-bone);
   background: #111110f7;
   border: 1px solid #ffffff1f;
   border-bottom: 0;
   border-radius: 0;
+  box-shadow: none;
   padding-bottom: max(0px, env(safe-area-inset-bottom));
+  animation: feed-sheet-up 180ms cubic-bezier(0.2, 0.72, 0.2, 1);
+}
+.feed-sheet::backdrop {
+  background: #00000066;
 }
 .feed-sheet :deep(header) {
   height: 54px;
@@ -1170,35 +1159,18 @@ function leave(): void {
 .feed-sheet :deep(.app-button) {
   border-radius: 0;
 }
-.feed-speeds {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  padding: 18px 20px;
-}
-.feed-speeds button {
-  flex: 0 0 calc((100% - 24px) / 4);
-  height: 48px;
-  color: var(--reader-tool);
-  background: #171716;
-  border: 1px solid #ffffff1a;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.feed-speeds button.on {
-  color: #0b0b0a;
-  background: #f2f0ec;
-  border-color: #f2f0ec;
-}
-@media (min-width: 600px) {
-  .feed-speeds button {
-    flex-basis: calc((100% - 56px) / 8);
-  }
+.feed-speed-panel {
+  padding: 18px 20px 18px;
 }
 @keyframes feed-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+@keyframes feed-sheet-up {
+  from {
+    transform: translateY(12px);
+    opacity: 0.6;
   }
 }
 @keyframes feed-burst {
@@ -1215,16 +1187,14 @@ function leave(): void {
     transform: translate(-50%, -50%) scale(1.28);
   }
 }
-@media (max-width: 899px) {
+@media (max-width: 480px) {
   .feed-sheet {
-    width: 100%;
-    max-width: 100%;
-    margin: 0;
     border-right: 0;
     border-left: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .feed-sheet,
   .feed-slide-up-enter-active,
   .feed-slide-up-leave-active,
   .feed-slide-down-enter-active,

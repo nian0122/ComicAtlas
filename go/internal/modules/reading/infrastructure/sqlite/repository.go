@@ -145,18 +145,29 @@ const historySource = ` FROM reading_progress p CROSS JOIN active_media m ON m.i
 const historyLocalSelect = `SELECT 'local' AS kind,c.id AS comic_id,c.title AS title,'' AS cover_url,ch.id AS chapter_id,ch.title AS chapter_title,m.page_number AS page_number,m.id AS media_id,p.updated_at AS updated_at,
  NOT EXISTS(SELECT 1 FROM active_chapters later WHERE later.comic_id=c.id AND later.global_order>ch.global_order) AS last_chapter,
  NOT EXISTS(SELECT 1 FROM active_media later WHERE later.chapter_id=ch.id AND later.page_number>m.page_number) AS last_page,
- '' AS source_id,'' AS work_key,'' AS chapter_key` + historySource
+ '' AS source_id,'' AS work_key,'' AS chapter_key,'' AS work_url,'' AS episode_key,0 AS position_ms,0 AS duration_ms,0 AS completed` + historySource
 
 const historyOnlineSelect = `SELECT 'online' AS kind,'' AS comic_id,r.title AS title,r.cover AS cover_url,'' AS chapter_id,r.chapter_title AS chapter_title,r.page_number AS page_number,'' AS media_id,r.updated_at AS updated_at,
- 0 AS last_chapter,0 AS last_page,r.source_id AS source_id,r.work_key AS work_key,r.chapter_key AS chapter_key
+ 0 AS last_chapter,0 AS last_page,r.source_id AS source_id,r.work_key AS work_key,r.chapter_key AS chapter_key,
+ '' AS work_url,'' AS episode_key,0 AS position_ms,0 AS duration_ms,0 AS completed
  FROM online_reading_recent r
  WHERE r.title<>'' AND NOT EXISTS (
   SELECT 1 FROM online_work_map w JOIN active_comics c ON c.id=w.comic_id
   WHERE w.source_id=r.source_id AND w.work_key=r.work_key
  )`
 
+const historyAnimeSelect = `SELECT 'anime' AS kind,'' AS comic_id,w.title AS title,COALESCE(w.poster_url,'') AS cover_url,'' AS chapter_id,p.episode_title AS chapter_title,0 AS page_number,'' AS media_id,p.updated_at AS updated_at,
+ 0 AS last_chapter,0 AS last_page,p.source_id AS source_id,p.work_key AS work_key,'' AS chapter_key,
+ w.work_url AS work_url,p.episode_key AS episode_key,p.position_ms AS position_ms,p.duration_ms AS duration_ms,p.completed AS completed
+ FROM anime_watch_progress p JOIN anime_works w ON w.source_id=p.source_id AND w.work_key=p.work_key
+ WHERE NOT EXISTS (
+  SELECT 1 FROM anime_watch_progress newer
+  WHERE newer.source_id=p.source_id AND newer.work_key=p.work_key
+  AND (newer.updated_at>p.updated_at OR (newer.updated_at=p.updated_at AND newer.episode_key>p.episode_key))
+ )`
+
 func historyUnion() string {
-	return "(" + historyLocalSelect + " UNION ALL " + historyOnlineSelect + ")"
+	return "(" + historyLocalSelect + " UNION ALL " + historyOnlineSelect + " UNION ALL " + historyAnimeSelect + ")"
 }
 
 func historyCountQuery() string {
@@ -164,7 +175,7 @@ func historyCountQuery() string {
 }
 
 func historyPageQuery() string {
-	return "SELECT h.kind,h.comic_id,h.title,h.cover_url,h.chapter_id,h.chapter_title,h.page_number,h.media_id,h.updated_at,h.last_chapter,h.last_page,h.source_id,h.work_key,h.chapter_key FROM " +
+	return "SELECT h.kind,h.comic_id,h.title,h.cover_url,h.chapter_id,h.chapter_title,h.page_number,h.media_id,h.updated_at,h.last_chapter,h.last_page,h.source_id,h.work_key,h.chapter_key,h.work_url,h.episode_key,h.position_ms,h.duration_ms,h.completed FROM " +
 		historyUnion() + " h WHERE (?='' OR h.kind=?) ORDER BY h.updated_at DESC,h.kind,h.comic_id,h.source_id,h.work_key LIMIT ? OFFSET ?"
 }
 
@@ -226,13 +237,23 @@ func (service *sqliteRepository) History(ctx context.Context, kind string, page,
 	for rows.Next() {
 		var item readingdomain.HistoryEntry
 		var lastChapter, lastPage int
-		if err = rows.Scan(&item.Kind, &item.ComicID, &item.Title, &item.CoverURL, &item.ChapterID, &item.ChapterTitle, &item.PageNumber, &item.MediaID, &item.UpdatedAt, &lastChapter, &lastPage, &item.SourceID, &item.WorkKey, &item.ChapterKey); err != nil {
+		var workURL, episodeKey string
+		var positionMs, durationMs int64
+		var completed int
+		if err = rows.Scan(&item.Kind, &item.ComicID, &item.Title, &item.CoverURL, &item.ChapterID, &item.ChapterTitle, &item.PageNumber, &item.MediaID, &item.UpdatedAt, &lastChapter, &lastPage, &item.SourceID, &item.WorkKey, &item.ChapterKey, &workURL, &episodeKey, &positionMs, &durationMs, &completed); err != nil {
 			rows.Close()
 			return result, err
 		}
 		if item.Kind == "local" {
 			item.ContentURL = "/api/v1/media/" + item.MediaID + "/content"
 			item.Completed = readingdomain.ReadingCompleted(lastChapter == 1, lastPage == 1)
+		}
+		if item.Kind == "anime" {
+			item.WorkURL = workURL
+			item.EpisodeKey = episodeKey
+			position, duration := positionMs, durationMs
+			item.PositionMs, item.DurationMs = &position, &duration
+			item.Completed = completed == 1
 		}
 		result.Items = append(result.Items, item)
 	}

@@ -7,6 +7,23 @@ export * from './model/reader-layout'
 export * from './model/reader-swipe'
 export * from './model/reader-page-measures'
 export * from './model/reader-shortcuts'
+export { createReaderChapterSource } from './model/chapter-source'
+export type { ReaderChapterSource } from './model/chapter-source'
+export {
+  buildStripItems,
+  chapterFromResponse,
+  itemIndexForPosition,
+  pageItemIndexAt,
+  positionAtItem,
+} from './model/reader-sequence'
+export type {
+  ReaderPointer,
+  ReaderPosition,
+  ReaderSequenceChapter,
+  ReaderStripChapterItem,
+  ReaderStripItem,
+  ReaderStripPageItem,
+} from './model/reader-sequence'
 export { useReaderStore } from './model/reader-store'
 export { localReaderProvider } from './model/local-provider'
 export {

@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"comicatlas.local/backend/internal/modules/sources/internal/fetch"
+	"comicatlas.local/backend/internal/platform/outbound"
 )
 
 // 扩展包体积上限；超过即拒绝，避免把异常响应写进缓存。
@@ -39,7 +39,7 @@ func (fetcher *Fetcher) Download(ctx context.Context, rawURL, repositoryURL stri
 	if parsed, err := url.Parse(repositoryURL); err == nil && parsed.Hostname() != "" {
 		hosts = append(hosts, parsed.Hostname())
 	}
-	client, err := fetch.New(fetch.Options{Hosts: hosts, Timeout: 60 * time.Second, MaxBytes: maxPackageBytes, MaxConcurrent: 1, Proxy: fetcher.proxy})
+	client, err := outbound.New(outbound.Options{Hosts: hosts, Timeout: 60 * time.Second, MaxBytes: maxPackageBytes, MaxConcurrent: 1, Proxy: fetcher.proxy})
 	if err != nil {
 		return "", "", err
 	}
@@ -48,7 +48,7 @@ func (fetcher *Fetcher) Download(ctx context.Context, rawURL, repositoryURL stri
 		return "", "", err
 	}
 	if response.Status != http.StatusOK {
-		return "", "", fmt.Errorf("%w: %d", fetch.ErrStatus, response.Status)
+		return "", "", fmt.Errorf("%w: %d", outbound.ErrStatus, response.Status)
 	}
 	if len(response.Body) < 4 || !bytes.HasPrefix(response.Body, []byte("PK")) {
 		return "", "", errors.New("扩展包不是有效的 APK")
@@ -69,10 +69,6 @@ func (fetcher *Fetcher) Download(ctx context.Context, rawURL, repositoryURL stri
 	tempPath := temp.Name()
 	defer os.Remove(tempPath)
 	if _, err = io.Copy(temp, bytes.NewReader(response.Body)); err != nil {
-		temp.Close()
-		return "", "", err
-	}
-	if err = temp.Sync(); err != nil {
 		temp.Close()
 		return "", "", err
 	}

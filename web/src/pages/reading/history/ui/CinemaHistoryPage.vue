@@ -4,62 +4,93 @@ import { useRouter } from 'vue-router'
 import { HISTORY_PAGE_SIZE, useHistoryStore, type HistoryVO } from '@/entities/history'
 import { WorkCoverCard, HISTORY_COVER_GRID } from '@/shared/ui/work-cover-card'
 import { onlineSourceApi } from '@/entities/online-source'
+import { animeApi } from '@/entities/anime'
 import { AppButton } from '@/shared/ui/button'
 import { PagedList } from '@/shared/ui/pagination'
 import { ReadingState, ReadingToolbar } from '@/shared/ui/reading'
 import { VirtualGrid } from '@/shared/ui/virtual-grid'
-import { historyCover, groupHistory, historyMeta, historyTarget } from '../model/history-card'
+import { historyCover, historyOpenLabel, groupHistory, historyMeta, historyTarget } from '../model/history-card'
 const store = useHistoryStore()
 const router = useRouter()
 const pageSize = HISTORY_PAGE_SIZE
 const pages = computed(() => Math.max(1, Math.ceil(store.total / pageSize)))
 const sourceNames = ref<Record<string, string> | null>(null)
+const animeSourceIds = ref<Set<string> | null>(null)
 const sourceError = ref(false)
+const onlineSourceError = ref(false)
+const animeSourceError = ref(false)
 const sourceReady = ref(false)
-let sourceRequested = false
-async function ensureSourceNames(force = false) {
-  if (!force && (sourceRequested || !store.list.some((item) => item.kind === 'online'))) return
-  sourceRequested = true
-  sourceError.value = false
+const animeSourceReady = ref(false)
+let onlineSourceRequested = false
+let animeSourceRequested = false
+async function ensureOnlineSources(force = false) {
+  if (!force && (onlineSourceRequested || !store.list.some((item) => item.kind === 'online'))) return
+  onlineSourceRequested = true
+  onlineSourceError.value = false
   sourceReady.value = false
   try {
     sourceNames.value = Object.fromEntries((await onlineSourceApi.list()).map((source) => [source.id, source.name]))
   } catch {
     sourceNames.value = null
-    sourceError.value = true
+    onlineSourceError.value = true
   } finally {
     sourceReady.value = true
   }
 }
+async function ensureAnimeSources(force = false) {
+  if (!force && (animeSourceRequested || !store.list.some((item) => item.kind === 'anime'))) return
+  animeSourceRequested = true
+  animeSourceError.value = false
+  animeSourceReady.value = false
+  try {
+    const result = await animeApi.sources()
+    animeSourceIds.value = new Set(result.items.map((source) => source.id))
+  } catch {
+    animeSourceIds.value = null
+    animeSourceError.value = true
+  } finally {
+    animeSourceReady.value = true
+  }
+}
+async function ensureSourceNames(force = false) {
+  await Promise.all([ensureOnlineSources(force), ensureAnimeSources(force)])
+  sourceError.value = onlineSourceError.value || animeSourceError.value
+}
 function openLabel(item: HistoryVO) {
-  const meta = historyMeta(item)
-  return `${item.completed ? '再看一次' : '继续阅读'}《${item.title}》${meta ? `，${meta}` : ''}`
+  return historyOpenLabel(item)
 }
 /** 来源已停用时不把读者送进必然失败的阅读器或作品页。 */
 function sourceUnavailable(item: HistoryVO) {
-  return (
-    item.kind === 'online' &&
-    sourceReady.value &&
-    !sourceError.value &&
-    sourceNames.value !== null &&
-    !sourceNames.value[item.sourceId]
-  )
+  if (item.kind === 'online') {
+    return (
+      sourceReady.value && !onlineSourceError.value && sourceNames.value !== null && !sourceNames.value[item.sourceId]
+    )
+  }
+  if (item.kind === 'anime') {
+    return (
+      animeSourceReady.value &&
+      !animeSourceError.value &&
+      animeSourceIds.value !== null &&
+      !animeSourceIds.value.has(item.sourceId)
+    )
+  }
+  return false
 }
 async function loadFirst() {
   await store.fetchPage(1)
-  void ensureSourceNames()
+  await ensureSourceNames()
 }
 async function loadNext() {
   if (store.loading || store.loadingMore || store.error || store.loadMoreError || !store.hasMore) return
   const next = store.page + 1
   if (next > pages.value) return
   await store.fetchPage(next, true)
-  void ensureSourceNames()
+  await ensureSourceNames()
 }
 async function goPage(target: number) {
   if (target < 1 || target > pages.value || target === store.basePage) return
   await store.fetchPage(target)
-  void ensureSourceNames()
+  await ensureSourceNames()
   window.scrollTo({ top: 0, behavior: 'auto' })
 }
 function retryMore() {
@@ -71,7 +102,7 @@ function browseLibrary() {
 }
 onMounted(async () => {
   await store.ensureFresh()
-  void ensureSourceNames()
+  await ensureSourceNames()
 })
 // 进度保存可能晚于返回历史；失效发生时立即重读，不等下一次进入。
 watch(
@@ -132,6 +163,7 @@ watch(
                   surface="reader"
                   :open-label="sourceUnavailable(item) ? `来源不可用《${item.title}》` : openLabel(item)"
                   :item="{ title: item.title, cover: historyCover(item) }"
+                  :label="item.kind === 'anime' ? item.chapterTitle : ''"
                   :metadata="[historyMeta(item)]"
                   :disabled="sourceUnavailable(item)"
                   :to="historyTarget(item)"

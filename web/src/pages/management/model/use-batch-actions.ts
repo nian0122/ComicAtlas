@@ -10,6 +10,7 @@ import {
   type BatchPreview,
   type BatchRequest,
   type TrashOperation,
+  type TrashSelection,
 } from '@/features/manage-items'
 import { ApiError } from '@/shared/api/http'
 import type { WorkspaceContext } from './workspace-context'
@@ -98,10 +99,19 @@ export function useBatchActions(ctx: WorkspaceContext, deps: BatchActionDeps, ho
       operation === 'comic_trash' ? '确认移入回收站' : operation === 'video_transcode' ? '批量视频转码' : '核对媒体',
     )
   }
-  async function batchTrash(operation: TrashOperation, ids: string[]) {
-    if (!ids.length) return
+  async function batchTrash(operation: TrashOperation, selection: TrashSelection) {
+    if (selection.mode === 'ids' && !selection.ids.length) return
+    // 冻结本次选集：筛选模式只提交条件与排除项，不把跨页结果展开成 ID。
+    const trashSelection: TrashSelection =
+      selection.mode === 'ids'
+        ? { mode: 'ids', ids: [...selection.ids] }
+        : {
+            mode: 'filter',
+            filter: { ...selection.filter },
+            ...(selection.excludedIds?.length ? { excludedIds: [...selection.excludedIds] } : {}),
+          }
     await previewOperation(
-      { operation, trashSelection: { mode: 'ids', ids: [...ids] } },
+      { operation, trashSelection },
       operation === 'trash_restore' ? '确认恢复所选内容' : '确认永久清理',
     )
   }

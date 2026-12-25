@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
+import { AppButton } from '@/shared/ui/button'
 import { AppDialog } from '@/shared/ui/dialog'
 
 const props = defineProps<{
@@ -69,15 +70,15 @@ watch(
       <p class="group-hint">最多 40 个字；点选已有分组或输入新分组名后应用。</p>
     </div>
     <footer class="mw-dialog-footer">
-      <button class="mw-button" @click="emit('close')">取消</button>
-      <button
-        class="mw-button mw-button-primary"
+      <AppButton @click="emit('close')">取消</AppButton>
+      <AppButton
+        variant="primary"
         :disabled="!count || !draft.trim()"
         data-testid="source-group-submit"
         @click="submit()"
       >
         应用
-      </button>
+      </AppButton>
     </footer>
   </AppDialog>
 </template>
@@ -108,7 +109,7 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
+  min-height: 30px;
   padding: 0 10px;
   border: 1px solid var(--atlas-line);
   border-radius: 6px;
@@ -124,12 +125,13 @@ watch(
 }
 .group-chip[aria-pressed='true'] {
   border-color: var(--atlas-accent);
-  background: var(--atlas-selected);
-  color: var(--atlas-text);
+  background: var(--atlas-accent-soft);
+  color: var(--atlas-accent);
 }
 .group-chip span {
-  color: var(--atlas-faint);
+  color: inherit;
   font-variant-numeric: tabular-nums;
+  opacity: 0.72;
 }
 .group-chip:focus-visible,
 .group-body input:focus-visible {
@@ -138,10 +140,9 @@ watch(
 }
 .group-body input {
   width: 100%;
-  height: 34px;
-  padding: 0 10px;
-  font: inherit;
-  font-size: 12px;
+  height: 42px;
+  padding: 0 12px;
+  font-size: 13px;
 }
 .group-hint {
   margin: 8px 0 0;

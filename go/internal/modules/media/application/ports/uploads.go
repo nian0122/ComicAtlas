@@ -7,10 +7,9 @@ import (
 )
 
 type UploadRepository interface {
-	CreateUpload(context.Context, mediadomain.UploadSession, string, string, mediadomain.UploadSpace, mediadomain.UploadLimits) (string, error)
+	CreateUpload(context.Context, mediadomain.UploadSession, string, string) (string, error)
 	UploadSession(context.Context, string) (mediadomain.UploadSession, error)
 	UploadFile(context.Context, string, string) (mediadomain.UploadSession, mediadomain.UploadFile, error)
-	UploadPart(context.Context, string, string, int) (*mediadomain.UploadPart, error)
 	RecordUploadPart(context.Context, string, mediadomain.UploadPart, string) error
 	EndUpload(context.Context, string, string, string) error
 	ExpireUploads(context.Context, string) error
@@ -18,7 +17,6 @@ type UploadRepository interface {
 	UploadCleaned(context.Context, string) error
 }
 type UploadStorage interface {
-	UploadSpace(context.Context) (mediadomain.UploadSpace, error)
-	ReceiveUploadPart(context.Context, string, mediadomain.UploadFile, mediadomain.UploadRange, io.Reader, *mediadomain.UploadPart) (mediadomain.UploadPart, error)
+	ReceiveUploadPart(context.Context, string, mediadomain.UploadFile, mediadomain.UploadRange, io.Reader) (mediadomain.UploadPart, error)
 	RemoveUpload(context.Context, mediadomain.UploadSession) error
 }

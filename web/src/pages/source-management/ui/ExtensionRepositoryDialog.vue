@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import type { MihonRepository } from '@/entities/online-source'
+import { AppButton } from '@/shared/ui/button'
 import { AppDialog } from '@/shared/ui/dialog'
+import { IdentityTile } from '@/shared/ui/identity-tile'
+import { ManagementCallout } from '@/shared/ui/management'
 
 const props = defineProps<{
   open: boolean
@@ -43,50 +46,66 @@ function submit() {
           id="repository-url"
           ref="input"
           v-model="url"
+          class="repository-input"
           type="url"
-          placeholder="https://example.com/repo/repo.json"
+          inputmode="url"
+          autocomplete="off"
+          placeholder="https://example.com/repo/index.pb"
           data-testid="repository-url"
+          :disabled="Boolean(busy)"
         />
-        <p class="repository-hint">支持 repo.json 或 index.min.json，只接受 HTTPS；仓库必须提供签名指纹。</p>
-        <button
-          class="mw-button mw-button-primary"
+        <p class="repository-hint">
+          支持 repo.json、index.min.json、index.pb 或 index.json，只接受 HTTPS；仓库必须提供签名指纹。
+        </p>
+        <AppButton
+          type="submit"
+          variant="primary"
+          :loading="busy === 'add'"
           :disabled="Boolean(busy) || !url.trim()"
           data-testid="repository-add"
         >
           {{ busy === 'add' ? '正在添加…' : '添加仓库' }}
-        </button>
+        </AppButton>
       </form>
-      <p v-if="error" class="mw-error" role="alert" data-testid="repository-error">{{ error }}</p>
-      <p v-if="!repositories.length" class="mw-empty">还没有扩展仓库。添加后会读取其中的扩展目录。</p>
-      <ul v-else class="repository-list">
+
+      <ManagementCallout v-if="error" tone="error" role="alert" data-testid="repository-error">
+        {{ error }}
+      </ManagementCallout>
+
+      <p v-if="!repositories.length" class="repository-empty">还没有扩展仓库。添加后即可浏览和安装其中的扩展。</p>
+      <ul v-else class="mw-repo-ledger repository-list" aria-label="扩展仓库列表">
         <li
           v-for="repository in repositories"
           :key="repository.id"
-          class="repository-row"
+          class="mw-repo-row repository-row"
           :data-testid="`repository-row-${repository.id}`"
         >
-          <div class="repository-copy">
+          <IdentityTile :name="repository.name || repository.url" :size="36" />
+          <div class="mw-repo-copy">
             <strong>{{ repository.name || repository.url }}</strong>
-            <span class="mw-muted">{{ repository.url }}</span>
-            <span v-if="repository.error" class="mw-error">{{ repository.error }}</span>
-            <span v-else-if="!repository.confirmed" class="repository-warning">签名指纹待确认</span>
+            <span class="mw-repo-url repository-url">{{ repository.url }}</span>
+            <span v-if="repository.error" class="mw-repo-state is-error" role="alert">{{ repository.error }}</span>
+            <span v-else-if="!repository.confirmed" class="mw-repo-state is-warning">签名指纹待确认</span>
+            <span v-else class="mw-repo-state">签名已确认</span>
           </div>
-          <div class="repository-actions">
+          <div class="mw-repo-actions repository-actions">
             <template v-if="confirming !== repository.id">
-              <button class="mw-button mw-button-danger" :disabled="Boolean(busy)" @click="confirming = repository.id">
+              <AppButton size="sm" variant="danger" :disabled="Boolean(busy)" @click="confirming = repository.id">
                 移除
-              </button>
+              </AppButton>
             </template>
             <template v-else>
-              <button class="mw-button" :disabled="Boolean(busy)" @click="confirming = ''">取消</button>
-              <button
-                class="mw-button mw-button-danger"
+              <AppButton size="sm" :disabled="Boolean(busy)" @click="confirming = ''">取消</AppButton>
+              <AppButton
+                size="sm"
+                variant="danger"
+                :loading="busy === repository.id"
                 :disabled="Boolean(busy)"
                 :data-testid="`repository-remove-${repository.id}`"
                 @click="emit('remove', repository)"
               >
                 {{ busy === repository.id ? '正在移除…' : '确认移除' }}
-              </button>
+              </AppButton>
             </template>
           </div>
         </li>
@@ -94,7 +113,7 @@ function submit() {
       <p class="repository-foot">移除仓库不会卸载已安装扩展；已安装扩展仍可继续使用。</p>
     </div>
     <footer class="mw-dialog-footer">
-      <button class="mw-button" :disabled="Boolean(busy)" @click="emit('close')">关闭</button>
+      <AppButton :disabled="Boolean(busy)" @click="emit('close')">关闭</AppButton>
     </footer>
   </AppDialog>
 </template>
@@ -103,86 +122,60 @@ function submit() {
 .repository-body {
   display: grid;
   gap: 14px;
+  min-width: 0;
 }
 .repository-add {
   display: grid;
-  gap: 8px;
+  gap: 9px;
+  padding: 13px;
+  border: 1px solid var(--atlas-line);
+  border-radius: var(--atlas-radius-inner);
+  background: var(--atlas-surface);
 }
 .repository-add label {
-  color: var(--atlas-muted);
+  color: var(--atlas-text);
   font-size: 12px;
+  font-weight: 500;
 }
-.repository-add input {
+.repository-input {
   width: 100%;
-  height: 34px;
-  padding: 0 10px;
-  font-size: 12px;
+  height: 42px;
+  font-size: 13px;
 }
-.repository-add input:focus-visible {
-  outline: 2px solid var(--atlas-control-focus);
-  outline-offset: 2px;
-}
-.repository-add .mw-button {
+.repository-add .app-button {
   justify-self: start;
 }
 .repository-hint,
 .repository-foot {
   margin: 0;
-  color: var(--atlas-faint);
+  color: var(--atlas-muted);
   font-size: 11.5px;
-  line-height: 1.6;
+  line-height: 1.7;
 }
-.repository-body .mw-empty {
-  padding: 22px 12px;
+.repository-foot {
+  color: var(--atlas-faint);
+}
+.repository-empty {
+  margin: 0;
+  padding: 20px 12px;
+  border: 1px dashed var(--atlas-line);
+  border-radius: var(--atlas-radius-control);
+  color: var(--atlas-muted);
+  font-size: 12px;
+  line-height: 1.7;
+  text-align: center;
 }
 .repository-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.repository-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--atlas-line);
-  border-radius: var(--atlas-radius-control);
-}
-.repository-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
   min-width: 0;
 }
-.repository-copy strong {
-  font-size: 13px;
-  font-weight: 500;
+.repository-url {
   overflow-wrap: anywhere;
 }
-.repository-copy .mw-muted,
-.repository-copy .mw-error {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: 11.5px;
-  overflow-wrap: anywhere;
-}
-.repository-warning {
+.mw-repo-state.is-warning {
   color: var(--atlas-warning);
-  font-size: 11.5px;
-}
-.repository-actions {
-  display: flex;
-  flex: 0 0 auto;
-  gap: 6px;
 }
 @media (pointer: coarse) {
-  .repository-add input,
-  .repository-actions .mw-button {
+  .repository-input {
     min-height: 44px;
   }
 }

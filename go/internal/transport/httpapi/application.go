@@ -73,8 +73,10 @@ type Application struct {
 	OnlineChapterStates *sourcesapp.ChapterStates
 	OnlineImports       *ingestionapp.OnlineImports
 	OnlineDownloads     *ingestionapp.OnlineDownloads
+	OnlineReading       *ingestionapp.OnlineReading
 	SourceRules         *sourcesapp.Rules
 	Extensions          *sourcesapp.Extensions
+	Anime               AnimeService
 }
 
 func (application *Application) Serve(response http.ResponseWriter, request *http.Request) int {
@@ -168,6 +170,9 @@ func (application *Application) Serve(response http.ResponseWriter, request *htt
 		return status
 	}
 	if status, handled := application.serveOnlineSources(response, request, resource); handled {
+		return status
+	}
+	if status, handled := application.serveAnime(response, request, resource); handled {
 		return status
 	}
 	method := func(allowed ...string) bool {
@@ -286,7 +291,7 @@ func (application *Application) Serve(response http.ResponseWriter, request *htt
 			return application.analysisAction(response, request, inspected, resource[2])
 		}
 		taskEngine := application.Jobs
-		if (inspected.Type == "online_download" || inspected.Type == "mihon_install") && application.DownloadJobs != nil {
+		if (inspected.Type == "online_download" || inspected.Type == "mihon_install" || inspected.Type == "cloudstream_install") && application.DownloadJobs != nil {
 			taskEngine = application.DownloadJobs
 		}
 		var err error
@@ -338,50 +343,56 @@ func (application *Application) Serve(response http.ResponseWriter, request *htt
 		if len(request.URL.Query()["quality"]) > 1 || (quality != "" && quality != "hq" && quality != "auto" && quality != "lq") {
 			return fail(response, 400, "VALIDATION_ERROR", "阅读质量无效")
 		}
-		var file *os.File
-		var contentType string
-		var err error
-		if (quality == "lq" || quality == "auto") && application.LQ != nil {
-			file, err = application.LQ.Open(ctx, resource[1])
-			if err == nil {
-				contentType = "image/webp"
-			}
-		}
-		if file == nil && quality == "lq" {
-			if err == nil {
-				err = mediadomain.ErrLQNotFound
-			}
-			return applicationError(response, err)
-		}
-		if file == nil {
-			if err != nil && !errors.Is(err, mediadomain.ErrLQNotFound) {
-				return applicationError(response, err)
-			}
-			file, contentType, err = application.Directory.OpenMedia(ctx, resource[1])
-		}
-		if err != nil {
-			return applicationError(response, err)
-		}
-		defer file.Close()
-		info, err := file.Stat()
-		if err != nil {
-			return applicationError(response, err)
-		}
-		response.Header().Set("Content-Type", contentType)
-		// HQ 只做 1 小时浏览器缓存；LQ/auto 可能随任务重建，缩到 5 分钟。
-		// 同 ID 文件被替换时，这段时间内仍可能读到旧内容；需要更长缓存应改用版本化 URL。
-		cacheControl := "private, max-age=3600"
-		if quality == "lq" || quality == "auto" {
-			cacheControl = "private, max-age=300"
-		}
-		response.Header().Set("Cache-Control", cacheControl)
-		// 以登记文件的大小和修改时间生成条件缓存标识；内容替换后自然失效。
-		response.Header().Set("ETag", `"`+strconv.FormatInt(info.Size(), 16)+"-"+strconv.FormatInt(info.ModTime().UnixNano(), 16)+`"`)
-		tracked := &statusWriter{ResponseWriter: response, status: 200, writeIdleTimeout: 30 * time.Second}
-		http.ServeContent(tracked, request, info.Name(), info.ModTime(), file)
-		return tracked.status
+		return application.serveMediaContent(response, request, resource[1], quality)
 	}
 	return fail(response, 404, "NOT_FOUND", "资源不存在")
+}
+
+// serveMediaContent 按质量读取本地媒体文件；hq 或未指定质量只读原件。
+func (application *Application) serveMediaContent(response http.ResponseWriter, request *http.Request, id, quality string) int {
+	ctx := request.Context()
+	var file *os.File
+	var contentType string
+	var err error
+	if (quality == "lq" || quality == "auto") && application.LQ != nil {
+		file, err = application.LQ.Open(ctx, id)
+		if err == nil {
+			contentType = "image/webp"
+		}
+	}
+	if file == nil && quality == "lq" {
+		if err == nil {
+			err = mediadomain.ErrLQNotFound
+		}
+		return applicationError(response, err)
+	}
+	if file == nil {
+		if err != nil && !errors.Is(err, mediadomain.ErrLQNotFound) {
+			return applicationError(response, err)
+		}
+		file, contentType, err = application.Directory.OpenMedia(ctx, id)
+	}
+	if err != nil {
+		return applicationError(response, err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return applicationError(response, err)
+	}
+	response.Header().Set("Content-Type", contentType)
+	// HQ 只做 1 小时浏览器缓存；LQ/auto 可能随任务重建，缩到 5 分钟。
+	// 同 ID 文件被替换时，这段时间内仍可能读到旧内容；需要更长缓存应改用版本化 URL。
+	cacheControl := "private, max-age=3600"
+	if quality == "lq" || quality == "auto" {
+		cacheControl = "private, max-age=300"
+	}
+	response.Header().Set("Cache-Control", cacheControl)
+	// 以登记文件的大小和修改时间生成条件缓存标识；内容替换后自然失效。
+	response.Header().Set("ETag", `"`+strconv.FormatInt(info.Size(), 16)+"-"+strconv.FormatInt(info.ModTime().UnixNano(), 16)+`"`)
+	tracked := &statusWriter{ResponseWriter: response, status: 200, writeIdleTimeout: 30 * time.Second}
+	http.ServeContent(tracked, request, info.Name(), info.ModTime(), file)
+	return tracked.status
 }
 
 type statusWriter struct {
@@ -447,8 +458,6 @@ func applicationError(response http.ResponseWriter, err error) int {
 		return fail(response, 409, "UPLOAD_CONTENT_MISMATCH", "分片内容与声明长度或已接收字节不一致")
 	case errors.Is(err, mediadomain.ErrUploadExpired):
 		return fail(response, 410, "UPLOAD_EXPIRED", "上传会话已过期")
-	case errors.Is(err, mediadomain.ErrUploadSpace):
-		return fail(response, 507, "UPLOAD_CAPACITY", "上传空间或活动会话预算不足")
 	case errors.Is(err, mediadomain.ErrUploadIO):
 		return fail(response, 500, "UPLOAD_STORAGE_FAILED", "上传存储操作失败，可查询会话后重试")
 	case errors.Is(err, exportdomain.ErrNotFound), errors.Is(err, storagedomain.ErrNotFound), errors.Is(err, librarydomain.ErrNotFound), errors.Is(err, jobsdomain.ErrNotFound), errors.Is(err, os.ErrNotExist), errors.Is(err, mediadomain.ErrLQNotFound):

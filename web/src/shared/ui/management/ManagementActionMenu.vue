@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { nextTick, onMounted, onBeforeUnmount, ref, useId, watch } from 'vue'
 import ManagementIcon from './ManagementIcon.vue'
 const props = withDefaults(
   defineProps<{
@@ -28,6 +28,7 @@ const root = ref<HTMLDetailsElement>()
 const content = ref<HTMLElement>()
 const open = ref(false)
 const panelStyle = ref<Record<string, string>>({})
+const menuId = useId()
 
 function onToggle(event: Event) {
   open.value = (event.target as HTMLDetailsElement).open
@@ -47,10 +48,19 @@ function outside(event: PointerEvent) {
   if (root.value?.contains(target) || content.value?.contains(target)) return
   close()
 }
-function action(event: MouseEvent) {
-  const target = event.target as Element
-  if (target.closest('[data-menu-keep-open]')) return
-  if (target.closest('button,a')) close(true)
+/**
+ * 捕获阶段先记录目标：子组件可能同步移除触发按钮，冒泡时再访问祖先会丢失 keep-open 判定。
+ * 真正收起延后到冒泡阶段，让菜单里的子组件先完成事件派发和向外 emit。
+ */
+let dismissOnClick = false
+function prepareAction(event: MouseEvent) {
+  const target = event.target as Element | null
+  dismissOnClick = Boolean(target?.closest('button,a') && !target.closest('[data-menu-keep-open]'))
+}
+function action() {
+  if (!dismissOnClick) return
+  dismissOnClick = false
+  close(true)
 }
 function escape(event: KeyboardEvent) {
   if (event.key === 'Escape' && root.value?.open) {
@@ -156,6 +166,7 @@ onBeforeUnmount(() => {
     @focusout="onFocusOut"
   >
     <summary
+      :data-menu-id="menuId"
       :class="
         props.scope === 'reading' ? 'app-action-menu-trigger--reading' : props.iconOnly ? 'mw-icon-button' : 'mw-button'
       "
@@ -171,11 +182,13 @@ onBeforeUnmount(() => {
       <div
         v-if="!props.teleport || open"
         ref="content"
+        :data-menu-id="menuId"
         class="mw-action-menu-content atlas-menu"
         :class="{ 'is-teleported': props.teleport }"
         :style="props.teleport ? panelStyle : undefined"
         tabindex="-1"
-        @click.capture="action"
+        @click.capture="prepareAction"
+        @click="action"
         @keydown="onMenuKeydown"
         @focusout="onFocusOut"
       >

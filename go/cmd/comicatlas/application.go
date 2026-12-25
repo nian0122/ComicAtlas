@@ -26,7 +26,6 @@ import (
 	maintenanceapp "comicatlas.local/backend/internal/modules/maintenance/application"
 	maintenancesqlite "comicatlas.local/backend/internal/modules/maintenance/infrastructure/sqlite"
 	mediaapp "comicatlas.local/backend/internal/modules/media/application"
-	mediadomain "comicatlas.local/backend/internal/modules/media/domain"
 	mediaffmpeg "comicatlas.local/backend/internal/modules/media/infrastructure/ffmpeg"
 	mediafiles "comicatlas.local/backend/internal/modules/media/infrastructure/filesystem"
 	mediaimaging "comicatlas.local/backend/internal/modules/media/infrastructure/imaging"
@@ -43,12 +42,12 @@ import (
 	settingssqlite "comicatlas.local/backend/internal/modules/settings/infrastructure/sqlite"
 	sourcesapp "comicatlas.local/backend/internal/modules/sources/application"
 	sourcesbootstrap "comicatlas.local/backend/internal/modules/sources/bootstrap"
-	sourcesfiles "comicatlas.local/backend/internal/modules/sources/infrastructure/filesystem"
 	sourcesqlite "comicatlas.local/backend/internal/modules/sources/infrastructure/sqlite"
 	storageapp "comicatlas.local/backend/internal/modules/storage/application"
 	storagefiles "comicatlas.local/backend/internal/modules/storage/infrastructure/filesystem"
 	storagesqlite "comicatlas.local/backend/internal/modules/storage/infrastructure/sqlite"
 	"comicatlas.local/backend/internal/platform/config"
+	"comicatlas.local/backend/internal/platform/imagecache"
 	"comicatlas.local/backend/internal/platform/persistence"
 	"comicatlas.local/backend/internal/platform/process"
 	"comicatlas.local/backend/internal/platform/webserve"
@@ -79,6 +78,27 @@ func runServer(configuration config.Config) error {
 	}
 	if hostClient != nil {
 		defer hostClient.Close()
+	}
+	var imageStore imagecache.Store
+	if configuration.OnlineImageCacheBytes > 0 {
+		pageCache, cacheErr := imagecache.NewDiskCache(filepath.Join(configuration.MediaDirectory, "online-cache"), imagecache.Options{
+			MaxBytes:      configuration.OnlineImageCacheBytes,
+			MaxEntryBytes: configuration.DownloadImageMaxBytes,
+			TTL:           configuration.OnlineImageCacheTTL,
+		})
+		if cacheErr != nil {
+			logger.Warn("在线图片缓存初始化失败，将直接回源", "error", cacheErr)
+		} else {
+			defer pageCache.Close()
+			imageStore = pageCache
+		}
+	}
+	animeRuntime, err := animeOptions(configuration, database, queue, imageStore)
+	if err != nil {
+		return err
+	}
+	if animeRuntime != nil {
+		defer animeRuntime.Close()
 	}
 	sourceService, sourceRules, extensions, err := sourcesbootstrap.New(sourcesqlite.NewRules(database), sourcesbootstrap.Options{
 		MihonOptions:  mihonSettings,
@@ -157,9 +177,9 @@ func runServer(configuration config.Config) error {
 	coverService := mediaapp.NewCovers(mediasqlite.New(database), lqFiles, mediaffmpeg.NewFrameExtractor(runner, configuration.FFmpegPath))
 	directories.SetCoverGenerator(coverService)
 	lifecycleRepository := lifecyclesqlite.New(database, librarysqlite.NormalizeStructure, librarysqlite.NormalizeMedia)
-	lifecycle := lifecycleapp.New(lifecycleRepository, lifecycleFiles, queue, coverService, configuration.TrashRetentionDays)
+	lifecycle := lifecycleapp.New(lifecycleRepository, lifecycleFiles, queue, configuration.TrashRetentionDays)
 	trashCovers := lifecycleapp.NewCovers(lifecycleRepository, lifecyclefiles.NewCoverReader(lifecycleFiles))
-	uploads := mediaapp.NewUploads(mediasqlite.New(database), lqFiles, mediadomain.UploadLimits{MinFreeBytes: configuration.UploadMinFreeBytes, MinFreePercent: configuration.UploadMinFreePercent})
+	uploads := mediaapp.NewUploads(mediasqlite.New(database), lqFiles)
 	lq := mediaapp.NewLQ(mediasqlite.New(database), lqFiles, queue, configuration.ImageConcurrency)
 	hq := mediaapp.NewHQ(mediasqlite.New(database), lqFiles, queue)
 	videoProbe := mediaffmpeg.New(runner, configuration.FFprobePath)
@@ -168,7 +188,7 @@ func runServer(configuration config.Config) error {
 		return err
 	}
 	uploadPublishing := mediaapp.NewUploadPublishing(uploads, mediasqlite.New(database), mediafiles.NewUploadPublisher(lqFiles, videoProbe), queue)
-	transcode := mediaapp.NewTranscode(mediasqlite.New(database), mediafiles.NewVideo(lqFiles, mediaffmpeg.NewEncoder(runner, configuration.FFmpegPath, videoProbe, encoderMode, configuration.TranscodeNVENCQuality), videoProbe), queue)
+	transcode := mediaapp.NewTranscode(mediasqlite.New(database), mediafiles.NewVideo(lqFiles, mediaffmpeg.NewEncoder(runner, configuration.FFmpegPath, videoProbe, encoderMode, configuration.TranscodeNVENCQuality, logger), videoProbe), queue)
 	storageScanner, err := storagefiles.New(configuration.MediaDirectory)
 	if err != nil {
 		return err
@@ -177,7 +197,7 @@ func runServer(configuration config.Config) error {
 	storage := storageapp.New(storagesqlite.New(database), storageScanner, queue, storagefiles.NewCapacity(configuration.MediaDirectory))
 	metadataFiles := storagefiles.NewMetadata(storageScanner, video)
 	metadata := storageapp.NewMetadata(storagesqlite.New(database), metadataFiles, books, queue)
-	sidecars := storageapp.NewSidecars(storagesqlite.New(database), metadataFiles, books, queue, coverService)
+	sidecars := storageapp.NewSidecars(storagesqlite.New(database), metadataFiles, books, queue)
 	maintenance := maintenanceapp.New(maintenancesqlite.New(database), books, queue, maintenanceapp.NewDispatcher(maintenanceapp.CommandServices{LQ: lq, Metadata: metadata, Transcode: transcode, HQ: hq, Trash: lifecycle, Restore: lifecycle, Purge: lifecycle}))
 	scans := ingestionapp.NewScans(ingestionsqlite.NewScans(database), directories, queue)
 	onlineRepository := ingestionsqlite.NewOnline(database)
@@ -200,7 +220,7 @@ func runServer(configuration config.Config) error {
 	defer exportStorage.Close()
 	exportRepository := exportsqlite.New(database)
 	exports := exportapp.New(exportRepository, exportStorage, queue)
-	directoryMoves := exportapp.NewDirectoryMoves(exportapp.NewDirectoryPlanner(exportRepository, exportStorage), exportRepository, exportStorage, coverService, queue)
+	directoryMoves := exportapp.NewDirectoryMoves(exportapp.NewDirectoryPlanner(exportRepository, exportStorage), exportRepository, exportStorage, queue)
 	recoveryFiles, err := recoveryfiles.New(configuration.MediaDirectory)
 	if err != nil {
 		return err
@@ -209,35 +229,38 @@ func runServer(configuration config.Config) error {
 	recovery := recoveryapp.New(recoverysqlite.New(database), recoveryfiles.NewVideo(recoveryFiles, mediaapp.NewOpenedInspector(videoProbe)), queue)
 	repair := recoveryapp.NewRepair(recoverysqlite.New(database), recoveryfiles.NewVideo(recoveryFiles, mediaapp.NewOpenedInspector(videoProbe)), queue)
 	handlers := map[string]jobsapp.Handler{
-		"directory_import": directories.Run,
-		"archive_import":   directories.Run,
-		"recovery_repair":  repair.Run,
-		"disk_recovery":    recovery.Run,
-		"directory_move":   directoryMoves.Run,
-		"metadata_batch":   maintenance.Run,
-		"metadata_sync":    sidecars.Run,
-		"lifecycle_audit":  lifecycle.RunAudit,
-		"lifecycle":        lifecycle.Run,
-		"metadata_refresh": metadata.Run,
-		"media_upload":     uploadPublishing.Run,
-		"video_transcode":  transcode.Run,
-		"archive_export":   exports.Run,
-		"directory_scan":   scans.Run,
-		"hq_release":       hq.Run,
-		"storage_refresh":  storage.Run,
-		"image_lq":         lq.Run,
-		"online_download":  onlineDownloader.Run,
-		"mihon_install":    mihonInstallHandler(extensions),
+		"directory_import":    directories.Run,
+		"archive_import":      directories.Run,
+		"recovery_repair":     repair.Run,
+		"disk_recovery":       recovery.Run,
+		"directory_move":      directoryMoves.Run,
+		"metadata_batch":      maintenance.Run,
+		"metadata_sync":       sidecars.Run,
+		"lifecycle_audit":     lifecycle.RunAudit,
+		"lifecycle":           lifecycle.Run,
+		"metadata_refresh":    metadata.Run,
+		"media_upload":        uploadPublishing.Run,
+		"video_transcode":     transcode.Run,
+		"archive_export":      exports.Run,
+		"directory_scan":      scans.Run,
+		"hq_release":          hq.Run,
+		"storage_refresh":     storage.Run,
+		"image_lq":            lq.Run,
+		"online_download":     onlineDownloader.Run,
+		"mihon_install":       mihonInstallHandler(extensions),
+		"cloudstream_install": cloudstreamInstallHandler(animeRuntime.Service),
 	}
 	if err = validateTaskDispatch(handlers); err != nil {
 		return err
 	}
 	downloadHandlers := map[string]jobsapp.Handler{
-		"online_download": handlers["online_download"],
-		"mihon_install":   handlers["mihon_install"],
+		"online_download":     handlers["online_download"],
+		"mihon_install":       handlers["mihon_install"],
+		"cloudstream_install": handlers["cloudstream_install"],
 	}
 	delete(handlers, "online_download")
 	delete(handlers, "mihon_install")
+	delete(handlers, "cloudstream_install")
 	onJobError := func(err error) {
 		logger.Warn("后台任务执行或状态提交失败", "diagnostic", err, "completionStage", jobsdomain.CompletionStage(err), "storageClass", persistence.FailureClass(err))
 	}
@@ -297,6 +320,17 @@ func runServer(configuration config.Config) error {
 			Timeout:         30 * time.Minute,
 			RunAtStartup:    false,
 			Run:             onlineUpdates.Check,
+		},
+		{
+			ID:              "anime-favorites-update",
+			Title:           "动漫收藏更新检查",
+			Description:     "检查动漫收藏的新增剧集并更新新剧集标记；不自动下载或播放。",
+			Unit:            "部收藏",
+			DefaultInterval: 24 * time.Hour,
+			DefaultEnabled:  false,
+			Timeout:         30 * time.Minute,
+			RunAtStartup:    false,
+			Run:             animeRuntime.Service.CheckFavorites,
 		},
 		{
 			ID:              "storage-scan",
@@ -368,21 +402,11 @@ func runServer(configuration config.Config) error {
 	engine.ObserveCompletion(func() { maintenance.WakeCommands(); importBatches.Wake(); scheduler.Notify("storage-metrics") })
 	var onlinePages *sourcesapp.PageImages
 	var onlineCovers *sourcesapp.CoverImages
-	if configuration.OnlineImageCacheBytes > 0 {
-		pageCache, cacheErr := sourcesfiles.NewPageCache(filepath.Join(configuration.MediaDirectory, "online-cache"), sourcesfiles.PageCacheOptions{
-			MaxBytes:      configuration.OnlineImageCacheBytes,
-			MaxEntryBytes: configuration.DownloadImageMaxBytes,
-			TTL:           configuration.OnlineImageCacheTTL,
-		})
-		if cacheErr != nil {
-			logger.Warn("在线阅读图片缓存初始化失败，将直接回源", "error", cacheErr)
-		} else {
-			defer pageCache.Close()
-			onlinePages = sourcesapp.NewPageImages(sourceService, pageCache)
-			onlineCovers = sourcesapp.NewCoverImages(sourceService, pageCache)
-		}
+	if imageStore != nil {
+		onlinePages = sourcesapp.NewPageImages(sourceService, imageStore)
+		onlineCovers = sourcesapp.NewCoverImages(sourceService, imageStore)
 	}
-	application := &httpapi.Application{UploadPublishing: uploadPublishing, Uploads: uploads, Transcode: transcode, Exports: exports, Scans: scans, HQ: hq, Storage: storage, Scheduler: scheduler, Library: books, Jobs: engine, DownloadJobs: downloadEngine, Directory: directories, LQ: lq, ToolCapabilities: mediaapp.NewCapabilities(mediatools.NewCapabilityReader(runner, configuration.FFmpegPath, configuration.FFprobePath, configuration.CwebpPath, configuration.DjpegPath)), Reading: readingapp.New(readingsqlite.New(database)), Settings: settingsapp.New(settingssqlite.New(database)), Sources: sourceService, OnlinePages: onlinePages, OnlineCovers: onlineCovers, OnlineFavorites: onlineFavorites, OnlineChapterStates: onlineChapterStates, OnlineImports: onlineImports, OnlineDownloads: onlineDownloads, SourceRules: sourceRules, Extensions: extensions}
+	application := &httpapi.Application{UploadPublishing: uploadPublishing, Uploads: uploads, Transcode: transcode, Exports: exports, Scans: scans, HQ: hq, Storage: storage, Scheduler: scheduler, Library: books, Jobs: engine, DownloadJobs: downloadEngine, Directory: directories, LQ: lq, ToolCapabilities: mediaapp.NewCapabilities(mediatools.NewCapabilityReader(runner, configuration.FFmpegPath, configuration.FFprobePath, configuration.CwebpPath, configuration.DjpegPath)), Reading: readingapp.New(readingsqlite.New(database)), Settings: settingsapp.New(settingssqlite.New(database)), Sources: sourceService, OnlinePages: onlinePages, OnlineCovers: onlineCovers, OnlineFavorites: onlineFavorites, OnlineChapterStates: onlineChapterStates, OnlineImports: onlineImports, OnlineDownloads: onlineDownloads, OnlineReading: ingestionapp.NewOnlineReading(onlineImports, books), SourceRules: sourceRules, Extensions: extensions, Anime: animeRuntime.Service}
 	application.Covers = coverService
 	application.Analysis = analysis.service
 	application.AnalysisJobs = analysis.engine

@@ -14,7 +14,7 @@ import (
 )
 
 // UploadPublisherFiles 只发布已完成分片接收的暂存文件。
-// 内容完整性由接收分片时按偏移比较已写入字节保证；发布阶段不再重读整文件。
+// 发布阶段只核对整文件大小，不再重读内容计算摘要。
 type UploadPublisherFiles struct {
 	files *Storage
 	probe mediaports.Probe
@@ -109,10 +109,7 @@ func (storage *UploadPublisherFiles) PublishUpload(ctx context.Context, id strin
 	}
 	_, err = storage.files.root.Lstat(filepath.FromSlash(target))
 	if err == nil {
-		if err = storage.checkSize(target, file); err != nil {
-			return err
-		}
-		return storage.files.syncPublishedFile(target)
+		return storage.checkSize(target, file)
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return mediadomain.ErrUploadIO
@@ -184,21 +181,6 @@ func (storage *UploadPublisherFiles) RetireUpload(ctx context.Context, id string
 			}
 			return "", err
 		}
-	}
-	retained, err := storage.files.root.OpenFile(filepath.FromSlash(target), os.O_RDWR, 0)
-	if err != nil {
-		return "", err
-	}
-	err = retained.Sync()
-	retained.Close()
-	if err != nil {
-		return "", err
-	}
-	if err = storage.files.syncDirectory(path.Dir(target)); err != nil {
-		return "", err
-	}
-	if err = storage.files.syncDirectory(path.Dir(item.Path)); err != nil {
-		return "", err
 	}
 	return "moved", nil
 }

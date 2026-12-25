@@ -14,9 +14,6 @@ type SidecarLibrary interface {
 type SidecarFiles interface {
 	PublishMetadata(context.Context, string, string, []byte) error
 }
-type SidecarFence interface {
-	AcquireFileMutation(context.Context) (func(), error)
-}
 type SidecarRepository interface {
 	SidecarState(context.Context, string) (storagedomain.SidecarState, error)
 	SidecarCandidates(context.Context, string) ([]storagedomain.SidecarState, error)

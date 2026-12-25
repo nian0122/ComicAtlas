@@ -12,6 +12,7 @@ func ValidateResourceTask(request ResourceTask, key string) error {
 	validTarget = validTarget || request.Type == "import_batch" && request.TargetType == "import_batch" && request.ComicID == "" && request.Payload == "{}"
 	validTarget = validTarget || request.Type == "online_download" && request.TargetType == "online_chapter" && request.ComicID == "" && request.Payload != "{}"
 	validTarget = validTarget || request.Type == "mihon_install" && request.TargetType == "mihon_package" && request.ComicID == "" && request.Payload != "{}"
+	validTarget = validTarget || request.Type == "cloudstream_install" && request.TargetType == "cloudstream_plugin" && request.ComicID == "" && request.Payload != "{}"
 	validTarget = validTarget || request.Type == "lifecycle" && (request.TargetType == "comic" || request.TargetType == "chapter" || request.TargetType == "media") && request.ComicID != ""
 	validTarget = validTarget || request.Type == "lifecycle_audit" && request.TargetType == "trash_entry" && request.ComicID != "" && request.Payload == "{}"
 	validTarget = validTarget || request.Type == "metadata_refresh" && request.TargetType == "comic" && request.TargetID == request.ComicID && request.ComicID != "" && request.Payload == "{}"
@@ -37,7 +38,32 @@ func ValidateResourceTask(request ResourceTask, key string) error {
 	if request.Type == "mihon_install" && !validMihonInstallPayload(payload) {
 		return ErrValidation
 	}
+	if request.Type == "cloudstream_install" && !validCloudStreamInstallPayload(payload, request.TargetID) {
+		return ErrValidation
+	}
 	return nil
+}
+
+// 动漫插件安装请求体固定包含插件 id 与目标版本。
+func validCloudStreamInstallPayload(payload map[string]json.RawMessage, targetID string) bool {
+	if len(payload) != 2 {
+		return false
+	}
+	var pluginID string
+	for _, key := range []string{"pluginId", "version"} {
+		value, exists := payload[key]
+		if !exists {
+			return false
+		}
+		var text string
+		if json.Unmarshal(value, &text) != nil || strings.TrimSpace(text) == "" || len(text) > 200 {
+			return false
+		}
+		if key == "pluginId" {
+			pluginID = text
+		}
+	}
+	return pluginID == targetID
 }
 
 // 扩展安装请求体固定包含包名与目录版本码；任务键即包名。

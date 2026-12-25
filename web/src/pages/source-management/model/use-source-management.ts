@@ -11,10 +11,6 @@ import { getApiErrorMessage } from '@/shared/api/http'
 import { combineRuleFiles, parseRuleDrafts } from './parse-rule-drafts'
 import { checkRuleDraft, formatRulePayload } from './rule-draft'
 
-function normalize(rule: OnlineRule): OnlineRule {
-  return { ...rule, group: rule.group ?? '', sortOrder: rule.sortOrder ?? 0, hidden: rule.hidden ?? false }
-}
-
 const NOTICE_DURATION = 4000
 
 /** 书源管理页状态：来源清单、启停/隐藏/分组、规则导入与导出。 */
@@ -53,7 +49,7 @@ export function useSourceManagement() {
     if (!quiet) loading.value = true
     loadError.value = ''
     try {
-      sources.value = (await onlineSourceApi.rules()).map(normalize)
+      sources.value = await onlineSourceApi.rules()
     } catch (cause) {
       loadError.value = getApiErrorMessage(cause, '书源列表读取失败')
     } finally {
@@ -73,7 +69,7 @@ export function useSourceManagement() {
   async function refreshAfterMutation(version: number) {
     if (version !== mutationVersion || Object.keys(pending.value).length) return
     try {
-      const next = (await onlineSourceApi.rules()).map(normalize)
+      const next = await onlineSourceApi.rules()
       if (version === mutationVersion) sources.value = next
     } catch {
       // 写操作已成功；保留当前列表，显式刷新会显示读取失败。
@@ -238,7 +234,7 @@ export function useSourceManagement() {
     beginAction()
     const version = mutationVersion
     const stored = groupStorageName(group)
-    const previous = new Map(changed.map((source) => [source.id, source.group ?? '']))
+    const previous = new Map(changed.map((source) => [source.id, source.group]))
     for (const source of changed) patch(source.id, { group: stored })
     pending.value = {
       ...pending.value,

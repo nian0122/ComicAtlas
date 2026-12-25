@@ -14,25 +14,51 @@ import (
 type Handler func(context.Context, jobsdomain.Task) (jobsports.Completion, error)
 
 type Engine struct {
-	Store   *Store
-	handler Handler
-	ctx     context.Context
-	stop    context.CancelFunc
-	wake    chan struct{}
-	done    chan struct{}
-	mutex   sync.Mutex
-	lane    string
-	active  map[string]context.CancelFunc
-	running sync.WaitGroup
-	settled func()
-	OnError func(error)
+	Store    *Store
+	handler  Handler
+	ctx      context.Context
+	stop     context.CancelFunc
+	wake     chan struct{}
+	done     chan struct{}
+	mutex    sync.Mutex
+	lane     string
+	active   map[string]context.CancelFunc
+	siblings []*Engine
+	running  sync.WaitGroup
+	settled  func()
+	OnError  func(error)
 }
 
 func Start(ctx context.Context, store *Store, handler Handler, onError func(error)) (*Engine, error) {
 	if err := store.Recover(ctx); err != nil {
 		return nil, err
 	}
-	return startLane(ctx, store, jobsdomain.LaneMain, 1, handler, onError)
+	main, err := startLane(ctx, store, jobsdomain.LaneMain, 1, handler, onError)
+	if err != nil {
+		return nil, err
+	}
+	lanes := []*Engine{main}
+	for _, lane := range []string{jobsdomain.LaneMedia, jobsdomain.LaneMetadata, jobsdomain.LaneSidecar, jobsdomain.LaneLifecycle, jobsdomain.LaneAudit} {
+		engine, err := startLane(ctx, store, lane, 1, handler, onError)
+		if err != nil {
+			for _, running := range lanes {
+				running.stop()
+			}
+			for _, running := range lanes {
+				<-running.done
+			}
+			return nil, err
+		}
+		lanes = append(lanes, engine)
+	}
+	for _, member := range lanes {
+		for _, other := range lanes {
+			if other != member {
+				member.siblings = append(member.siblings, other)
+			}
+		}
+	}
+	return main, nil
 }
 
 func StartAnalysis(ctx context.Context, store *Store, handler Handler, onError func(error)) (*Engine, error) {
@@ -68,19 +94,38 @@ func startLane(ctx context.Context, store *Store, lane string, workers int, hand
 }
 
 func (engine *Engine) Wake() {
-	select {
-	case engine.wake <- struct{}{}:
-	default:
+	for _, member := range engine.group() {
+		select {
+		case member.wake <- struct{}{}:
+		default:
+		}
 	}
 }
 
-func (engine *Engine) Close() { engine.stop(); <-engine.done }
+func (engine *Engine) group() []*Engine {
+	if len(engine.siblings) == 0 {
+		return []*Engine{engine}
+	}
+	return append([]*Engine{engine}, engine.siblings...)
+}
+
+func (engine *Engine) Close() {
+	group := engine.group()
+	for _, member := range group {
+		member.stop()
+	}
+	for _, member := range group {
+		<-member.done
+	}
+}
 
 // ObserveCompletion 只发送轻量唤醒；状态仍以持久化查询为准。
 func (engine *Engine) ObserveCompletion(wake func()) {
-	engine.mutex.Lock()
-	engine.settled = wake
-	engine.mutex.Unlock()
+	for _, member := range engine.group() {
+		member.mutex.Lock()
+		member.settled = wake
+		member.mutex.Unlock()
+	}
 }
 func (engine *Engine) notifySettled() {
 	engine.mutex.Lock()
@@ -118,11 +163,13 @@ func (engine *Engine) Cancel(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	engine.mutex.Lock()
-	cancel := engine.active[id]
-	engine.mutex.Unlock()
-	if cancel != nil {
-		cancel()
+	for _, member := range engine.group() {
+		member.mutex.Lock()
+		cancel := member.active[id]
+		member.mutex.Unlock()
+		if cancel != nil {
+			cancel()
+		}
 	}
 	engine.notifySettled()
 	return nil

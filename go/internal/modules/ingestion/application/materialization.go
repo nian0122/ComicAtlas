@@ -479,7 +479,7 @@ func (directory *Directory) existsIn(root *os.Root, name string) (bool, error) {
 	return err == nil, err
 }
 
-// moveTree 在同文件系统的两个根之间禁止覆盖地移动文件或目录，并同步两侧目录。
+// moveTree 在同文件系统的两个根之间禁止覆盖地移动文件或目录。
 func (directory *Directory) moveTree(from *os.Root, name string, to *os.Root, target string) error {
 	if err := safeParents(from, name); err != nil {
 		return err
@@ -507,51 +507,7 @@ func (directory *Directory) moveTree(from *os.Root, name string, to *os.Root, ta
 	if err = relocate.NoReplace(sourceParent, targetParent, path.Base(name), path.Base(target), info); err != nil {
 		return err
 	}
-	if err = relocate.SyncDirectory(sourceParent); err != nil {
-		return err
-	}
-	if err = relocate.SyncDirectory(targetParent); err != nil {
-		return err
-	}
-	if from == directory.media {
-		if err = directory.syncMediaParents(path.Dir(name)); err != nil {
-			return err
-		}
-	}
-	if to == directory.media {
-		if err = directory.syncMediaParents(path.Dir(target)); err != nil {
-			return err
-		}
-	}
-	if from == directory.input {
-		if err = directory.syncInputParents(path.Dir(name)); err != nil {
-			return err
-		}
-	}
-	if to == directory.input {
-		if err = directory.syncInputParents(path.Dir(target)); err != nil {
-			return err
-		}
-	}
 	return nil
-}
-
-func (directory *Directory) syncInputParents(name string) error {
-	for {
-		file, err := directory.input.Open(name)
-		if err != nil {
-			return err
-		}
-		err = relocate.SyncDirectory(file)
-		file.Close()
-		if err != nil {
-			return err
-		}
-		if name == "." {
-			return nil
-		}
-		name = path.Dir(name)
-	}
 }
 
 // checkPrepared 核验仍在原路径的来源：路径身份、长度和修改时间都必须与整理计划一致。

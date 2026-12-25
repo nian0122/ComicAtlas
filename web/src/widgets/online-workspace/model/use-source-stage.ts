@@ -10,7 +10,7 @@ import {
 import { ApiError, getApiErrorMessage } from '@/shared/api/http'
 import { createSessionCache } from '@/shared/lib/session-cache'
 import { activeFilterCount, decodeFilterChanges, encodeFilterChanges, sameFilterChanges } from './filters'
-import { buildResultPageBlocks, resultPageCount } from './result-pages'
+import { buildResultPageBlocks, resultPageCount } from '@/shared/lib/result-pages'
 import { readSourceStageMemory, writeSourceStageMemory } from './source-memory'
 
 const PAGE_SIZE = 24
