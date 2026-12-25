@@ -101,7 +101,7 @@ rm -f -- "$AUTOSTART_DIR/comicatlas.desktop"
 
 rm -rf -- "$INSTALL_DIR/tools" "$INSTALL_DIR/jre" "$INSTALL_DIR/licenses"
 rm -f -- "$INSTALL_DIR/comicatlas" "$INSTALL_DIR/comicatlas-tray" \
-  "$INSTALL_DIR/mihon-host.jar" "$INSTALL_DIR/comicatlas.png" \
+  "$INSTALL_DIR/mihon-host.jar" "$INSTALL_DIR/cloudstream-host.jar" "$INSTALL_DIR/comicatlas.png" \
   "$INSTALL_DIR/VERSION" "$INSTALL_DIR/build-info.json" \
   "$INSTALL_DIR/install.sh" "$INSTALL_DIR/uninstall.sh" \
   "$INSTALL_DIR/comicatlas.desktop.template"

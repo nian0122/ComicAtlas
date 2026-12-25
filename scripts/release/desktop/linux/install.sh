@@ -88,7 +88,7 @@ DATA_ROOT="$INSTALL_DIR/library"
 APPLICATIONS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 
-for required in comicatlas comicatlas-tray mihon-host.jar comicatlas.png \
+for required in comicatlas comicatlas-tray mihon-host.jar cloudstream-host.jar comicatlas.png \
   VERSION build-info.json install.sh uninstall.sh comicatlas.desktop.template; do
   [[ -f "$SOURCE_DIR/$required" ]] || fail "安装包缺少文件：$SOURCE_DIR/$required"
 done
@@ -121,7 +121,7 @@ mkdir -p "$INSTALL_DIR/tools" "$INSTALL_DIR/jre" "$INSTALL_DIR/licenses"
 cp -pR "$SOURCE_DIR/tools/." "$INSTALL_DIR/tools/"
 cp -pR "$SOURCE_DIR/jre/." "$INSTALL_DIR/jre/"
 cp -pR "$SOURCE_DIR/licenses/." "$INSTALL_DIR/licenses/"
-for program in comicatlas comicatlas-tray mihon-host.jar comicatlas.png \
+for program in comicatlas comicatlas-tray mihon-host.jar cloudstream-host.jar comicatlas.png \
   VERSION build-info.json uninstall.sh; do
   cp -f "$SOURCE_DIR/$program" "$INSTALL_DIR/$program"
 done

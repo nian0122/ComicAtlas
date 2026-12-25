@@ -1,12 +1,12 @@
 # ComicAtlas 桌面安装指南（Windows / Linux）
 
-本指南说明 Windows 和 Linux 桌面安装包的使用方法。桌面安装包通过 [GitHub Releases](https://github.com/nian0122/ComicAtlas/releases) 分发（tag `desktop-v<version>`），资产包括 Windows `.exe`、Linux `.run`/`.tar.gz`、`SHA256SUMS` 与 `build-info.json`。安装包的 `build-info.json` 记录发布仓库提交、工具/JRE/Mihon 宿主来源和构建时间；对应的 Go/Web 源提交见发布说明与仓库内 `scripts/release/desktop/release-manifest.json`。
+本指南说明 Windows 和 Linux 桌面安装包的使用方法。桌面安装包通过 [GitHub Releases](https://github.com/nian0122/ComicAtlas/releases) 分发（tag `desktop-v<version>`），资产包括 Windows `.exe`、Linux `.run`/`.tar.gz`、`SHA256SUMS` 与 `build-info.json`。安装包的 `build-info.json` 记录发布仓库提交、工具/JRE/Mihon 宿主/CloudStream 宿主来源和构建时间；对应的 Go/Web 源提交见发布说明与仓库内 `scripts/release/desktop/release-manifest.json`。
 
 ## 定位与边界
 
 - 桌面版是 Docker Compose 之外的第二安装方式：下载安装包，按向导或一条命令安装，本机直接运行。
 - 默认仅本机单人使用：阅读端和管理端都只监听回环地址 `127.0.0.1`。如需在同一局域网访问，可在 `config.json` 把 `readingBind` / `managementBind` 改为 `0.0.0.0` 或具体局域网 IPv4，并自行用防火墙限制来源；管理端没有登录认证。
-- 安装包内置在线书源与 Mihon 扩展宿主；使用在线来源需要能访问来源站点，Cloudflare 求解器需另行常驻，见 [在线书源](online-sources.md)。
+- 安装包内置在线书源、Mihon 扩展宿主与 CloudStream 动漫宿主；使用在线来源需要能访问来源站点，Cloudflare 求解器需另行常驻，见 [在线书源](online-sources.md)。
 - 面向**全新安装**；不读取、不迁移 Docker 命名卷或任何旧 Docker 数据。
 - 安装和运行都不需要管理员权限或 root，也不需要 Docker、Node 或 Java。
 - 桌面版不包含 AI 分析配置。
@@ -16,7 +16,7 @@
 
 - Windows 10 22H2 或 Windows 11（x64）。
 - Linux x64（glibc）：Ubuntu 22.04/24.04、Debian 12、Fedora 40 及以上。GNOME 桌面需要启用 AppIndicator 扩展才能显示托盘图标。
-- 安装包自带 JRE 17 与媒体工具，无需另装 Docker、Node、Java、ffmpeg。
+- 安装包自带 Java 21 运行时与媒体工具，无需另装 Docker、Node、Java、ffmpeg。
 - 使用在线书源需要能访问来源站点；Cloudflare 挑战求解器（FlareSolverr/Byparr）可选，不随安装包提供。
 - 安装包体积较大（含完整媒体工具与 JRE）；漫画库占用的磁盘空间取决于导入内容。
 
@@ -49,13 +49,13 @@
 <安装目录>\
   comicatlas.exe
   comicatlas-tray.exe
-  tools\  jre\  licenses\  mihon-host.jar
+  tools\  jre\  licenses\  mihon-host.jar  cloudstream-host.jar
   config.json       # 托盘配置，包含 dataRoot
   install.json      # 安装版本/程序目录记录
   logs\             # 后端与托盘日志
   runtime\          # 托盘锁与运行状态
   library\          # 默认数据根
-    data\           # SQLite、WAL/SHM、mihon 数据
+    data\           # SQLite、WAL/SHM、mihon 与 cloudstream 数据（插件包与 DEX 缓存）
     media\          # 媒体、封面、元数据与导出
     import\         # 导入暂存
     backups\        # SQLite 备份与升级前快照
@@ -101,7 +101,7 @@
 
 ### 在线书源
 
-安装包内置 E-Hentai 与 Mihon 扩展宿主。首次使用需在管理端「来源」→「扩展仓库」添加扩展仓库（默认不预置；仅 HTTPS，需确认签名指纹）；移除仓库不会卸载已安装扩展。之后可安装扩展、启停/分组来源、按内容分级筛选、导入需要登录的站点 Cookie；阅读端 `/online` 浏览和搜索，`/favorites` 查看在线收藏与更新。
+安装包内置 E-Hentai、Mihon 扩展宿主与 CloudStream 动漫宿主。首次使用需在管理端「来源」→「扩展仓库」添加扩展仓库（默认不预置；仅 HTTPS，需确认签名指纹）；移除仓库不会卸载已安装扩展。之后可安装扩展、启停/分组来源、按内容分级筛选、导入需要登录的站点 Cookie；阅读端 `/online` 浏览和搜索，`/favorites` 查看在线收藏与更新。动漫插件仓库、插件安装与来源设置在管理端 `/manage/anime`，阅读端「动漫馆」浏览、搜索、播放并追番，完整说明见 [在线书源](online-sources.md)。
 
 使用 Cloudflare 托管挑战的来源时，在 `config.json` 设置：
 
@@ -189,8 +189,8 @@ chmod +x ComicAtlas-<version>-linux-x64.run
 ## 第三方许可
 
 - 本项目采用 MIT 许可证。
-- 安装包随附第三方组件：FFmpeg（GPL 构建，含 x264）、libwebp、libjpeg-turbo、Eclipse Temurin 17 JRE，以及 Mihon 宿主。
-- 许可文本随安装目录/安装包内的 `licenses/` 提供；GPL 组件的源码获取方式参见发布仓库及各组件上游。分发安装包时需同时遵守对应组件的许可条件。
+- 安装包随附第三方组件：FFmpeg（GPL 构建，含 x264）、libwebp、libjpeg-turbo、Eclipse Temurin 21 JRE、Mihon 宿主，以及独立的 CloudStream 动漫宿主。
+- 许可文本随安装目录/安装包内的 `licenses/` 提供；Mihon 宿主许可见 `licenses/mihon-host/`，CloudStream 宿主及其第三方上游的许可、声明与来源说明见 `licenses/cloudstream-host/`。CloudStream 宿主为 GPL-3.0 隔离组件，对应源码位于发布仓库同一标签的 `go/services/cloudstream-host/`（含 `third_party/`），不是 MIT 许可的一部分。GPL 组件的源码获取方式参见发布仓库及各组件上游。分发安装包时需同时遵守对应组件的许可条件。
 
 ## 本机使用边界
 

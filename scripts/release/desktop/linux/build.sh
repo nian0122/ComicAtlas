@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # 组装 Linux 桌面安装包：暂存程序文件、生成 .tar.gz 与 makeself .run。
-# 用法：build.sh <version> <toolsDir> <jreDir> <mihonJar> [--skip-build]
+# 用法：build.sh <version> <toolsDir> <jreDir> <mihonJar> <cloudstreamJar> [--skip-build]
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # 脚本位于 scripts/release/desktop/linux，向上四级即发布仓库根目录。
@@ -16,8 +16,17 @@ UNINSTALL_PATH="$SCRIPT_DIR/uninstall.sh"
 ICON_PATH="$RELEASE_ROOT/go/cmd/desktop-tray/assets/icon.png"
 ROOT_LICENSE="$RELEASE_ROOT/LICENSE"
 MIHON_LICENSE_DIR="$RELEASE_ROOT/go/services/mihon-host/licenses"
+CLOUDSTREAM_LICENSE_DIR="$RELEASE_ROOT/go/services/cloudstream-host"
 LINUX_LICENSE_DIR="$SCRIPT_DIR/licenses"
 TOOLS_FILES=(ffmpeg ffprobe cwebp dwebp djpeg)
+CLOUDSTREAM_LICENSE_FILES=(
+  LICENSE
+  THIRD_PARTY_NOTICES.md
+  TRADEMARK.md
+  third_party/UPSTREAM.md
+  third_party/cloudstream/LICENSE
+  third_party/nicehttp/LICENSE
+)
 
 fail() {
   echo "错误：$*" >&2
@@ -26,12 +35,13 @@ fail() {
 
 usage() {
   cat <<'EOF'
-用法：build.sh <version> <toolsDir> <jreDir> <mihonJar> [--skip-build]
+用法：build.sh <version> <toolsDir> <jreDir> <mihonJar> <cloudstreamJar> [--skip-build]
 
   version      发布版本号，例如 0.1.0
   toolsDir     Linux 媒体工具目录（ffmpeg/ffprobe/cwebp/dwebp/djpeg）
-  jreDir       Temurin 17 JRE 目录（需包含 bin/java）
+  jreDir       Temurin 21 JRE 目录（需包含 bin/java）
   mihonJar     mihon-host-all.jar
+  cloudstreamJar  cloudstream-host-all.jar
   --skip-build 仅打包，复用已构建的 go/comicatlas 与
                go/cmd/desktop-tray/comicatlas-tray；完整 CI 必须执行真实构建
 
@@ -46,7 +56,7 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   exit 0
 fi
 
-if [[ $# -lt 4 ]]; then
+if [[ $# -lt 5 ]]; then
   usage >&2
   exit 2
 fi
@@ -55,7 +65,8 @@ VERSION="$1"
 TOOLS_DIR="$2"
 JRE_DIR="$3"
 MIHON_JAR="$4"
-shift 4
+CLOUDSTREAM_JAR="$5"
+shift 5
 
 SKIP_BUILD=0
 for arg in "$@"; do
@@ -94,6 +105,7 @@ resolve_file() {
 TOOLS_DIR="$(resolve_dir "$TOOLS_DIR" '工具目录 <toolsDir>')"
 JRE_DIR="$(resolve_dir "$JRE_DIR" 'JRE 目录 <jreDir>')"
 MIHON_JAR="$(resolve_file "$MIHON_JAR" 'Mihon 宿主 <mihonJar>')"
+CLOUDSTREAM_JAR="$(resolve_file "$CLOUDSTREAM_JAR" 'CloudStream 宿主 <cloudstreamJar>')"
 
 for tool in "${TOOLS_FILES[@]}"; do
   [[ -f "$TOOLS_DIR/$tool" ]] || fail "工具目录缺少 $tool：$TOOLS_DIR"
@@ -102,6 +114,10 @@ done
 [[ -f "$ICON_PATH" ]] || fail "缺少托盘图标：$ICON_PATH"
 [[ -f "$ROOT_LICENSE" ]] || fail "缺少仓库许可证文件：$ROOT_LICENSE"
 [[ -d "$MIHON_LICENSE_DIR" ]] || fail "缺少 Mihon 许可目录：$MIHON_LICENSE_DIR"
+[[ -d "$CLOUDSTREAM_LICENSE_DIR" ]] || fail "缺少 CloudStream 许可目录：$CLOUDSTREAM_LICENSE_DIR"
+for license_file in "${CLOUDSTREAM_LICENSE_FILES[@]}"; do
+  [[ -f "$CLOUDSTREAM_LICENSE_DIR/$license_file" ]] || fail "缺少 CloudStream 许可文件：$CLOUDSTREAM_LICENSE_DIR/$license_file"
+done
 [[ -f "$LINUX_LICENSE_DIR/README.md" ]] || fail "缺少 Linux 许可说明：$LINUX_LICENSE_DIR/README.md"
 [[ -f "$TEMPLATE_PATH" ]] || fail "缺少桌面项模板：$TEMPLATE_PATH"
 [[ -f "$INSTALL_PATH" ]] || fail "缺少安装脚本：$INSTALL_PATH"
@@ -159,8 +175,9 @@ mkdir -p "$STAGING_DIR/tools" "$STAGING_DIR/jre"
 cp -R "$TOOLS_DIR/." "$STAGING_DIR/tools/"
 cp -R "$JRE_DIR/." "$STAGING_DIR/jre/"
 
-echo '==> 暂存 Mihon 宿主、图标、许可与安装脚本'
+echo '==> 暂存 Mihon 宿主、CloudStream 宿主、图标、许可与安装脚本'
 cp -f "$MIHON_JAR" "$STAGING_DIR/mihon-host.jar"
+cp -f "$CLOUDSTREAM_JAR" "$STAGING_DIR/cloudstream-host.jar"
 cp -f "$ICON_PATH" "$STAGING_DIR/comicatlas.png"
 cp -f "$TEMPLATE_PATH" "$STAGING_DIR/comicatlas.desktop.template"
 cp -f "$INSTALL_PATH" "$STAGING_DIR/install.sh"
@@ -169,6 +186,11 @@ cp -f "$UNINSTALL_PATH" "$STAGING_DIR/uninstall.sh"
 mkdir -p "$STAGING_DIR/licenses/mihon-host"
 cp -f "$ROOT_LICENSE" "$STAGING_DIR/licenses/LICENSE"
 cp -R "$MIHON_LICENSE_DIR/." "$STAGING_DIR/licenses/mihon-host/"
+for license_file in "${CLOUDSTREAM_LICENSE_FILES[@]}"; do
+  license_target="$STAGING_DIR/licenses/cloudstream-host/$license_file"
+  mkdir -p "$(dirname -- "$license_target")"
+  cp -f "$CLOUDSTREAM_LICENSE_DIR/$license_file" "$license_target"
+done
 cp -R "$LINUX_LICENSE_DIR/." "$STAGING_DIR/licenses/"
 
 echo '==> 写入 VERSION 与 build-info.json'
@@ -189,6 +211,7 @@ done
 
 JRE_NAME="$(basename -- "$JRE_DIR")"
 MIHON_NAME="$(basename -- "$MIHON_JAR")"
+CLOUDSTREAM_NAME="$(basename -- "$CLOUDSTREAM_JAR")"
 cat > "$STAGING_DIR/build-info.json" <<EOF
 {
   "version": "$(json_escape "$VERSION")",
@@ -205,6 +228,10 @@ cat > "$STAGING_DIR/build-info.json" <<EOF
   "mihonHost": {
     "source": "$(json_escape "$MIHON_JAR")",
     "name": "$(json_escape "$MIHON_NAME")"
+  },
+  "cloudStreamHost": {
+    "source": "$(json_escape "$CLOUDSTREAM_JAR")",
+    "name": "$(json_escape "$CLOUDSTREAM_NAME")"
   }
 }
 EOF

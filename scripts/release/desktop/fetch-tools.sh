@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 获取/构建 Linux 桌面版固定媒体工具与 Temurin 17 JRE。
+# 获取/构建 Linux 桌面版固定媒体工具与 Temurin 21 JRE。
 # Linux 媒体工具直接复用 go/Dockerfile 的 tools-build / image-tools-build 阶段，
 # 不修改 Dockerfile；JRE 按 tools.lock.json 的固定 URL 下载并校验 SHA-256。
 
@@ -26,7 +26,7 @@ usage() {
 用法：fetch-tools.sh [选项]
 
   --tools-dir DIR   媒体工具输出目录（默认 dist/desktop/tools）
-  --jre-dir DIR     Temurin 17 JRE 输出目录（默认 dist/desktop/jre）
+  --jre-dir DIR     Temurin 21 JRE 输出目录（默认 dist/desktop/jre）
   --lock FILE       锁文件路径（默认 scripts/release/desktop/tools.lock.json）
   --cache-dir DIR   下载缓存目录（默认 dist/desktop/.cache）
   --skip-tools      只获取 JRE
@@ -266,7 +266,7 @@ fetch_linux_tools() {
 
 echo "锁文件：$LOCK_FILE"
 if [[ "$SKIP_JRE" -eq 0 ]]; then
-  echo "==> 获取 Linux Temurin 17 JRE"
+  echo "==> 获取 Linux Temurin 21 JRE"
   fetch_jre
 fi
 if [[ "$SKIP_TOOLS" -eq 0 ]]; then

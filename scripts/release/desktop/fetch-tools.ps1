@@ -3,7 +3,7 @@ param(
     # 媒体工具输出目录；默认 dist/desktop/tools。
     [string]$ToolsDir,
 
-    # Temurin 17 JRE 输出目录；默认 dist/desktop/jre。
+    # Temurin 21 JRE 输出目录；默认 dist/desktop/jre。
     [string]$JreDir,
 
     # 锁文件；默认与本脚本同目录的 tools.lock.json。

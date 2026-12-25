@@ -1,9 +1,9 @@
 {
-  "desktopVersion": "0.2.0",
+  "desktopVersion": "0.3.0",
   "source": {
-    "releaseRef": "desktop-v0.2.0",
-    "goCommit": "e8e78188f888b449915ba0419aa3e4046ad23227",
-    "webCommit": "db4454a926cb8a0ae759c3ccb152b95a8da0c3f6"
+    "releaseRef": "desktop-v0.3.0",
+    "goCommit": "d26efdad0f1342b2541946f645c380be5d521196",
+    "webCommit": "97d4ff64062c01ef55e132257d0601b32caa143f"
   },
   "tools": {
     "ffmpeg": "5.1.9",
@@ -14,17 +14,25 @@
   },
   "jre": {
     "vendor": "Eclipse Temurin",
-    "version": "17.0.21.1+2"
+    "version": "21.0.13.1+2"
   },
   "mihonHost": {
     "source": "go/services/mihon-host",
-    "sourceRef": "desktop-v0.2.0",
+    "sourceRef": "desktop-v0.3.0",
     "buildJdk": "21",
-    "runtimeJre": "17"
+    "runtimeJre": "21"
+  },
+  "cloudStreamHost": {
+    "source": "go/services/cloudstream-host",
+    "sourceRef": "desktop-v0.3.0",
+    "buildJdk": "21",
+    "runtimeJre": "21",
+    "artifact": "host/build/libs/cloudstream-host-all.jar",
+    "stagedName": "cloudstream-host.jar"
   },
   "windows": {
-    "version": "0.2.0",
-    "installer": "ComicAtlas-Setup-0.2.0-windows-x64.exe",
+    "version": "0.3.0",
+    "installer": "ComicAtlas-Setup-0.3.0-windows-x64.exe",
     "binaries": [
       "comicatlas.exe",
       "comicatlas-tray.exe"

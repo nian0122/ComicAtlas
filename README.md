@@ -1,8 +1,8 @@
 # ComicAtlas
 
-ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地目录，或接入在线书源，在浏览器里阅读图片和视频，管理章节、进度、收藏与评价。3.x 使用 Go + SQLite 后端和 Vue 前端，支持 Docker Compose 和 Windows/Linux 桌面安装。
+ComicAtlas 是自托管的个人漫画、视频与动漫库：导入 ZIP、CBZ 和本地目录，或接入在线书源与 CloudStream 动漫来源，在浏览器里阅读、播放、追更，管理章节、进度、收藏与评价。3.x 使用 Go + SQLite 后端和 Vue 前端，支持 Docker Compose 和 Windows/Linux 桌面安装。
 
-**当前版本**：v3.1.0（正式版）。变更与升级说明见 [3.1.0 发布说明](docs/releases/v3.1.0.md)，历史版本见 [Releases](https://github.com/nian0122/ComicAtlas/releases)。
+**当前版本**：v3.2.0（正式版）。变更与升级说明见 [3.2.0 发布说明](docs/releases/v3.2.0.md)，历史版本见 [Releases](https://github.com/nian0122/ComicAtlas/releases)。
 
 本仓库只包含发布所需的运行源码、构建配置、发布工具和公开文档；应用开发与测试在独立仓库维护。
 
@@ -14,17 +14,18 @@ ComicAtlas 是自托管的个人漫画与视频库：导入 ZIP、CBZ 和本地�
 
 - 导入：ZIP、CBZ（含 `.z01` 起的分卷）和本地目录。
 - 在线书源：内置 E-Hentai 与 Mihon 扩展源（支持自建扩展仓库和内容分级），来源浏览、多源搜索、分组/筛选/偏好、登录 Cookie、Cloudflare 挑战求解、在线收藏/追更/下载。
-- 阅读：影院式图片阅读、视频连续播放与按需控制层、移动端布局、阅读进度、收藏、评价和阅读标记，支持本地与在线续读。
+- 动漫在线：接入 CloudStream 动漫插件仓库，支持插件安装与启停、分区首页与搜索、线路解析与站内播放、动漫封面/图片/播放代理、收藏追番、追更定时器、观看历史与来源设置管理，管理端提供独立动漫管理。
+- 阅读：影院式图片阅读与连续滚动跨章、本地/在线视频与动漫放映室统一使用 Video.js 播放器、移动端布局、阅读进度、收藏、评价和阅读标记，支持本地与在线续读。
 - 整理：分类、标签、元数据与封面编辑、章节排序、批量编辑和目录移动。
-- 在线工作台：管理端来源与扩展管理、作品详情、章节预览、下载与追更。
+- 在线工作台：管理端来源与扩展管理、独立动漫管理、作品详情、章节预览、下载与追更。
 - 媒体：轻量副本生成、高清副本释放、视频转码、存储统计与存储浏览。
 - 维护：任务中心、回收站与恢复、永久清理、定时 SQLite 快照、ZIP/CBZ 导出。
-- 桌面：Windows/Linux 安装包与托盘，配置与数据在安装目录，支持严格端口、监听地址与 Cloudflare 求解器配置。
+- 桌面：Windows/Linux 安装包与托盘，随包提供 Java 21、Mihon 与 CloudStream 宿主，配置与数据在安装目录，支持严格端口、监听地址与 Cloudflare 求解器配置。
 - 可选 AI：对接 OpenAI 兼容的视觉模型，按需生成元数据候选，默认关闭。
 
 ## 在线书源
 
-管理端「来源」页（`http://127.0.0.1:18079/manage/sources`）用于添加扩展仓库（默认不预置；仅 HTTPS，需确认签名指纹）、安装和启用 Mihon 扩展、管理来源、导入需要登录的站点 Cookie；扩展目录按安全/混合/成人分级筛选。阅读端 `/online` 浏览和搜索，收藏与更新在 `/favorites` 和在线工作台查看。在线来源需要访问第三方站点，来源改版或限流时可能失效。
+管理端「来源」页（`http://127.0.0.1:18079/manage/sources`）用于添加扩展仓库（默认不预置；仅 HTTPS，需确认签名指纹）、安装和启用 Mihon 扩展、管理来源、导入需要登录的站点 Cookie；扩展目录按安全/混合/成人分级筛选。阅读端 `/online` 浏览和搜索漫画来源，`/online?medium=anime` 或「动漫馆」进入动漫来源，收藏与更新在 `/favorites`、`/history` 和在线工作台查看；动漫插件、来源与设置管理在 `/manage/anime`。在线来源需要访问第三方站点，来源改版或限流时可能失效。
 
 使用 Cloudflare 托管挑战的来源时，可另跑 FlareSolverr 或 Byparr 并在 `.env` 设置：
 
@@ -46,10 +47,10 @@ COMICATLAS_MIHON_CHALLENGE_FALLBACK=true
 
 ## 快速开始
 
-1. 获取源码：下载 [v3.1.0 源码包](https://github.com/nian0122/ComicAtlas/archive/refs/tags/v3.1.0.zip) 并解压，或克隆后检出标签：
+1. 获取源码：下载 [v3.2.0 源码包](https://github.com/nian0122/ComicAtlas/archive/refs/tags/v3.2.0.zip) 并解压，或克隆后检出标签：
 
    ```sh
-   git clone --branch v3.1.0 https://github.com/nian0122/ComicAtlas.git
+   git clone --branch v3.2.0 https://github.com/nian0122/ComicAtlas.git
    ```
 
 2. 在项目目录执行一键启动：
@@ -192,7 +193,7 @@ AI 只在管理端手动触发时分析采样页面，结果作为整理候选�
 - 两个入口默认只绑定 `127.0.0.1`。管理接口没有登录和权限系统，请勿通过反向代理、FRP 或其他方式暴露到公网。
 - 使用专用导入目录；目录导入可能移动或重命名原始文件。
 - 不要用不同源码目录在同一 Docker 主机上启动多个实例，它们会共用 `comicatlas_database` 卷。
-- 在线来源内容由第三方站点提供，Mihon 扩展属于第三方代码；只安装可信来源的扩展，并遵守来源站点条款。
+- 在线来源内容由第三方站点提供，Mihon 与 CloudStream 扩展属于第三方代码；只安装可信来源的扩展，并遵守来源站点条款。
 
 ## 常用命令
 
@@ -212,7 +213,7 @@ rm -rf storage
 
 ## 文档与反馈
 
-- [发布说明](docs/releases/v3.1.0.md) · [历史版本](https://github.com/nian0122/ComicAtlas/releases)
+- [发布说明](docs/releases/v3.2.0.md) · [历史版本](https://github.com/nian0122/ComicAtlas/releases)
 - [在线书源](docs/online-sources.md)
 - [OpenAPI 定义](go/docs/openapi.json)
 - 问题反馈请提交 [Issues](https://github.com/nian0122/ComicAtlas/issues)。这是个人项目，不承诺响应时间。
@@ -221,4 +222,6 @@ rm -rf storage
 
 本项目采用 [MIT 许可证](LICENSE)。Copyright (c) 2026 nian0122。
 
-构建过程中下载的第三方组件（如 FFmpeg、x264、libjpeg-turbo、libwebp）遵循各自许可证；分发构建产物时需要同时遵守对应组件的许可条件。
+构建过程中下载的第三方组件（如 FFmpeg、x264、libjpeg-turbo、libwebp、Temurin）遵循各自许可证；分发构建产物时需要同时遵守对应组件的许可条件。
+
+CloudStream 宿主（`go/services/cloudstream-host` 及其第三方上游源码）是独立的 GPL-3.0 隔离组件，不属于上述 MIT 许可范围；分发包含该宿主的 Docker 镜像或桌面安装包时，必须同时提供对应源码、许可与第三方声明。

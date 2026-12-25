@@ -1,5 +1,5 @@
 {
-  "description": "ComicAtlas 桌面版固定媒体工具、Temurin 17 JRE 与 Mihon 宿主构建输入。Linux 媒体工具复用 go/Dockerfile 的 tools-build/image-tools-build 阶段；Windows 媒体工具由 CI media-tools-windows job 使用 MSYS2 按相同固定源码构建。",
+  "description": "ComicAtlas 桌面版固定媒体工具、Temurin 21 JRE 与 Mihon/CloudStream 宿主构建输入。Linux 媒体工具复用 go/Dockerfile 的 tools-build/image-tools-build 阶段；Windows 媒体工具由 CI media-tools-windows job 使用 MSYS2 按相同固定源码构建。",
   "sourceDockerfile": "go/Dockerfile",
   "mediaToolSources": {
     "x264": {
@@ -31,14 +31,14 @@
   "linux": {
     "jre": {
       "vendor": "Eclipse Temurin",
-      "version": "17.0.21.1+2",
-      "javaVersion": "17.0.21.1",
-      "implementorVersion": "Temurin-17.0.21.1+2",
+      "version": "21.0.13.1+2",
+      "javaVersion": "21.0.13.1",
+      "implementorVersion": "Temurin-21.0.13.1+2",
       "osName": "Linux",
-      "release": "jdk-17.0.21.1+2",
+      "release": "jdk-21.0.13.1+2",
       "archiveType": "tar.gz",
-      "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jre_x64_linux_hotspot_17.0.21.1_2.tar.gz",
-      "sha256": "5a092a0bc21de4c3d855480edd7945be9cfe157b38cdb84dac280511893bb009"
+      "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz",
+      "sha256": "18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0"
     },
     "mediaTools": {
       "strategy": "go-dockerfile",
@@ -76,14 +76,14 @@
   "windows": {
     "jre": {
       "vendor": "Eclipse Temurin",
-      "version": "17.0.21.1+2",
-      "javaVersion": "17.0.21.1",
-      "implementorVersion": "Temurin-17.0.21.1+2",
+      "version": "21.0.13.1+2",
+      "javaVersion": "21.0.13.1",
+      "implementorVersion": "Temurin-21.0.13.1+2",
       "osName": "Windows",
-      "release": "jdk-17.0.21.1+2",
+      "release": "jdk-21.0.13.1+2",
       "archiveType": "zip",
-      "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jre_x64_windows_hotspot_17.0.21.1_2.zip",
-      "sha256": "739d8f2fd286dc2736d55cc8c9260980baefd275ad48cda242335bb0f08e0795"
+      "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_windows_hotspot_21.0.13.1_2.zip",
+      "sha256": "e15ee1e54a5a3b38027a09cedfa87bc3348d7dd3ce50866dd3d9671d7fffc6c1"
     },
     "mediaTools": {
       "strategy": "msys2",
@@ -122,12 +122,22 @@
   },
   "mihonHost": {
     "source": "go/services/mihon-host",
-    "sourceRef": "desktop-v0.1.0",
+    "sourceRef": "desktop-v0.3.0",
     "buildJdk": "21",
-    "runtimeJre": "17",
+    "runtimeJre": "21",
     "buildCommand": "gradle --no-daemon --console=plain shadowJar",
     "artifact": "build/libs/mihon-host-all.jar",
     "stagedName": "mihon-host.jar",
     "note": "由 CI mihon-host job 从发布仓库 go/services/mihon-host 构建并作为 artifact 传入；锁文件只记录源码路径、ref 与构建命令，不下载 jar。"
+  },
+  "cloudStreamHost": {
+    "source": "go/services/cloudstream-host",
+    "sourceRef": "desktop-v0.3.0",
+    "buildJdk": "21",
+    "runtimeJre": "21",
+    "buildCommand": "gradle --no-daemon --console=plain :host:shadowJar",
+    "artifact": "host/build/libs/cloudstream-host-all.jar",
+    "stagedName": "cloudstream-host.jar",
+    "note": "由 CI cloudstream-host job 从发布仓库 go/services/cloudstream-host 构建并作为 artifact 传入；宿主字节码为 Java 21，桌面安装包与 Docker 镜像都必须随附该 JAR、Java 21 运行时、许可证与对应发布源码。"
   }
 }

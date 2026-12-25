@@ -2,7 +2,7 @@ name: comicatlas
 
 services:
   backend:
-    image: ghcr.io/nian0122/comicatlas-go:3.1.0
+    image: ghcr.io/nian0122/comicatlas-go:3.2.0
     pull_policy: missing
     build:
       context: ./go
@@ -15,6 +15,10 @@ services:
       COMICATLAS_MIHON_CHALLENGE_SOLVER: "${COMICATLAS_MIHON_CHALLENGE_SOLVER:-}"
       COMICATLAS_MIHON_CHALLENGE_TIMEOUT: "${COMICATLAS_MIHON_CHALLENGE_TIMEOUT:-60s}"
       COMICATLAS_MIHON_CHALLENGE_FALLBACK: "${COMICATLAS_MIHON_CHALLENGE_FALLBACK:-true}"
+      # 动漫宿主 JAR 与专用 Java 21 随镜像交付；插件包与 DEX 缓存位于 database 卷的 /data/cloudstream。
+      COMICATLAS_CLOUDSTREAM_HOST_JAR: /opt/cloudstream-host.jar
+      COMICATLAS_CLOUDSTREAM_JAVA: /opt/cloudstream-jre/bin/java
+      COMICATLAS_CLOUDSTREAM_DATA_DIR: /data/cloudstream
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -37,7 +41,7 @@ services:
       start_period: 5s
 
   web:
-    image: ghcr.io/nian0122/comicatlas-web:3.1.0
+    image: ghcr.io/nian0122/comicatlas-web:3.2.0
     pull_policy: missing
     build:
       context: ./web
@@ -67,7 +71,7 @@ services:
 
   ai:
     profiles: [ai]
-    image: ghcr.io/nian0122/comicatlas-ai:3.1.0
+    image: ghcr.io/nian0122/comicatlas-ai:3.2.0
     pull_policy: missing
     build:
       context: ./go/services/ai

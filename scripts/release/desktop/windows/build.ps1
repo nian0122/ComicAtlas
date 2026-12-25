@@ -13,6 +13,9 @@ param(
     [string]$MihonJar,
 
     [Parameter(Mandatory = $true)]
+    [string]$CloudStreamJar,
+
+    [Parameter(Mandatory = $true)]
     [string]$InnoSetup,
 
     # 本地验证时可显式指定 Git Bash；CI 的 Windows runner 直接把 Git Bash 放进 PATH。
@@ -68,6 +71,7 @@ if ($Version -notmatch '^\d+\.\d+\.\d+([-.+][0-9A-Za-z.+-]+)?$') {
 $ToolsDir = Resolve-RequiredDirectory -Path $ToolsDir -Label '工具目录 -ToolsDir'
 $JreDir = Resolve-RequiredDirectory -Path $JreDir -Label 'JRE 目录 -JreDir'
 $MihonJar = Resolve-RequiredFile -Path $MihonJar -Label 'Mihon 宿主 -MihonJar'
+$CloudStreamJar = Resolve-RequiredFile -Path $CloudStreamJar -Label 'CloudStream 宿主 -CloudStreamJar'
 
 $requiredTools = @('ffmpeg.exe', 'ffprobe.exe', 'cwebp.exe', 'dwebp.exe', 'djpeg.exe')
 foreach ($tool in $requiredTools) {
@@ -79,6 +83,15 @@ foreach ($tool in $requiredTools) {
 $javaPath = Join-Path $JreDir 'bin\java.exe'
 if (-not (Test-Path -LiteralPath $javaPath -PathType Leaf)) {
     Fail "JRE 目录缺少 bin\java.exe：$JreDir"
+}
+$jreReleasePath = Join-Path $JreDir 'release'
+if (-not (Test-Path -LiteralPath $jreReleasePath -PathType Leaf)) {
+    Fail "JRE 目录缺少 release：$JreDir"
+}
+$jreVersionMatch = [regex]::Match((Get-Content -LiteralPath $jreReleasePath -Raw), '(?m)^JAVA_VERSION="([^"]+)"')
+$jreMajor = 0
+if (-not $jreVersionMatch.Success -or -not [int]::TryParse($jreVersionMatch.Groups[1].Value.Split('.')[0], [ref]$jreMajor) -or $jreMajor -lt 21) {
+    Fail "桌面安装包需要 Java 21 或更高运行时：$JreDir"
 }
 
 $iconPath = Join-Path $ReleaseRoot 'go\cmd\desktop-tray\assets\icon.ico'
@@ -92,6 +105,20 @@ if (-not (Test-Path -LiteralPath $rootLicense -PathType Leaf)) {
 $mihonLicenseDir = Join-Path $ReleaseRoot 'go\services\mihon-host\licenses'
 if (-not (Test-Path -LiteralPath $mihonLicenseDir -PathType Container)) {
     Fail "缺少 Mihon 许可目录：$mihonLicenseDir"
+}
+$cloudStreamLicenseDir = Join-Path $ReleaseRoot 'go\services\cloudstream-host'
+$cloudStreamLicenseFiles = @(
+    'LICENSE',
+    'THIRD_PARTY_NOTICES.md',
+    'TRADEMARK.md',
+    'third_party\UPSTREAM.md',
+    'third_party\cloudstream\LICENSE',
+    'third_party\nicehttp\LICENSE'
+)
+foreach ($licenseFile in $cloudStreamLicenseFiles) {
+    if (-not (Test-Path -LiteralPath (Join-Path $cloudStreamLicenseDir $licenseFile) -PathType Leaf)) {
+        Fail "缺少 CloudStream 许可文件：$cloudStreamLicenseDir\$licenseFile"
+    }
 }
 $windowsLicenseDir = Join-Path $PSScriptRoot 'licenses'
 if (-not (Test-Path -LiteralPath $windowsLicenseDir -PathType Container)) {
@@ -201,8 +228,9 @@ New-Item -ItemType Directory -Path $jreStage -Force | Out-Null
 Get-ChildItem -LiteralPath $ToolsDir -Force | Copy-Item -Destination $toolsStage -Recurse -Force
 Get-ChildItem -LiteralPath $JreDir -Force | Copy-Item -Destination $jreStage -Recurse -Force
 
-Write-Output '==> 暂存 Mihon 宿主、图标与许可证'
+Write-Output '==> 暂存 Mihon 宿主、CloudStream 宿主、图标与许可证'
 Copy-Item -LiteralPath $MihonJar -Destination (Join-Path $StagingDir 'mihon-host.jar') -Force
+Copy-Item -LiteralPath $CloudStreamJar -Destination (Join-Path $StagingDir 'cloudstream-host.jar') -Force
 Copy-Item -LiteralPath $iconPath -Destination (Join-Path $StagingDir 'icon.ico') -Force
 
 $licensesStage = Join-Path $StagingDir 'licenses'
@@ -210,6 +238,12 @@ $mihonLicenseStage = Join-Path $licensesStage 'mihon-host'
 New-Item -ItemType Directory -Path $mihonLicenseStage -Force | Out-Null
 Copy-Item -LiteralPath $rootLicense -Destination (Join-Path $licensesStage 'LICENSE') -Force
 Get-ChildItem -LiteralPath $mihonLicenseDir -Force | Copy-Item -Destination $mihonLicenseStage -Recurse -Force
+$cloudStreamLicenseStage = Join-Path $licensesStage 'cloudstream-host'
+foreach ($licenseFile in $cloudStreamLicenseFiles) {
+    $licenseTarget = Join-Path $cloudStreamLicenseStage $licenseFile
+    New-Item -ItemType Directory -Path (Split-Path -Parent $licenseTarget) -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $cloudStreamLicenseDir $licenseFile) -Destination $licenseTarget -Force
+}
 # windows/licenses 下的 README 以及 Task 12 后续补齐的工具/JRE 许可文本。
 Get-ChildItem -LiteralPath $windowsLicenseDir -Force | Copy-Item -Destination $licensesStage -Recurse -Force
 
@@ -235,6 +269,10 @@ $buildInfo = [ordered]@{
     mihonHost     = [ordered]@{
         source = $MihonJar
         name   = (Split-Path -Leaf $MihonJar)
+    }
+    cloudStreamHost = [ordered]@{
+        source = $CloudStreamJar
+        name   = (Split-Path -Leaf $CloudStreamJar)
     }
 }
 Write-Utf8NoBom -Path (Join-Path $StagingDir 'build-info.json') -Content (($buildInfo | ConvertTo-Json -Depth 6) + "`n")

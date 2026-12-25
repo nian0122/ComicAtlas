@@ -103,6 +103,50 @@ jobs:
           path: dist/desktop/mihon
           if-no-files-found: error
 
+  cloudstream-host:
+    name: CloudStream 宿主构建
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: 安装 JDK 21
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: 安装 Gradle 8.14.3
+        uses: gradle/actions/setup-gradle@8379f6a1328ee0e06e2bb424dadb7b159856a326
+        with:
+          gradle-version: '8.14.3'
+      - name: 构建并检查 CloudStream 宿主
+        shell: bash
+        working-directory: go/services/cloudstream-host
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --console=plain :host:shadowJar
+          artifact='host/build/libs/cloudstream-host-all.jar'
+          test -f "$artifact"
+          mkdir -p "$GITHUB_WORKSPACE/dist/desktop/cloudstream"
+          dest="$GITHUB_WORKSPACE/dist/desktop/cloudstream/cloudstream-host-all.jar"
+          cp "$artifact" "$dest"
+          listing="$RUNNER_TEMP/cloudstream-host-contents.txt"
+          jar tf "$dest" > "$listing"
+          grep -qx 'comicatlas/cloudstream/MainKt.class' "$listing"
+          if ! javap -verbose -classpath "$dest" comicatlas.cloudstream.MainKt | grep -q 'major version: 65'; then
+            echo 'cloudstream-host-all.jar 不是 Java 21 字节码（class 主版本 65）' >&2
+            exit 1
+          fi
+          rm -f "$listing"
+      - name: 上传 CloudStream 宿主
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cloudstream-host
+          path: dist/desktop/cloudstream
+          if-no-files-found: error
+
   media-tools-linux:
     name: Linux 媒体工具
     runs-on: ubuntu-22.04
@@ -365,7 +409,7 @@ jobs:
 
   package-windows:
     name: Windows 安装包
-    needs: [frontend, mihon-host, media-tools-windows]
+    needs: [frontend, mihon-host, cloudstream-host, media-tools-windows]
     runs-on: windows-2022
     timeout-minutes: 45
     env:
@@ -428,6 +472,11 @@ jobs:
         with:
           name: mihon-host
           path: dist/desktop/mihon
+      - name: 下载 CloudStream 宿主
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: cloudstream-host
+          path: dist/desktop/cloudstream
       - name: 下载 Windows 媒体工具
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -447,6 +496,7 @@ jobs:
             -ToolsDir dist/desktop/tools `
             -JreDir dist/desktop/jre `
             -MihonJar dist/desktop/mihon/mihon-host-all.jar `
+            -CloudStreamJar dist/desktop/cloudstream/cloudstream-host-all.jar `
             -InnoSetup ISCC.exe `
             -BashPath "C:\Program Files\Git\bin\bash.exe"
           if ($LASTEXITCODE -ne 0) {
@@ -501,7 +551,7 @@ jobs:
 
   package-linux:
     name: Linux 安装包
-    needs: [frontend, mihon-host, media-tools-linux]
+    needs: [frontend, mihon-host, cloudstream-host, media-tools-linux]
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     env:
@@ -566,6 +616,11 @@ jobs:
         with:
           name: mihon-host
           path: dist/desktop/mihon
+      - name: 下载 CloudStream 宿主
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: cloudstream-host
+          path: dist/desktop/cloudstream
       - name: 下载 Linux 媒体工具
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -591,7 +646,8 @@ jobs:
           bash scripts/release/desktop/linux/build.sh "$VERSION" \
             "$PWD/dist/desktop/tools" \
             "$PWD/dist/desktop/jre" \
-            "$PWD/dist/desktop/mihon/mihon-host-all.jar"
+            "$PWD/dist/desktop/mihon/mihon-host-all.jar" \
+            "$PWD/dist/desktop/cloudstream/cloudstream-host-all.jar"
           cp dist/desktop/linux/ComicAtlas/build-info.json dist/desktop/linux/build-info.json
       - name: 上传 Linux 安装包
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
